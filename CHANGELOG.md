@@ -20,6 +20,19 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The `gemini` reviewer runs on `agy`.** Google stopped serving personal
+accounts through the Gemini CLI on 2026-06-18, so the `gemini` arm could not
+sign in. `reviewer-cli.sh` 1.3.0 runs the Antigravity CLI for that vendor:
+prompt on stdin as stream-json, a `gemini-*` model always passed
+(`REVIEWER_GEMINI_MODEL`, default `gemini-4-neon-high`), plan mode with
+commands and writes denied by rule, and exit `1` when no review text comes
+back. `run-plan-review.sh` 1.3.2 checks for `agy` when deciding whether the
+`gemini` vendor is installed, and its default reviewer set is now `gemini`,
+`codex`, `claude` minus the implementing host: `opencode` runs only when named.
+The vendor name is unchanged. Conformance section F (7 rows) and two
+default-set rows. No conformance impact for host implementers; a machine that wants
+the `gemini` reviewer needs `agy` and `jq`.
+
 **What a code review reads.** `agentic-apps-workflow` 4.4.0 says it: the diff
 from the merge base with `origin/main`, without paths a repository marks
 `linguist-generated` (bare or `=true`) in `.gitattributes` and without

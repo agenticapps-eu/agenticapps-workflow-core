@@ -103,7 +103,8 @@ make_fixture() {
   # absent from PATH is skipped before the wrapper is ever called — every row
   # that expects a vendor to be *tried* needs its name resolvable.
   local v
-  for v in claude gemini codex opencode; do
+  # `agy`, not `gemini`: the producer checks for the binary the gemini arm runs.
+  for v in claude agy codex opencode; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$d/stub/$v"
     chmod +x "$d/stub/$v"
   done
@@ -600,6 +601,21 @@ score_producer() {
   STUB_gemini=verdict STUB_codex=timeout STUB_opencode=absent \
     run_row_file "the record names every requested vendor" \
       "has:requested:.*gemini.*codex.*opencode" "$WORK" add-thing --implementing-host claude gemini codex opencode
+  rm -rf "$WORK"
+
+  # No reviewer arguments: the default set. It is gemini, codex, claude minus
+  # the implementing host. `opencode` is resolvable and would answer, so its
+  # absence from the record is the default set, not a missing CLI.
+  WORK="$(make_fixture)"
+  STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
+    run_row_file "the default set runs codex for a claude-authored change" \
+      "has:^## Reviewer: codex" "$WORK" add-thing --implementing-host claude
+  rm -rf "$WORK"
+
+  WORK="$(make_fixture)"
+  STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
+    run_row_file "the default set does not include opencode" \
+      "lacks:opencode" "$WORK" add-thing --implementing-host claude
   rm -rf "$WORK"
 
   WORK="$(make_fixture)"

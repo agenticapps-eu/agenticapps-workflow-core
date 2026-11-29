@@ -87,7 +87,8 @@ Never call a vendor CLI directly:
 ```
 
 Available vendors come from `AGENTICAPPS_REVIEWERS` (default:
-`gemini codex claude opencode`). Adding a vendor is configuration, not a code
+`gemini codex claude`; `opencode` only when named). Adding a vendor is
+configuration, not a code
 change.
 
 The wrapper is not ceremony. Some vendor CLIs read stdin and **hang** without
