@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# reviewer-cli-version: 1.2.0
+# reviewer-cli-version: 1.3.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -22,6 +22,11 @@
 #           5 unknown vendor. A live opencode that timed out was being reported
 #           to the operator as "unavailable", sending them to check PATH for a
 #           CLI that was present and working.
+#   1.3.0 — the `gemini` arm runs on the Antigravity CLI (`agy`). Google stopped
+#           serving personal accounts through the Gemini CLI on 2026-06-18
+#           ("This client is no longer supported for Gemini Code Assist for
+#           individuals"), so the arm could not sign in. The vendor name is
+#           unchanged; see the arm for what agy needed that gemini did not.
 #
 # reviewer-cli.sh — defensive wrapper for an external-vendor reviewer CLI (§18).
 #
@@ -44,7 +49,9 @@
 #     <prompt-file>  path to a file holding the full review prompt
 #
 # Env:
-#   REVIEWER_TIMEOUT   hard wall-clock cap in seconds (default 300)
+#   REVIEWER_TIMEOUT        hard wall-clock cap in seconds (default 300)
+#   REVIEWER_GEMINI_MODEL   model for the gemini arm (default gemini-4-neon-high);
+#                           must be a gemini-* name from `agy models`
 #
 # Output: the reviewer's raw verdict text on stdout. NOTE the producer must not
 #         assume this is review prose only — vendor CLIs print banners and
@@ -52,7 +59,8 @@
 #         inline with the review. Sanitising it is the PRODUCER's job (it knows
 #         the artifact format); this wrapper stays vendor-dispatch-only.
 # Exit:   0 on a completed review; 3 unavailable (CLI absent / usage error);
-#         4 timed out; 5 unknown vendor; otherwise the vendor CLI's own code.
+#         4 timed out; 5 unknown vendor; otherwise the vendor CLI's own code
+#         (the gemini arm adds 1 for a run that returned no review text).
 #         The producer MUST treat ANY non-zero as "not counted" and say so in
 #         REVIEWS.md — it must NEVER be silently counted as a passing reviewer,
 #         because that would let one reachable vendor satisfy a rule whose whole
@@ -131,13 +139,6 @@ fi
 # like /dev/null does. Pilot friction #3 — `codex exec` hanging — was an empty
 # TTY, not an inability to read stdin; `codex exec --help` documents that
 # instructions are read from stdin when no PROMPT argument is given.
-# A short, fixed instruction for arms that need a prompt argument to select
-# non-interactive mode. It is a constant carrying no change content, so it is
-# safe in argv — and it refers to the change POSITIONALLY, never by channel
-# name, because a vendor told its input is "on stdin" may try to open that as a
-# file instead of reading what it was already given.
-HEADLESS_HINT="Follow the review instructions given above."
-
 run_bounded() {   # stdin arrives already redirected by the caller
   if [ -n "$TIMEOUT_BIN" ]; then
     "$TIMEOUT_BIN" "$TIMEOUT" "$@"
@@ -150,27 +151,54 @@ run_bounded() {   # stdin arrives already redirected by the caller
 case "$vendor" in
   claude)
     command -v claude >/dev/null 2>&1 || die "claude CLI not found on PATH"
-    # See HEADLESS_HINT: these arms deliver on stdin.
     # `-p/--print` selects non-interactive; the prompt itself arrives on stdin.
     run_bounded claude -p < "$prompt_file"
     ;;
   gemini)
-    command -v gemini >/dev/null 2>&1 || die "gemini CLI not found on PATH"
-    # `-p` selects headless mode and its value is appended to stdin, so the
-    # change arrives on stdin and only the fixed hint is in argv.
+    # The vendor is `gemini`; the binary is `agy`. The Gemini CLI no longer
+    # serves personal accounts, and agy is not a drop-in for it. Each flag below
+    # is there because a smoke test on 2026-11-29 (agy 1.5.20) failed without it.
+    command -v agy >/dev/null 2>&1 || die "agy (Antigravity CLI) not found on PATH"
+    command -v jq  >/dev/null 2>&1 || die "jq not found on PATH (the gemini arm needs it to talk to agy)"
+    # agy serves Claude and GPT-OSS models as well. A `gemini` review that ran
+    # on one of those is not the independent vendor REVIEWS.md would record, so
+    # the model is always passed and anything that is not gemini-* is refused.
+    GEMINI_MODEL="${REVIEWER_GEMINI_MODEL:-gemini-4-neon-high}"
+    case "$GEMINI_MODEL" in
+      gemini-*) ;;
+      *) die "REVIEWER_GEMINI_MODEL must be a gemini-* model (got '$GEMINI_MODEL')" ;;
+    esac
+    # DELIVERY. In text mode agy ignores stdin: `-p "<hint>" < file` answers the
+    # hint alone and exits 0. Pointing it at the file by path works only while
+    # the model picks a tool that needs no permission. stream-json is the one
+    # mode that reads the prompt from stdin, so the prompt is framed as a single
+    # NDJSON user message and the review is taken from the final result event.
     #
-    # THE HINT'S WORDING IS LOAD-BEARING, which cost two smoke tests to learn.
-    # An earlier hint said the change was "supplied on stdin"; gemini — an
-    # agentic CLI, not a text filter — read that as an instruction to go and
-    # open something called stdin, replied "I cannot directly read from
-    # `stdin`", and reviewed nothing. The content had been there all along.
-    # Referring to it positionally ("above") rather than by channel name works.
-    #
-    # `@<path>` was tried as the alternative and is not viable: gemini refuses
-    # paths outside the workspace, and the producer writes its prompt to
-    # $TMPDIR. It appeared to work only because the first smoke test ran from
-    # /tmp with the file in /tmp.
-    run_bounded gemini -p "$HEADLESS_HINT" < "$prompt_file"
+    # READ-ONLY. agy auto-approves tool calls by default. `--mode plan` holds
+    # back edits and commands, and the deny rules make that hold without it.
+    # The rules also keep the review: a tool call that headless mode can only
+    # auto-deny ends the turn with an empty response and exit 0, while one
+    # denied by rule is reported to the model, which carries on. The read
+    # allow-rule is there for the same reason — a reviewer may read anywhere.
+    agy_out="$(mktemp)" || die "mktemp failed"
+    jq -Rsc '{event:"user",message:{content:.}}' < "$prompt_file" \
+      | run_bounded agy --mode plan --model "$GEMINI_MODEL" \
+          --settings '{"permissions":{"allow":["read_file(*)"],"deny":["command(*)","write_file(*)"]}}' \
+          --input-format stream-json --output-format stream-json > "$agy_out"
+    agy_rc="${PIPESTATUS[1]}"
+    if [ "$agy_rc" -eq 0 ]; then
+      review="$(jq -rs 'map(select(.event=="result")) | last | .result.response // ""' < "$agy_out" 2>/dev/null)"
+      if [ -n "$review" ]; then
+        printf '%s\n' "$review"
+      else
+        # Exit 0 with nothing to show is the false green this wrapper must not
+        # pass on. agy's own stderr, already printed, says which tool was denied.
+        printf 'reviewer-cli: gemini (agy) returned no review text\n' >&2
+        agy_rc=1
+      fi
+    fi
+    rm -f "$agy_out"
+    ( exit "$agy_rc" )
     ;;
   opencode)
     command -v opencode >/dev/null 2>&1 || die "opencode CLI not found on PATH"

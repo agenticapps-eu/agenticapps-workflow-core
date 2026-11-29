@@ -87,6 +87,31 @@ printf 'VERDICT ok\n'
 STUB
     chmod +x "$d/stub/$v"
   done
+  # The gemini arm runs on the Antigravity CLI (`agy`), which speaks NDJSON on
+  # both channels in print mode. The stub answers in that shape; AGY_EMPTY makes
+  # it return the empty response agy gives when a tool call was auto-denied.
+  cat > "$d/stub/agy" <<'STUB'
+#!/usr/bin/env bash
+[ -n "${ARGV_WITNESS:-}" ] && printf '%s\n' "$@" > "$ARGV_WITNESS"
+seen="$(cat 2>/dev/null | head -c 200)"
+[ -n "${STDIN_WITNESS:-}" ] && printf '%s' "$seen" > "$STDIN_WITNESS"
+printf '{"event":"init","init":{"model":"stub"}}\n'
+if [ -n "${AGY_EMPTY:-}" ]; then
+  printf '{"event":"result","result":{"status":"SUCCESS","response":""}}\n'
+else
+  printf '{"event":"result","result":{"status":"SUCCESS","response":"VERDICT ok"}}\n'
+fi
+STUB
+  chmod +x "$d/stub/agy"
+  # The retired Gemini CLI. It stays resolvable so a wrapper that still calls
+  # it is caught by section F rather than by an accident of this machine's PATH.
+  cat > "$d/stub/gemini" <<'STUB'
+#!/usr/bin/env bash
+: > "$(dirname "$0")/../gemini.called"
+cat >/dev/null 2>&1
+printf 'VERDICT ok\n'
+STUB
+  chmod +x "$d/stub/gemini"
   printf 'review this change\n' > "$d/prompt.txt"
   printf '%s' "$d"
 }
@@ -243,6 +268,39 @@ SLOW
     echo "  FAIL  no # reviewer-cli-version: marker — installers treat this as 0.0.0"
     fail=$((fail + 1))
   fi
+
+  echo "  ── F. The gemini arm runs on agy, read-only, on a Gemini model ──"
+  # Google stopped serving personal accounts through the Gemini CLI on
+  # 2026-06-18. The vendor is still `gemini`; the binary behind it is `agy`.
+  local argv stdin_seen got
+  : > "$FX/argv.witness"; : > "$FX/stdin.witness"; rm -f "$FX/gemini.called"
+  PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" STDIN_WITNESS="$FX/stdin.witness" \
+    bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null
+  argv="$(tr '\n' ' ' < "$FX/argv.witness")"
+  stdin_seen="$(cat "$FX/stdin.witness")"
+  f_row() { # $1=desc $2=0|1 (1 = pass)
+    if [ "$2" = "1" ]; then echo "  PASS  $1"; pass=$((pass + 1))
+    else echo "  FAIL  $1 — argv: ${argv:-<agy not called>}"; fail=$((fail + 1)); fi
+  }
+  [ -n "$argv" ] && [ ! -e "$FX/gemini.called" ]; f_row "gemini: calls agy, never the retired gemini binary" "$((! $?))"
+  case "$argv" in *"--mode plan "*) f_row "gemini: runs in plan mode" 1 ;; *) f_row "gemini: runs in plan mode" 0 ;; esac
+  case "$argv" in *"--model gemini-"*) f_row "gemini: pins a gemini-* model" 1 ;; *) f_row "gemini: pins a gemini-* model" 0 ;; esac
+  case "$argv" in
+    *dangerously-skip-permissions*) f_row "gemini: denies commands and writes, never skips permissions" 0 ;;
+    *'"deny":['*'"command(*)"'*'"write_file(*)"'*) f_row "gemini: denies commands and writes, never skips permissions" 1 ;;
+    *) f_row "gemini: denies commands and writes, never skips permissions" 0 ;;
+  esac
+  case "$stdin_seen" in *"review this change"*) f_row "gemini: the prompt reaches agy on stdin" 1 ;; *) f_row "gemini: the prompt reaches agy on stdin" 0 ;; esac
+  # agy exits 0 with an empty response when a tool call is auto-denied. A
+  # reviewer that said nothing must not look like a completed review.
+  got="$(PATH="$FX/stub:$PATH" AGY_EMPTY=1 bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null; printf '%s' "$?")"
+  [ "$got" = "1" ]; f_row "gemini: an empty response is exit 1, not a completed review (got $got)" "$((! $?))"
+  # agy also serves non-Google models. A `gemini` review on one of those would
+  # be counted as an independent vendor it is not.
+  : > "$FX/argv.witness"
+  got="$(PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" REVIEWER_GEMINI_MODEL=claude-opus-5-5-high \
+    bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null; printf '%s' "$?")"
+  [ "$got" = "3" ] && [ ! -s "$FX/argv.witness" ]; f_row "gemini: a non-gemini model is refused before agy runs (got $got)" "$((! $?))"
 
   rm -rf "$FX"; WORK=""
 }
