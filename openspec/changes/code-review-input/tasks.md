@@ -9,14 +9,15 @@
       fixture, a `linguist-generated=false` lock file and files under
       `openspec/`. Assert: the input holds `src/a.ts` and the lock file, not the
       fixture and not `openspec/`; the left-out list names the fixture and both
-      `openspec/` paths and nothing else; a repository with no `.gitattributes`
-      leaves out only `openspec/`. Run it and see it fail because the block does
-      not exist.
+      `openspec/` paths and nothing else; `.gitattributes` itself stays in the
+      input; a repository with no `.gitattributes` leaves out only
+      `openspec/`. Run it and see it fail because the block does not exist.
 
 ## 2. The rule
 
 - [ ] 2.1 `SKILL.md`: a *What code review reads* paragraph after "Code-review is
-      yours to pass", carrying the two commands, the requirements-by-path rule,
+      yours to pass", carrying the fetch and the two commands, the
+      requirements-by-path rule (proposal, tasks, spec deltas),
       the size line and left-out list for the record, and the 200 000-byte rule
       for sessions that use vendors. Version 4.3.0 → 4.4.0.
 - [ ] 2.2 GREEN: `tools/code-review-input.test.sh` passes.
