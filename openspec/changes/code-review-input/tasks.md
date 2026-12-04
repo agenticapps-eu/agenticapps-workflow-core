@@ -30,12 +30,27 @@
 
 - [ ] 3.1 Republish: run `./install.sh` after merge; the skill is symlinked into
       every host, so this only confirms the links resolve to 4.4.0.
-- [ ] 3.2 Stage-2 code review by the new rule, in a cleared session. Record the
-      full diff size, the input size, the left-out list and the reviewers used.
-      Measured at `bf7ec14` against `origin/main` `e9ac6d8`: full diff 22 719
+- [x] 3.2 Stage-2 code review by the new rule. Run in this session at the
+      operator's word (2026-12-04), not in a cleared one: a fresh reviewer
+      given only the review input, the change's proposal, tasks and spec delta
+      by path, and `the-pragmatic-programmer` and `refactoring` (it reported
+      reading both). No external vendor.
+      Input at `c06fc86` against `origin/main` `e9ac6d8`: full diff 22 719
       bytes, review input 10 256 bytes (5 files). Left out:
       `openspec/changes/code-review-input/{REVIEWS.md,proposal.md,tasks.md}`,
       `.../specs/code-review-input/spec.md`. No generated paths; core marks
-      none. Under 200 000 bytes, so the vendor rule does not apply. Reviewer and
-      verdict: pending.
+      none. Under 200 000 bytes, so the vendor rule does not apply. The
+      reviewer received the whole input.
+      Verdict: with fixes, no critical findings. Folded in, test first:
+      `attr:linguist-generated` matched only the bare form, so `=true` paths
+      stayed in the input and were missing from the left-out list (important;
+      now both forms); no test told the merge-base range from a plain one
+      (important; `origin/main` now moves after the branch is cut); pathspecs
+      narrowed when run from a subdirectory (now `:/` and `top`); no
+      `origin/main` (one clause); "reads only the diff" now "the review input
+      below"; the test requires exactly one input and one left-out line; ADR
+      line over 80 columns; `|| exit 2` on the scratch push. Left: the
+      scenarios on requirements-by-path, the record and the vendor threshold
+      rest on prose alone. They govern how a session conducts a review, which
+      nothing enforces (ADR-0027), so no test exists for them by design.
 - [ ] 3.3 `openspec validate --all` green; archive; PR.
