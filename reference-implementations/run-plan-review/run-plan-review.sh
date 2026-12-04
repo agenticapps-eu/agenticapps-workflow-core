@@ -7,8 +7,9 @@
 #
 #   1.3.2 — `opencode` leaves the DEFAULT reviewer set, which is now gemini,
 #           codex, claude minus the implementing host. Its arm is unchanged and
-#           it still runs when named. Also: the "is it installed" check for the `gemini` vendor looks for `agy`,
-#           the binary reviewer-cli 1.3.0 runs for it. Checking for `gemini`
+#           it still runs when named. Also: the "is it installed" check for
+#           the `gemini` vendor looks for `agy`, the binary reviewer-cli 1.3.0
+#           runs for it. Checking for `gemini`
 #           would skip a working reviewer once the retired CLI is uninstalled.
 #   1.2.0 — refuses a review body whose code fences are unbalanced, with the
 #           reason `unbalanced-fence`. A dangling ``` is what a token-capped or
