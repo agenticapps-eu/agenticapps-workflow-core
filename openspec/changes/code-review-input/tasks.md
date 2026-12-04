@@ -2,7 +2,7 @@
 
 ## 1. Test first
 
-- [ ] 1.1 RED: `tools/code-review-input.test.sh`. It extracts the `git diff`
+- [x] 1.1 RED: `tools/code-review-input.test.sh`. It extracts the `git diff`
       lines from the *What code review reads* block in
       `skills/agentic-apps-workflow/SKILL.md` and runs them on a scratch
       repository whose branch changes `src/a.ts`, a `linguist-generated`
@@ -15,16 +15,16 @@
 
 ## 2. The rule
 
-- [ ] 2.1 `SKILL.md`: a *What code review reads* paragraph after "Code-review is
+- [x] 2.1 `SKILL.md`: a *What code review reads* paragraph after "Code-review is
       yours to pass", carrying the fetch and the two commands, the
       requirements-by-path rule (proposal, tasks, spec deltas),
       the size line and left-out list for the record, and the 200 000-byte rule
       for sessions that use vendors. Version 4.3.0 → 4.4.0.
-- [ ] 2.2 GREEN: `tools/code-review-input.test.sh` passes.
-- [ ] 2.3 CI runs the test (`.github/workflows/openspec-gate.yml`).
-- [ ] 2.4 ADR-0033: `linguist-generated` is the marker, with the rejected
+- [x] 2.2 GREEN: `tools/code-review-input.test.sh` passes.
+- [x] 2.3 CI runs the test (`.github/workflows/openspec-gate.yml`).
+- [x] 2.4 ADR-0033: `linguist-generated` is the marker, with the rejected
       alternatives.
-- [ ] 2.5 `CHANGELOG.md` entry under Unreleased.
+- [x] 2.5 `CHANGELOG.md` entry under Unreleased.
 
 ## 3. Close
 
@@ -32,4 +32,10 @@
       every host, so this only confirms the links resolve to 4.4.0.
 - [ ] 3.2 Stage-2 code review by the new rule, in a cleared session. Record the
       full diff size, the input size, the left-out list and the reviewers used.
+      Measured at `bf7ec14` against `origin/main` `e9ac6d8`: full diff 22 719
+      bytes, review input 10 256 bytes (5 files). Left out:
+      `openspec/changes/code-review-input/{REVIEWS.md,proposal.md,tasks.md}`,
+      `.../specs/code-review-input/spec.md`. No generated paths; core marks
+      none. Under 200 000 bytes, so the vendor rule does not apply. Reviewer and
+      verdict: pending.
 - [ ] 3.3 `openspec validate --all` green; archive; PR.
