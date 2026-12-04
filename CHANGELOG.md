@@ -22,7 +22,8 @@ Each entry below names the conformance impact for host implementers.
 
 **What a code review reads.** `agentic-apps-workflow` 4.4.0 says it: the diff
 from the merge base with `origin/main`, without paths a repository marks
-`linguist-generated` in `.gitattributes` and without `openspec/`. The change's
+`linguist-generated` (bare or `=true`) in `.gitattributes` and without
+`openspec/`. The change's
 proposal, tasks and spec deltas go to the reviewer by path, as requirements. The
 record states the input size and lists what was left out. A session that adds
 external vendors sends an input over 200 000 bytes to one. New capability spec

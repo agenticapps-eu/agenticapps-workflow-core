@@ -3,9 +3,12 @@
 ### Requirement: Code review reads the written diff
 
 The code-review step SHALL read the diff from the merge base with `origin/main`
-to `HEAD`, without paths the repository marks `linguist-generated` and without
-`openspec/`. The workflow skill SHALL state the command that produces it, and a
-session SHALL hand the reviewer that input in place of a bare `git diff`.
+to `HEAD`, without paths the repository marks `linguist-generated` (bare or
+`=true`) and without `openspec/`. The workflow skill SHALL state the command
+that produces it, and a session SHALL hand the reviewer that input in place of a
+bare `git diff`. The command SHALL cover the whole repository whichever
+directory it is run from. A repository without `origin/main` SHALL use its own
+default branch in its place.
 
 Generated means written by a build, freeze, lock or archive step. Plan review has
 already read the change directory, and `openspec/specs/` is the archive's output,
@@ -24,6 +27,22 @@ that marks a path generated puts that marking in front of the reviewer.
   `linguist-generated` fixture and files under `openspec/`
 - **THEN** the input SHALL contain the change to `src/a.ts`
 - **AND** it SHALL NOT contain the fixture or any path under `openspec/`
+
+#### Scenario: A path is marked with linguist-generated=true
+
+- **WHEN** a path carries `linguist-generated=true`
+- **THEN** it SHALL be left out of the review input and named in the left-out
+  list
+
+#### Scenario: Work merged to origin/main after the branch was cut
+
+- **WHEN** another commit lands on `origin/main` after the branch left it
+- **THEN** that commit's paths SHALL NOT be in the review input
+
+#### Scenario: The command is run from a subdirectory
+
+- **WHEN** the commands are run from a subdirectory of the worktree
+- **THEN** the input and the left-out list SHALL be the same as from the root
 
 #### Scenario: A path is marked not generated
 

@@ -8,10 +8,10 @@
 ## Context
 
 The workflow said code review reads "the diff" and nothing more, and the
-upstream reviewer runs a bare `git diff`. On 2026-12-04 a fleet branch diff was
-about 1.8 MB, of which 1.4 MB were frozen contract fixtures and 79 KB the OpenSpec
-change directory plan review had already read. Two vendors reviewed it; one cut
-its input at 211 KB and had to be run three times on pieces.
+upstream reviewer runs a bare `git diff`. On 2026-12-04 a fleet branch diff
+was about 1.8 MB, of which 1.4 MB were frozen contract fixtures and 79 KB the
+OpenSpec change directory plan review had already read. Two vendors reviewed
+it; one cut its input at 211 KB and had to be run three times on pieces.
 
 ## Decision
 
@@ -26,6 +26,11 @@ runs them as written.
 paths collapse in the PR view, so the human reviewer and the agent reviewer skip
 the same files by one rule. `git diff` accepts it as an `attr:` pathspec
 (checked on git 2.54.0), so no script is needed to build the input.
+
+An `attr:NAME` pathspec matches only the bare form, where the attribute is set;
+`linguist-generated=true` is a value and needs its own pathspec. Both forms are
+matched, because both are common. Any other spelling stays in the input, where
+the reviewer sees it, rather than being dropped.
 
 ## Rejected alternatives
 
@@ -44,4 +49,5 @@ of everything outside `openspec/`, which is today's behaviour minus the change
 directory. A branch can mark its own code generated, but `.gitattributes` is
 never left out and the left-out list is in the record, so the marking reaches
 the reviewer. Attributes are read from the checkout, so the commands run in the
-change's worktree.
+change's worktree; the pathspecs are anchored at the repository root, so the
+directory they run from does not narrow them.
