@@ -29,6 +29,12 @@ if [ -z "$FETCH" ] || [ -z "$INPUT" ] || [ -z "$LEFT" ]; then
   fail "SKILL.md has no *What code review reads* block with a fetch, an input and a left-out command"
   exit 1
 fi
+# The block holds exactly one input line and one left-out line; a second
+# `git diff` (a size line, say) would be run as part of the input.
+if [ "$(wc -l <<<"$INPUT")" -ne 1 ] || [ "$(wc -l <<<"$LEFT")" -ne 1 ]; then
+  fail "the block must hold exactly one input and one left-out git diff line"
+  exit 1
+fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -42,10 +48,19 @@ scratch() {
   cd "$TMP/$name" || exit 2
   git config user.email t@t; git config user.name t; git config commit.gpgsign false
   mkdir -p src; echo base > src/a.ts
-  git add -A; git commit -qm base; git push -q origin main
+  git add -A; git commit -qm base; git push -q origin main || exit 2
   git switch -qc feat
 }
 commit_all() { git add -A; git commit -qm feat; }
+# Someone else's work lands on origin/main after the branch was cut. The
+# merge-base range must keep it out of the review input.
+advance_origin() {
+  local name=$1
+  git clone -q "$TMP/$name.git" "$TMP/$name-other" 2>/dev/null
+  (cd "$TMP/$name-other" && git config user.email o@o && git config user.name o \
+    && git config commit.gpgsign false && echo theirs > merged-elsewhere.txt \
+    && git add -A && git commit -qm theirs && git push -q origin main) || exit 2
+}
 input_paths() { eval "$INPUT" | sed -n 's|^diff --git a/\(.*\) b/.*|\1|p' | sort; }
 left_paths()  { eval "$LEFT" | sort; }
 expect() {  # label, actual, expected
@@ -57,24 +72,29 @@ scratch marked
 echo change >> src/a.ts
 mkdir -p fixtures/contract openspec/changes/x openspec/specs/y
 echo frozen > fixtures/contract/big.json
+mkdir -p fixtures/snapshots; echo snap > fixtures/snapshots/x.snap
 echo lock > package-lock.json
 echo proposal > openspec/changes/x/proposal.md
 echo spec > openspec/specs/y/spec.md
-printf 'fixtures/contract/** linguist-generated\npackage-lock.json linguist-generated=false\n' > .gitattributes
+printf '%s\n' 'fixtures/contract/** linguist-generated' \
+  'fixtures/snapshots/** linguist-generated=true' \
+  'package-lock.json linguist-generated=false' > .gitattributes
 commit_all
 eval "$FETCH" 2>/dev/null || fail "fetch command failed"
 expect "input holds source, the =false path and .gitattributes" \
   "$(input_paths)" "$(printf '.gitattributes\npackage-lock.json\nsrc/a.ts')"
-expect "left-out list names the generated fixture and both openspec paths" \
-  "$(left_paths)" "$(printf 'fixtures/contract/big.json\nopenspec/changes/x/proposal.md\nopenspec/specs/y/spec.md')"
+expect "left-out list names both generated forms and both openspec paths" \
+  "$(left_paths)" "$(printf 'fixtures/contract/big.json\nfixtures/snapshots/x.snap\nopenspec/changes/x/proposal.md\nopenspec/specs/y/spec.md')"
 
-echo "repository with no .gitattributes"
+echo "repository with no .gitattributes, origin/main moved on"
 scratch plain
 echo change >> src/a.ts
 mkdir -p openspec/changes/x; echo proposal > openspec/changes/x/proposal.md
 commit_all
+advance_origin plain
 eval "$FETCH" 2>/dev/null || fail "fetch command failed"
-expect "input is the diff without openspec/" "$(input_paths)" "src/a.ts"
+expect "input is the branch's diff without openspec/, not work merged since" \
+  "$(input_paths)" "src/a.ts"
 expect "only openspec/ is left out" "$(left_paths)" "openspec/changes/x/proposal.md"
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
