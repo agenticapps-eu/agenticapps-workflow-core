@@ -187,12 +187,15 @@ case "$vendor" in
           --input-format stream-json --output-format stream-json > "$agy_out"
     agy_rc="${PIPESTATUS[1]}"
     if [ "$agy_rc" -eq 0 ]; then
-      review="$(jq -rs 'map(select(.event=="result")) | last | .result.response // ""' < "$agy_out" 2>/dev/null)"
+      # Line by line, skipping what is not JSON: one banner line on stdout
+      # must not cost the review in the result event after it.
+      review="$(jq -Rrn '[inputs | fromjson? | select(.event=="result")] | last | .result.response // ""' < "$agy_out" 2>/dev/null)"
       if [ -n "$review" ]; then
         printf '%s\n' "$review"
       else
         # Exit 0 with nothing to show is the false green this wrapper must not
-        # pass on. agy's own stderr, already printed, says which tool was denied.
+        # pass on. agy's own stderr says which tool was denied, when the caller
+        # keeps stderr; run-plan-review.sh does not, and records only exit 1.
         printf 'reviewer-cli: gemini (agy) returned no review text\n' >&2
         agy_rc=1
       fi
