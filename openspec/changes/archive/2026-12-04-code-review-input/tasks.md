@@ -53,4 +53,4 @@
       scenarios on requirements-by-path, the record and the vendor threshold
       rest on prose alone. They govern how a session conducts a review, which
       nothing enforces (ADR-0027), so no test exists for them by design.
-- [ ] 3.3 `openspec validate --all` green; archive; PR.
+- [x] 3.3 `openspec validate --all` green; archive; PR.
