@@ -95,6 +95,7 @@ STUB
 [ -n "${ARGV_WITNESS:-}" ] && printf '%s\n' "$@" > "$ARGV_WITNESS"
 seen="$(cat 2>/dev/null | head -c 200)"
 [ -n "${STDIN_WITNESS:-}" ] && printf '%s' "$seen" > "$STDIN_WITNESS"
+[ -n "${AGY_BANNER:-}" ] && printf 'Loaded cached credentials.\n'
 printf '{"event":"init","init":{"model":"stub"}}\n'
 if [ -n "${AGY_EMPTY:-}" ]; then
   printf '{"event":"result","result":{"status":"SUCCESS","response":""}}\n'
@@ -291,6 +292,13 @@ SLOW
     *) f_row "gemini: denies commands and writes, never skips permissions" 0 ;;
   esac
   case "$stdin_seen" in *"review this change"*) f_row "gemini: the prompt reaches agy on stdin" 1 ;; *) f_row "gemini: the prompt reaches agy on stdin" 0 ;; esac
+  # Text mode ignores stdin and still exits 0, so the stream-json flags are
+  # what makes the row above mean anything against the real CLI.
+  case "$argv" in *"--input-format stream-json "*"--output-format stream-json"*) f_row "gemini: speaks stream-json both ways" 1 ;; *) f_row "gemini: speaks stream-json both ways" 0 ;; esac
+  # Vendor CLIs print banners to stdout. One plain-text line must not cost
+  # the review that follows it.
+  got="$(PATH="$FX/stub:$PATH" AGY_BANNER=1 bounded_cli gemini "$FX/prompt.txt" 2>/dev/null </dev/null)"
+  [ "$got" = "VERDICT ok" ]; f_row "gemini: a non-JSON line before the result keeps the review" "$((! $?))"
   # agy exits 0 with an empty response when a tool call is auto-denied. A
   # reviewer that said nothing must not look like a completed review.
   got="$(PATH="$FX/stub:$PATH" AGY_EMPTY=1 bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null; printf '%s' "$?")"

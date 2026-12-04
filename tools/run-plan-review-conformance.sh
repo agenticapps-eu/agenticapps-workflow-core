@@ -612,6 +612,15 @@ score_producer() {
       "has:^## Reviewer: codex" "$WORK" add-thing --implementing-host claude
   rm -rf "$WORK"
 
+  # The machine this was written for has `agy` and no usable Gemini CLI. The
+  # PATH is cut to system directories plus the fixture's stubs, so a Gemini CLI
+  # installed on the machine running this harness cannot make the row pass.
+  WORK="$(make_fixture)"
+  PATH="/usr/bin:/bin" STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
+    run_row_file "with only agy installed, the default set runs gemini" \
+      "has:^## Reviewer: gemini" "$WORK" add-thing --implementing-host claude
+  rm -rf "$WORK"
+
   WORK="$(make_fixture)"
   STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
     run_row_file "the default set does not include opencode" \
