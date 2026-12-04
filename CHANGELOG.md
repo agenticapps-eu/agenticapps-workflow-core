@@ -20,6 +20,16 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**What a code review reads.** `agentic-apps-workflow` 4.4.0 says it: the diff
+from the merge base with `origin/main`, without paths a repository marks
+`linguist-generated` in `.gitattributes` and without `openspec/`. The change's
+proposal, tasks and spec deltas go to the reviewer by path, as requirements. The
+record states the input size and lists what was left out. A session that adds
+external vendors sends an input over 200 000 bytes to one. New capability spec
+`code-review-input`, ADR-0033, and `tools/code-review-input.test.sh` (in CI),
+which runs the skill's commands as written. Conformance impact: none for hosts;
+projects with generated files should mark them.
+
 **The books, at the step that uses them.** Three rule sets from
 `ciembor/agent-rules-books` are installed machine-wide; this binds them to the
 loop instead of leaving them to fire on description match.
