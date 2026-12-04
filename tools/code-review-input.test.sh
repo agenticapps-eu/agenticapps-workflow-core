@@ -89,12 +89,17 @@ expect "left-out list names both generated forms and both openspec paths" \
 echo "repository with no .gitattributes, origin/main moved on"
 scratch plain
 echo change >> src/a.ts
+echo readme > README.md
 mkdir -p openspec/changes/x; echo proposal > openspec/changes/x/proposal.md
 commit_all
 advance_origin plain
 eval "$FETCH" 2>/dev/null || fail "fetch command failed"
 expect "input is the branch's diff without openspec/, not work merged since" \
-  "$(input_paths)" "src/a.ts"
+  "$(input_paths)" "$(printf 'README.md\nsrc/a.ts')"
+expect "run from a subdirectory, the input still covers the whole repository" \
+  "$(cd src && input_paths)" "$(printf 'README.md\nsrc/a.ts')"
+expect "run from a subdirectory, the left-out list still names openspec/" \
+  "$(cd src && left_paths)" "openspec/changes/x/proposal.md"
 expect "only openspec/ is left out" "$(left_paths)" "openspec/changes/x/proposal.md"
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
