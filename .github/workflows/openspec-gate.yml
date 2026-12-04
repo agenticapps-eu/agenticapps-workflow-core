@@ -178,6 +178,12 @@ jobs:
         # survive, in the wrong requirement.
         run: bash tools/spec-placement.test.sh
 
+      - name: Run the skill's code-review input commands on a scratch repo
+        # The commands live in SKILL.md prose. This runs them as written, so
+        # a reworded block that no longer leaves out generated files or
+        # openspec/ fails here instead of in the next review.
+        run: bash tools/code-review-input.test.sh
+
       - name: Test the AGENTS.md conformance harness, both directions
         # This harness scores a host repo's shared instruction file. Core has
         # none: it is a spec repo carrying a CLAUDE.md, and CLAUDE.md is out of

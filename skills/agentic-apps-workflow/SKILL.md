@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.3.0
+version: 4.4.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -214,13 +214,35 @@ conformance row compares the prompt against it, so the two cannot drift.
 
 **Code-review is yours to pass.** `requesting-code-review` is upstream and takes
 no lens, so name the two books when you invoke it and let the reviewer read
-them; it reads only the diff and can afford them.
+them; it reads only the review input below and can afford them.
 
 Bound, never vendored: name them unprefixed, as above. A rule set that is not
 installed is **reported and the step continues** — a missing upstream tool is
 never a block. Do not load `clean-code` beside `the-pragmatic-programmer`, or
 `a-philosophy-of-software-design` beside `codebase-design`: each pair pushes the
 same decision twice, and the second copy only adds tokens.
+
+**What code review reads.** The diff from where the branch left `origin/main`,
+without generated files and without `openspec/`. Run this in the change's own
+worktree, because git reads `.gitattributes` from the checkout, and hand the
+reviewer the second line in place of a bare `git diff`:
+
+```
+git fetch origin main
+git diff origin/main...HEAD -- ':/' ':(exclude,attr:linguist-generated)' ':(exclude,attr:linguist-generated=true)' ':(top,exclude)openspec/'
+git diff --name-only origin/main...HEAD -- ':(top,attr:linguist-generated)' ':(top,attr:linguist-generated=true)' ':(top)openspec/'
+```
+
+Generated means written by a build, freeze, lock or archive step. Each
+repository marks its own in `.gitattributes` as `linguist-generated` or
+`linguist-generated=true`, and GitHub collapses the same paths in the PR view. A
+repository without `origin/main` uses its own default branch in its place. Plan review already read the change
+directory: point the reviewer at its `proposal.md`, `tasks.md` and spec deltas
+as the requirements, not as code to review. The record states the input's size
+(the second line piped into `wc -c`), lists what the third line prints, and says
+if a reviewer received less than the whole input. A session that also sends the
+code to external vendors sends it to **one** when the input is over 200 000
+bytes, and to as many as usual at or below that.
 
 ## Coding Discipline (NON-NEGOTIABLE)
 
