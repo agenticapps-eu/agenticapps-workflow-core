@@ -24,13 +24,6 @@ Read and applied `the-pragmatic-programmer` mini rule set.
 - `origin/main` can also be stale. Define how its freshness is established and what happens when the ref or merge base is unavailable.
 - Sending a large input to one vendor does not address the observed truncation. Require complete delivery, explicit truncation detection, and a splitting or fallback procedure before recording a completed review.
 
-<!-- openspec-review-trailer v1
-implementing-host: claude
-digest: sha256:8c0fb2ea5997f824eefd4bbe9d57756ac77a54b07124172ab52db11d93b34324
-producer-version: 1.3.1
-tasks-digest: sha256:10484f1e7495f115668cf7f2de6f2a22636894053b988111dc16729a31b9063b
--->
-
 ## Not counted
 
 - opencode: exit 1 in the run above. Its configured default had become
@@ -58,3 +51,10 @@ Written by the implementing session, after the review.
 4. One vendor does not fix truncation: not changed. One vendor above 200 000
    bytes is the operator's decision (2026-12-04). Added only that a reviewer
    which received less than the whole input is recorded as such.
+
+<!-- openspec-review-trailer v1
+implementing-host: claude
+digest: sha256:8c0fb2ea5997f824eefd4bbe9d57756ac77a54b07124172ab52db11d93b34324
+producer-version: 1.3.1
+tasks-digest: sha256:10484f1e7495f115668cf7f2de6f2a22636894053b988111dc16729a31b9063b
+-->
