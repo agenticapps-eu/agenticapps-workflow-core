@@ -214,7 +214,7 @@ conformance row compares the prompt against it, so the two cannot drift.
 
 **Code-review is yours to pass.** `requesting-code-review` is upstream and takes
 no lens, so name the two books when you invoke it and let the reviewer read
-them; it reads only the diff and can afford them.
+them; it reads only the review input below and can afford them.
 
 Bound, never vendored: name them unprefixed, as above. A rule set that is not
 installed is **reported and the step continues** — a missing upstream tool is
@@ -229,13 +229,14 @@ reviewer the second line in place of a bare `git diff`:
 
 ```
 git fetch origin main
-git diff origin/main...HEAD -- . ':(exclude,attr:linguist-generated)' ':(exclude)openspec/'
-git diff --name-only origin/main...HEAD -- ':(attr:linguist-generated)' openspec/
+git diff origin/main...HEAD -- ':/' ':(exclude,attr:linguist-generated)' ':(exclude,attr:linguist-generated=true)' ':(top,exclude)openspec/'
+git diff --name-only origin/main...HEAD -- ':(top,attr:linguist-generated)' ':(top,attr:linguist-generated=true)' ':(top)openspec/'
 ```
 
 Generated means written by a build, freeze, lock or archive step. Each
-repository marks its own in `.gitattributes` as `linguist-generated`, and GitHub
-collapses the same paths in the PR view. Plan review already read the change
+repository marks its own in `.gitattributes` as `linguist-generated` or
+`linguist-generated=true`, and GitHub collapses the same paths in the PR view. A
+repository without `origin/main` uses its own default branch in its place. Plan review already read the change
 directory: point the reviewer at its `proposal.md`, `tasks.md` and spec deltas
 as the requirements, not as code to review. The record states the input's size
 (the second line piped into `wc -c`), lists what the third line prints, and says
