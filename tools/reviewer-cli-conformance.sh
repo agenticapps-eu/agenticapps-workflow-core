@@ -291,6 +291,25 @@ SLOW
     *'"deny":['*'"command(*)"'*'"write_file(*)"'*) f_row "gemini: denies commands and writes, never skips permissions" 1 ;;
     *) f_row "gemini: denies commands and writes, never skips permissions" 0 ;;
   esac
+  # The prompt carries text from the change under review, so it can carry
+  # instructions. A reviewer that may read anywhere can be told to quote
+  # ~/.ssh into its review. Reads stay inside the repository the wrapper runs
+  # in, found from a subdirectory too, and every other tool is denied.
+  local repo settings
+  mkdir -p "$FX/repo/sub"; git -C "$FX/repo" init -q 2>/dev/null
+  repo="$(cd "$FX/repo" && pwd -P)"
+  : > "$FX/argv.witness"
+  ( CLI="$(cd "$(dirname "$CLI")" && pwd -P)/$(basename "$CLI")" # may be relative
+    cd "$FX/repo/sub" && PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" \
+      bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null )
+  settings="$(awk 'p { print; exit } $0 == "--settings" { p = 1 }' "$FX/argv.witness")"
+  got="$(printf '%s' "$settings" | jq -c '.permissions.allow' 2>/dev/null)"
+  [ "$got" = "[\"read_file($repo)\"]" ]; f_row "gemini: reads only inside the repository, from a subdirectory too (allow: ${got:-none})" "$((! $?))"
+  printf '%s' "$settings" | jq -e '
+      .allowNonWorkspaceAccess == false
+      and ((.permissions.deny // []) | contains(["command(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]))' >/dev/null 2>&1 \
+    && case "$settings" in *'read_file(*)'*) false ;; esac
+  f_row "gemini: denies commands, writes, web, browser, downloads and MCP; no access outside the workspace" "$((! $?))"
   case "$stdin_seen" in *"review this change"*) f_row "gemini: the prompt reaches agy on stdin" 1 ;; *) f_row "gemini: the prompt reaches agy on stdin" 0 ;; esac
   # Text mode ignores stdin and still exits 0, so the stream-json flags are
   # what makes the row above mean anything against the real CLI.
