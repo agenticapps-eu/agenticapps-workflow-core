@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# run-plan-review-version: 1.3.1
+# run-plan-review-version: 1.3.2
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. Installers MUST refuse to overwrite a higher
 # version (treat an unmarked file as 0.0.0). Bump whenever behaviour changes.
 #
+#   1.3.2 — `opencode` leaves the DEFAULT reviewer set, which is now gemini,
+#           codex, claude minus the implementing host. Its arm is unchanged and
+#           it still runs when named. Also: the "is it installed" check for
+#           the `gemini` vendor looks for `agy`, the binary reviewer-cli 1.3.0
+#           runs for it. Checking for `gemini`
+#           would skip a working reviewer once the retired CLI is uninstalled.
 #   1.2.0 — refuses a review body whose code fences are unbalanced, with the
 #           reason `unbalanced-fence`. A dangling ``` is what a token-capped or
 #           timed-out CLI returns, and publishing one swallowed every LATER
@@ -52,7 +58,8 @@
 #
 # Usage: run-plan-review.sh <change-slug> --implementing-host <vendor>[,<vendor>...] [reviewers...]
 #   default reviewers tried (any that are installed, excluding the implementing host):
-#     gemini, codex, claude, opencode
+#     gemini, codex, claude
+#   (`opencode` still has a wrapper arm and runs when named explicitly)
 #
 # Env:
 #   AGENT_SELF        implementing host, if not passed as --implementing-host.
@@ -113,7 +120,7 @@ CHANGE_DIR="$ROOT/openspec/changes/$SLUG"
 [ -L "$CHANGE_DIR" ] && { echo "change dir is a symlink, refusing: $SLUG" >&2; exit 2; }
 
 TIMEOUT="${REVIEW_TIMEOUT:-180}"                 # seconds per reviewer
-REVIEWERS=("$@"); [ ${#REVIEWERS[@]} -gt 0 ] || REVIEWERS=(gemini codex claude opencode)
+REVIEWERS=("$@"); [ ${#REVIEWERS[@]} -gt 0 ] || REVIEWERS=(gemini codex claude)
 
 # Validate the identity against the closed vocabulary, before any egress.
 #
@@ -560,7 +567,9 @@ for r in "${REVIEWERS[@]}"; do
     EXCLUDED+=("$r")
     continue
   fi
-  if ! command -v "$r" >/dev/null 2>&1; then
+  # The vendor name is not always the binary name: `gemini` runs on `agy`.
+  rbin="$r"; [ "$r" = "gemini" ] && rbin="agy"
+  if ! command -v "$rbin" >/dev/null 2>&1; then
     echo "  (reviewer unavailable: $r — not installed on this machine; not counted)" >&2
     FAILED+=("$r: not installed")
     continue

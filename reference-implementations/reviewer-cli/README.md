@@ -41,6 +41,16 @@ Timeouts surface as `3`, not the raw `124`, so a producer does not need to know
 | Var | Meaning |
 |---|---|
 | `REVIEWER_TIMEOUT` | hard wall-clock cap in seconds (default `300`) |
+| `REVIEWER_GEMINI_MODEL` | model for the `gemini` arm (default `gemini-4-neon-high`); must be a `gemini-*` name from `agy models` |
+
+## The `gemini` arm runs on `agy`
+
+Since 2026-06-18 the Gemini CLI refuses personal Google accounts, so from 1.3.0
+the `gemini` vendor is served by the Antigravity CLI. The vendor name did not
+change, and neither did anything that counts reviews by it. The arm needs `agy`
+and `jq` on PATH. It always passes a `gemini-*` model, because `agy` also serves
+other vendors' models, and it runs read-only: plan mode, with commands and
+writes denied by rule. A run that returns no review text exits `1`.
 
 ## The two properties this wrapper exists for
 
