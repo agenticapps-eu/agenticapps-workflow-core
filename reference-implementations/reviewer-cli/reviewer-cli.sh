@@ -27,6 +27,7 @@
 #           ("This client is no longer supported for Gemini Code Assist for
 #           individuals"), so the arm could not sign in. The vendor name is
 #           unchanged; see the arm for what agy needed that gemini did not.
+#           The reviewer reads only inside the repository it runs in.
 #
 # reviewer-cli.sh — defensive wrapper for an external-vendor reviewer CLI (§18).
 #
@@ -174,16 +175,31 @@ case "$vendor" in
     # mode that reads the prompt from stdin, so the prompt is framed as a single
     # NDJSON user message and the review is taken from the final result event.
     #
-    # READ-ONLY. agy auto-approves tool calls by default. `--mode plan` holds
-    # back edits and commands, and the deny rules make that hold without it.
-    # The rules also keep the review: a tool call that headless mode can only
-    # auto-deny ends the turn with an empty response and exit 0, while one
-    # denied by rule is reported to the model, which carries on. The read
-    # allow-rule is there for the same reason — a reviewer may read anywhere.
+    # READ-ONLY, AND ONLY THE REPOSITORY. The prompt carries text from the
+    # change under review, so it can carry instructions; a reviewer that may
+    # read anywhere can be told to quote ~/.ssh into its review. `--mode plan`
+    # holds back edits and commands, and the deny rules make that hold without
+    # it, for every tool kind agy has besides reading. A tool denied by rule is
+    # reported to the model, which carries on.
+    # Reads are allowed in the repository the wrapper runs in and nowhere else.
+    # agy ranks deny over allow whatever the path, so "deny outside the repo"
+    # cannot be a rule: a read outside falls to agy's default, which asks, and
+    # headless mode can only auto-deny that. agy then ends the turn with an
+    # empty response, and the check below turns that into exit 1. Losing that
+    # review is the price of not reading outside the repository.
+    repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
+    agy_settings="$(jq -nc --arg root "$repo_root" '{
+      allowNonWorkspaceAccess: false,
+      toolPermission: "request-review",
+      permissions: {
+        allow: ["read_file(\($root))"],
+        deny: ["command(*)", "write_file(*)", "read_url(*)",
+               "execute_url(*)", "download_url(*)", "mcp(*)"]
+      }}')" || die "could not build the agy settings"
     agy_out="$(mktemp)" || die "mktemp failed"
     jq -Rsc '{event:"user",message:{content:.}}' < "$prompt_file" \
       | run_bounded agy --mode plan --model "$GEMINI_MODEL" \
-          --settings '{"permissions":{"allow":["read_file(*)"],"deny":["command(*)","write_file(*)"]}}' \
+          --settings "$agy_settings" \
           --input-format stream-json --output-format stream-json > "$agy_out"
     agy_rc="${PIPESTATUS[1]}"
     if [ "$agy_rc" -eq 0 ]; then

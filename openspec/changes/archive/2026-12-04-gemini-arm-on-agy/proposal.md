@@ -22,8 +22,9 @@ replacement is the Antigravity CLI, `agy`.
 - `reviewer-cli.sh` 1.2.0 → 1.3.0. The `gemini` arm runs `agy`: prompt on stdin
   as one stream-json user message, review read from the final result event.
   It always passes a `gemini-*` model (`REVIEWER_GEMINI_MODEL`, default
-  `gemini-4-neon-high`) and refuses any other name. It runs in plan mode with
-  commands and writes denied by rule and reads allowed. No review text is exit 1.
+  `gemini-4-neon-high`) and refuses any other name. It runs in plan mode, reads
+  only inside the repository it runs in, and every other tool kind is denied by
+  rule. No review text is exit 1.
   The arm needs `jq`.
 - `run-plan-review.sh` 1.3.1 → 1.3.2. The installed-check for the `gemini`
   vendor looks for `agy`. The default reviewer set becomes `gemini`, `codex`,

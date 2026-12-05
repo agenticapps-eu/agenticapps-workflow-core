@@ -16,7 +16,12 @@ The producer SHALL treat the `gemini` vendor as installed when `agy` is on PATH.
 #### Scenario: A gemini review is requested
 
 - **WHEN** the wrapper is called for the `gemini` vendor with a prompt file
-- **THEN** it runs `agy` in plan mode with a `gemini-*` model and deny rules for commands and writes, the prompt arrives on stdin, and the review text is printed
+- **THEN** it runs `agy` in plan mode with a `gemini-*` model, reads allowed only inside the repository it runs in, and deny rules for commands, writes, web, browser, downloads and MCP tools; the prompt arrives on stdin, and the review text is printed
+
+#### Scenario: The reviewer reads outside the repository
+
+- **WHEN** the `gemini` reviewer asks to read a file outside the repository the wrapper runs in
+- **THEN** `agy` does not read it, no text from it reaches the review, and a turn that ends without review text is exit 1
 
 #### Scenario: A model from another vendor is configured
 

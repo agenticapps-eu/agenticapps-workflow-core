@@ -57,6 +57,10 @@ Written by the implementing host after the review, not by a reviewer.
   relevant to this use: a single-operator machine, reviewers run by hand on the
   operator's own changes. Nothing was changed after the review, so the trailer
   digest still matches the delta.
+- On 2026-12-05, after a security check on the PR repeated two of them, the
+  operator took up the wider deny list and scoped reads (tasks 3.2a). The
+  spec scenario changed with it, so the digest no longer matches; there was no
+  second review round.
 
 <!-- openspec-review-trailer v1
 implementing-host: claude

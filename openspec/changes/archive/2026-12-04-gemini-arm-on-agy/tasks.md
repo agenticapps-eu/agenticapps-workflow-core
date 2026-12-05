@@ -35,5 +35,16 @@
       non-SUCCESS result with text, and no temp-file trap — both within the
       error-handling findings the operator declined at plan review.
 - [x] 3.2 `openspec validate --all` green; archive; PR.
+- [x] 3.2a Reads scoped to the repository, at the operator's word on
+      2026-12-05, after a security check on the PR flagged `read_file(*)` and a
+      deny list that let unlisted tool kinds through. RED: two section F rows,
+      28 passed, 2 failed. GREEN: 30/0; producer harness 70/0. agy ranks deny
+      over allow whatever the path, so a read outside the repository falls to
+      agy's default ask, which headless mode auto-denies by ending the turn
+      empty: exit 1, review not counted. Live on agy 1.5.24: a canary file
+      outside the repository was read under the old rules and not under the
+      new ones (exit 1, canary in neither stream); a read inside the
+      repository from a subdirectory still answered. The spec scenario and
+      delta changed with it, so the REVIEWS.md digest is now stale.
 - [ ] 3.3 `./install.sh` from `main` after merge, then
       `tools/reviewer-cli-conformance.sh --family`.
