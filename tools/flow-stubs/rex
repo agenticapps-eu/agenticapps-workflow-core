@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Test stub for `rex`. Live panes come from $FAKE_REX_PANES, one per line:
+#   <session_id> <block_id> <label>
+# `rex new … -- cmd…` runs cmd in the -c directory (so a fake host can record
+# what it was started with) and prints a session JSON.
+set -uo pipefail
+echo "rex $*" >> "${FAKE_LOG:-/dev/null}"
+P="${FAKE_REX_PANES:-/dev/null}"
+case "${1:-} ${2:-}" in
+  "ls --json"|"ls "*) jq -Rn '{sessions: [inputs | split(" ")[0]] | unique | map({session_id: .})}' < "$P" ;;
+  "block ls")
+    sid="$4"
+    jq -Rn --arg s "$sid" '{blocks: [inputs | split(" ") | select(.[0] == $s) | {block_id: .[1], label: (.[2] // "")}]}' < "$P" ;;
+  "block rename"|"focus "*) : ;;
+  "new "*)
+    shift 2; dir=""
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do case "$1" in -c) dir="$2"; shift 2 ;; *) shift ;; esac; done
+    shift
+    (cd "${dir:-.}" && "$@" >/dev/null 2>&1)
+    printf '{"session_id":"session:new"}\n' ;;
+  *) : ;;
+esac
