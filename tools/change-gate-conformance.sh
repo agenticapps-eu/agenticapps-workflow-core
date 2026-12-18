@@ -1027,6 +1027,63 @@ score_gate() {
   run_row "--pre-commit, divergence with only openspec/ otherwise staged -> block" 1 "$fx" '' --pre-commit
   rm -rf "$fx"
 
+  # THE POINTER (claude-md-pointer). `CLAUDE.md` may be exactly `@AGENTS.md`,
+  # optionally followed by one newline: Claude resolves the import, every other
+  # host reads AGENTS.md, so one text is read and nothing can drift. Exact
+  # bytes, judged from the staged blob — command substitution strips trailing
+  # newlines, so the two-newline and NUL rows are what keep a naive comparison
+  # honest. AGENTS.md stays 'shared rules' throughout, so every row below is a
+  # pair that differs.
+  # $1 = row label, $2 = want, $3 = staged CLAUDE.md bytes (printf format),
+  # $4 = working-tree CLAUDE.md bytes afterwards ('' = same as staged),
+  # $5 = stderr needle ('' = exit code only)
+  pointer_row() {
+    fx="$(make_pair_fixture yes)"
+    ( cd "$fx/repo" && printf "$3" > CLAUDE.md && git add CLAUDE.md \
+        && { [ -z "$4" ] || printf "$4" > CLAUDE.md; } ) >/dev/null 2>&1
+    if [ -n "$5" ]; then
+      run_row_stderr_has "--pre-commit, $1" "$2" "$5" "$fx" '' --pre-commit
+    else
+      run_row "--pre-commit, $1" "$2" "$fx" '' --pre-commit
+    fi
+    rm -rf "$fx"
+  }
+  pointer_row "CLAUDE.md is the pointer, no newline -> allow" 0 '@AGENTS.md' '' ''
+  pointer_row "CLAUDE.md is the pointer, one newline -> allow" 0 '@AGENTS.md\n' '' ''
+  pointer_row "the pointer plus a line -> block" 1 '@AGENTS.md\nmore rules\n' '' 'pointer'
+  pointer_row "the pointer with two newlines -> block" 1 '@AGENTS.md\n\n' '' ''
+  pointer_row "the pointer with a NUL byte -> block" 1 '@AGENTS.md\0\n' '' ''
+  pointer_row "the pointer with a CRLF ending -> block" 1 '@AGENTS.md\r\n' '' ''
+  pointer_row "the pointer with leading whitespace -> block" 1 ' @AGENTS.md\n' '' ''
+  pointer_row "a valid staged pointer beside an edited working tree -> allow" 0 \
+    '@AGENTS.md\n' '@AGENTS.md\nwork in progress\n' ''
+  pointer_row "a staged pointer plus a line hidden by an exact pointer on disk -> block" 1 \
+    '@AGENTS.md\nmore rules\n' '@AGENTS.md\n' ''
+
+  # The reverse direction fails: hosts other than Claude read AGENTS.md and do
+  # not resolve `@` imports. Paired with the pointer it is an import cycle in
+  # which nobody reads any instructions, so it fails there too.
+  fx="$(make_pair_fixture yes)"
+  ( cd "$fx/repo" && printf '@CLAUDE.md\n' > AGENTS.md && git add AGENTS.md ) >/dev/null 2>&1
+  run_row "--pre-commit, AGENTS.md imports CLAUDE.md -> block" 1 "$fx" '' --pre-commit
+  rm -rf "$fx"
+
+  fx="$(make_pair_fixture yes)"
+  ( cd "$fx/repo" && printf '@CLAUDE.md\n' > AGENTS.md && printf '@AGENTS.md\n' > CLAUDE.md \
+      && git add AGENTS.md CLAUDE.md ) >/dev/null 2>&1
+  run_row_stderr_has "--pre-commit, each name imports the other -> block" 1 \
+    "must hold the instructions" "$fx" '' --pre-commit
+  rm -rf "$fx"
+
+  # A pointer is a regular file or it is nothing: a symlink to a file holding
+  # the pointer is still a symlink.
+  fx="$(make_pair_fixture yes)"
+  ( cd "$fx/repo" && printf '@AGENTS.md\n' > ptr.md && rm -f CLAUDE.md \
+      && ln -s ptr.md CLAUDE.md && git add ptr.md CLAUDE.md ) >/dev/null 2>&1
+  run_row_stderr_has "--pre-commit, the pointer staged as a symlink -> block" 1 \
+    "regular file" "$fx" '' --pre-commit
+  rm -rf "$fx"
+
   # A repository carrying neither name — most of them — must be untouched by
   # all of the above.
   fx="$(make_fixture 0)"
