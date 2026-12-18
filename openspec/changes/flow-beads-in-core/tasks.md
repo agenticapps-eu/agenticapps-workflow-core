@@ -70,5 +70,8 @@ every scenario of the requirement it names.
 ## 3. Review and close
 
 - [ ] 3.1 Stage-2 code review on the review input; findings folded.
-- [ ] 3.2 `cso` on the binder and the hook payload handling.
+- [x] 3.2 `cso` on the binder and the hook payload handling.
+      2026-12-18, daily mode, diff only: no finding at 8/10 or above. Below the
+      gate: bead text reaches the session context (4/10); a broad ticket_pattern
+      lets a ticket id carry / into the branch path (3/10).
 - [ ] 3.3 Verification; archive; PR with auto-merge.
