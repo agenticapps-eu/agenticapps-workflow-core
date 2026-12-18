@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # init-project.sh — establish what a repository carries to use this workflow.
 #
-# init-project-version: 2.3.1
+# init-project-version: 2.4.0
 #
+#   2.4.0 — THE POINTER (claude-md-pointer). A `CLAUDE.md` that is exactly
+#           `@AGENTS.md`, optionally followed by one newline, is kept as it is:
+#           the section is written to AGENTS.md alone, and the closing check
+#           accepts the pointer instead of demanding equal content. A pointer
+#           with no AGENTS.md is refused before anything is written — creating
+#           one holding only the section would silently make that the
+#           repository's rules. Pairs with gate 2.2.0.
 #   2.3.1 — a section on line 1 no longer runs `head -n 0`, which BSD head
 #           rejects with an error on every update (core#121,
 #           init-marker-on-line-one). The rendered section is unchanged.
@@ -150,10 +157,31 @@ for name in AGENTS.md CLAUDE.md; do
   fi
 done
 
+# THE POINTER. A CLAUDE.md that is exactly `@AGENTS.md` (one optional newline)
+# holds no instructions: Claude resolves the import and every other host reads
+# AGENTS.md. It is left byte-identical and AGENTS.md is the only file written.
+# Compared with `cmp` against the exact bytes, never as a shell string, which
+# would strip trailing newlines and accept `@AGENTS.md` followed by several.
+is_pointer() { # $1 = path
+  [ -f "$1" ] && { cmp -s "$1" <(printf '@AGENTS.md') || cmp -s "$1" <(printf '@AGENTS.md\n'); }
+}
+POINTER=no
+if is_pointer CLAUDE.md; then
+  POINTER=yes
+  [ -f AGENTS.md ] \
+    || die "CLAUDE.md points at AGENTS.md, which does not exist. The pointer promises that
+            AGENTS.md holds this repository's instructions; creating one holding only the
+            workflow section would make that section the rules. Restore AGENTS.md, then re-run."
+  # One inode under both names: writing AGENTS.md would rewrite the pointer.
+  [ ! AGENTS.md -ef CLAUDE.md ] \
+    || die "AGENTS.md and CLAUDE.md are hard links to one file that holds only the pointer.
+            AGENTS.md must hold the instructions. Make them two separate files, then re-run."
+fi
+
 # Both names as separate regular files. Identical content has nothing to choose
 # between; differing content is a decision about which rule survives, and that
 # is not this script's to make.
-if [ -f AGENTS.md ] && [ -f CLAUDE.md ]; then
+if [ -f AGENTS.md ] && [ -f CLAUDE.md ] && [ "$POINTER" = no ]; then
   cmp -s AGENTS.md CLAUDE.md \
     || die "AGENTS.md and CLAUDE.md differ. Reconcile them by hand — deciding which of two
             rules survives is yours to decide, and this script will not guess. They must be
@@ -309,12 +337,18 @@ NEW=${NEW%X}
 # gate will fail the next commit and the operator needs to know why.
 printf '%s' "$NEW" > AGENTS.md \
   || die "could not write AGENTS.md"
-printf '%s' "$NEW" > CLAUDE.md \
-  || die "could not write CLAUDE.md — AGENTS.md has been updated and the two names now
+if [ "$POINTER" = no ]; then
+  printf '%s' "$NEW" > CLAUDE.md \
+    || die "could not write CLAUDE.md — AGENTS.md has been updated and the two names now
             differ. Copy AGENTS.md over CLAUDE.md, or re-run once the cause is fixed."
+fi
 
 say "AGENTS.md    $ACTION"
-say "CLAUDE.md    $ACTION"
+if [ "$POINTER" = yes ]; then
+  say "CLAUDE.md    left as the pointer to AGENTS.md"
+else
+  say "CLAUDE.md    $ACTION"
+fi
 
 # VERIFIED BY READING, NEVER BY STAT. `-L` reports true for BOTH halves of a
 # symlink cycle and `readlink` reports a plausible target for each, so every
@@ -328,8 +362,13 @@ c_content=$(cat CLAUDE.md 2>/dev/null) \
   || die "CLAUDE.md cannot be read after the run — refusing to report success"
 [ -n "$a_content" ] \
   || die "the instruction file is empty after the run — refusing to report success"
-[ "$a_content" = "$c_content" ] \
-  || die "AGENTS.md and CLAUDE.md do not return the same content after the run"
+if [ "$POINTER" = yes ]; then
+  is_pointer CLAUDE.md \
+    || die "CLAUDE.md is no longer the pointer to AGENTS.md after the run"
+else
+  [ "$a_content" = "$c_content" ] \
+    || die "AGENTS.md and CLAUDE.md do not return the same content after the run"
+fi
 
 # ENROLMENT — the write that makes the two above mean anything.
 #

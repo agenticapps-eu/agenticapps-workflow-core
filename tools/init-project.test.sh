@@ -951,6 +951,69 @@ run_init_stderr "$r"
   && ok "marker on line 1: the section is replaced and trailing content unchanged, with nothing on stderr" \
   || bad "marker on line 1: the section is replaced and trailing content unchanged, with nothing on stderr" "rc=$RC stderr: $ERR"
 
+# ---------------------------------------------------------------------------
+echo
+echo "P. CLAUDE.md is the pointer (claude-md-pointer)"
+# ---------------------------------------------------------------------------
+# A `CLAUDE.md` that is exactly `@AGENTS.md` (one optional newline) cannot
+# drift: it holds no instructions. The initializer writes to AGENTS.md alone and
+# leaves the pointer byte-identical; replacing it with a copy would turn a file
+# that cannot diverge into one that can.
+for variant in nl bare; do
+  r=$(new_repo "pointer-$variant")
+  printf 'team rules\n' > "$r/AGENTS.md"
+  if [ "$variant" = nl ]; then printf '@AGENTS.md\n' > "$r/CLAUDE.md"; else printf '@AGENTS.md' > "$r/CLAUDE.md"; fi
+  c_before=$(digest "$r/CLAUDE.md")
+  run_init "$r"
+  [ "$RC" -eq 0 ] \
+    && ok "pointer ($variant): the initializer succeeds" \
+    || bad "pointer ($variant): the initializer succeeds" "rc=$RC output: $(printf '%s' "$OUT" | head -3)"
+  [ "$(count_marker "$BEGIN_MARKER" "$r/AGENTS.md")" = 1 ] && grep -qF 'team rules' "$r/AGENTS.md" \
+    && ok "pointer ($variant): the section lands in AGENTS.md, existing lines kept" \
+    || bad "pointer ($variant): the section lands in AGENTS.md, existing lines kept"
+  [ "$(digest "$r/CLAUDE.md")" = "$c_before" ] && [ ! -L "$r/CLAUDE.md" ] \
+    && ok "pointer ($variant): CLAUDE.md stays byte-identical" \
+    || bad "pointer ($variant): CLAUDE.md stays byte-identical" "now: $(head -c 80 "$r/CLAUDE.md" | tr '\n' '|')"
+  [ "$(git -C "$r" config --local --type=bool --get agenticapps.workflow.enrolled 2>/dev/null)" = true ] \
+    && ok "pointer ($variant): the repository is enrolled" \
+    || bad "pointer ($variant): the repository is enrolled"
+done
+
+# Not the pointer: one more line makes it ordinary content, and ordinary
+# content that differs is still refused.
+r=$(new_repo pointer-plus)
+printf 'team rules\n' > "$r/AGENTS.md"
+printf '@AGENTS.md\nmore\n' > "$r/CLAUDE.md"
+a_before=$(digest "$r/AGENTS.md"); c_before=$(digest "$r/CLAUDE.md")
+run_init "$r"
+[ "$RC" -ne 0 ] && [ "$(digest "$r/AGENTS.md")" = "$a_before" ] && [ "$(digest "$r/CLAUDE.md")" = "$c_before" ] \
+  && ok "the pointer plus a line is refused like any differing pair" \
+  || bad "the pointer plus a line is refused like any differing pair" "rc=$RC"
+
+# A pointer with nothing to point at: refuse, write nothing. Creating an
+# AGENTS.md holding only the section would silently make that the repo's rules.
+r=$(new_repo pointer-dangling)
+printf '@AGENTS.md\n' > "$r/CLAUDE.md"
+c_before=$(digest "$r/CLAUDE.md")
+run_init "$r"
+[ "$RC" -ne 0 ] && [ ! -e "$r/AGENTS.md" ] && [ "$(digest "$r/CLAUDE.md")" = "$c_before" ] && [ ! -d "$r/openspec" ] \
+  && ok "a pointer without AGENTS.md is refused and nothing is written" \
+  || bad "a pointer without AGENTS.md is refused and nothing is written" "rc=$RC"
+printf '%s' "$OUT" | grep -q 'points at AGENTS.md' \
+  && ok "and the refusal says CLAUDE.md points at a missing AGENTS.md" \
+  || bad "and the refusal says CLAUDE.md points at a missing AGENTS.md" "output: $(printf '%s' "$OUT" | head -2)"
+
+# Hard links: one file under both names. Writing AGENTS.md would rewrite the
+# pointer through the shared inode, so the pointer case refuses before writing.
+r=$(new_repo pointer-hardlink)
+printf '@AGENTS.md\n' > "$r/AGENTS.md"
+ln "$r/AGENTS.md" "$r/CLAUDE.md"
+c_before=$(digest "$r/CLAUDE.md")
+run_init "$r"
+[ "$RC" -ne 0 ] && [ "$(digest "$r/CLAUDE.md")" = "$c_before" ] && [ ! -d "$r/openspec" ] \
+  && ok "a pointer hard-linked to AGENTS.md is refused and nothing is written" \
+  || bad "a pointer hard-linked to AGENTS.md is refused and nothing is written" "rc=$RC"
+
 echo
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
