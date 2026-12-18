@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# reviewer-cli-version: 1.3.0
+# reviewer-cli-version: 1.4.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -22,6 +22,11 @@
 #           5 unknown vendor. A live opencode that timed out was being reported
 #           to the operator as "unavailable", sending them to check PATH for a
 #           CLI that was present and working.
+#   1.4.0 — the `gemini` arm may also read the shared skill store,
+#           `~/.agents/skills` at its real path, when it exists
+#           (gemini-arm-reads-skills). The plan-review prompt asks for a rule
+#           set installed there; under 1.3.0 that read was auto-denied and
+#           every gemini review came back empty, exit 1.
 #   1.3.0 — the `gemini` arm runs on the Antigravity CLI (`agy`). Google stopped
 #           serving personal accounts through the Gemini CLI on 2026-06-18
 #           ("This client is no longer supported for Gemini Code Assist for
@@ -187,12 +192,20 @@ case "$vendor" in
     # headless mode can only auto-deny that. agy then ends the turn with an
     # empty response, and the check below turns that into exit 1. Losing that
     # review is the price of not reading outside the repository.
+    # ONE EXCEPTION: the shared skill store. The plan-review prompt asks every
+    # reviewer to read a rule set first, and the rule sets are installed in
+    # ~/.agents/skills, so without it every gemini review ended empty. Skills
+    # are public text. The REAL path is allowed because agy judges a read by
+    # its canonical target: a symlink in the store pointing elsewhere stays
+    # unreadable, and so does a sibling such as ~/.agents/skills-private
+    # (both probed on agy 1.6.0).
     repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-    agy_settings="$(jq -nc --arg root "$repo_root" '{
+    skill_store="$(cd "$HOME/.agents/skills" 2>/dev/null && pwd -P)" || skill_store=""
+    agy_settings="$(jq -nc --arg root "$repo_root" --arg store "$skill_store" '{
       allowNonWorkspaceAccess: false,
       toolPermission: "request-review",
       permissions: {
-        allow: ["read_file(\($root))"],
+        allow: (["read_file(\($root))"] + (if $store == "" then [] else ["read_file(\($store))"] end)),
         deny: ["command(*)", "write_file(*)", "read_url(*)",
                "execute_url(*)", "download_url(*)", "mcp(*)"]
       }}')" || die "could not build the agy settings"

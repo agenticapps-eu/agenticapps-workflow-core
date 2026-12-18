@@ -20,6 +20,16 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The `gemini` reviewer may read the shared skill store.** Every gemini review
+since the arm moved to `agy` could end empty: the plan-review prompt asks for
+a rule set installed in `~/.agents/skills`, outside the repository, and agy
+auto-denies that read in headless mode and ends the turn with no text.
+`reviewer-cli.sh` 1.4.0 allows reads in that store's real path as well as the
+repository, when the store exists. A symlink in the store pointing elsewhere, a
+sibling such as `~/.agents/skills-private`, and every other path stay
+unreadable (probed on agy 1.6.0). Conformance impact: minor. Change
+`gemini-arm-reads-skills`.
+
 **A `CLAUDE.md` that only imports `@AGENTS.md` passes the pair check.**
 `openspec-change-gate.sh` 2.2.0 accepts a staged `CLAUDE.md` that is exactly
 `@AGENTS.md`, optionally followed by one newline, beside any `AGENTS.md`: the
