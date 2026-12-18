@@ -6,7 +6,7 @@ every scenario of the requirement it names.
 
 ## 1. Tests first (RED)
 
-- [ ] 1.1 `tools/flow-bind.test.sh`, covering every scenario of
+- [x] 1.1 `tools/flow-bind.test.sh`, covering every scenario of
       `flow-hook-binding`: the exact entries; append and foreign indices; the
       look-alike groups; another flow hook reported; idempotence with no
       backup; in-place replacement of a differing group; a duplicate removed;
@@ -15,7 +15,7 @@ every scenario of the requirement it names.
       different; `--remove` round-trip, with the trust line for Codex only;
       `config.toml` unchanged and `/hooks` named; `pi`/`opencode`/`omp`;
       `bd` missing; `jq` missing; the scripts published.
-- [ ] 1.2 `tools/flow-scripts.test.sh` with stub `bd`, `rex`, `wt`, `gh` and
+- [x] 1.2 `tools/flow-scripts.test.sh` with stub `bd`, `rex`, `wt`, `gh` and
       `ps` on PATH, covering every scenario of `flow-sessions`: host from the
       process tree (and `CLAUDECODE` ignored); `--here` step per host;
       `--new-session` command and stripped environment per host; no host and no
@@ -26,40 +26,46 @@ every scenario of the requirement it names.
       order; no store → silent; no personal bin → exit 0; `flow-status` called
       when present; no core file names `~/.beads-stores/bin`, `needs-me-sync`
       or `1240np`.
-- [ ] 1.3 Same file, lock ownership: a second pane's SessionStart leaves
+- [x] 1.3 Same file, lock ownership: a second pane's SessionStart leaves
       `session`; `/clear` replaces it; a stale `session_id` keeps the lock; two
       SessionEnd events release once; a re-taken lock survives the old worker;
       `flow-session-end` exits under 1 s and leaves no file in the working
       directory; the payload file is removed. The detached worker is awaited by
       polling for its marker, with a 10 s limit, never by sleeping a fixed
       time.
-- [ ] 1.4 Same file: SessionStart output (`CLAUDE_ENV_FILE` export or prefix
+- [x] 1.4 Same file: SessionStart output (`CLAUDE_ENV_FILE` export or prefix
       rule; fresh mark on startup and clear).
-- [ ] 1.5 Same file: the skill scan from the spec.
-- [ ] 1.6 `tools/install.test.sh`: the flow binder is called with the hosts;
+- [x] 1.5 Same file: the skill scan from the spec.
+- [x] 1.6 `tools/install.test.sh`: the flow binder is called with the hosts;
       a failing binder makes the install exit 1; `--check` calls the binder's
       check and changes no file; the closing line; the budget is 219. Rewrite
       the case "jq absent, mentioned nowhere" to: jq absent, the install exits
       0, and only the flow binder's line mentions jq.
-- [ ] 1.7 Run all of them and see each fail for the stated reason.
+- [x] 1.7 Run all of them and see each fail for the stated reason.
 
 ## 2. Build (GREEN)
 
-- [ ] 2.1 `reference-implementations/flow/flow-lib`: `flow_host`,
+- [x] 2.1 `reference-implementations/flow/flow-lib`: `flow_host`,
       `repo_field`, validation, the mutex, the paths.
-- [ ] 2.2 Port the seven scripts: markers, `repos.yaml` fields, the lock
+- [x] 2.2 Port the seven scripts: markers, `repos.yaml` fields, the lock
       schema and ownership, host branches, no Todoist, optional `flow-status`.
-- [ ] 2.3 `repos.example.yaml` (documentation, not published).
-- [ ] 2.4 `bind-flow.sh`: publish, bind, `--check`, `--remove`, tool report.
-- [ ] 2.5 `install.sh`: `FLOWBIND`, the install and check calls, the header
+- [x] 2.3 `repos.example.yaml` (documentation, not published).
+- [x] 2.4 `bind-flow.sh`: publish, bind, `--check`, `--remove`, tool report.
+- [x] 2.5 `install.sh`: `FLOWBIND`, the install and check calls, the header
       comment and the closing line.
-- [ ] 2.6 `skills/flow-beads/SKILL.md`, naming no host.
-- [ ] 2.7 ADR-0034, the `CHANGELOG.md` entry, and CI running the two new
+- [x] 2.6 `skills/flow-beads/SKILL.md`, naming no host.
+- [x] 2.7 ADR-0034, the `CHANGELOG.md` entry, and CI running the two new
       tests.
-- [ ] 2.8 All tests GREEN; `openspec validate --all` green; shellcheck clean.
-- [ ] 2.9 Measure, in a scratch home, that a child detached by each host's
+- [x] 2.8 All tests GREEN; `openspec validate --all` green; shellcheck clean.
+- [x] 2.9 Measure, in a scratch home, that a child detached by each host's
       SessionEnd hook survives the host's exit (Codex 0.172.0, the installed
       Claude). If not, record it and change the detach before the PR.
+      Measured 2026-12-18: it survives on both. Codex 0.172.0 (`codex exec`,
+      scratch CODEX_HOME): hook at :632, codex gone at :633, the child wrote
+      4 s later with parent 1. Claude (`claude -p --no-session-persistence
+      --setting-sources project --settings <scratch>`): hook at :654, the
+      child wrote at :658 with parent 1. Interactive exit was not measured;
+      both runs use the same hook runner.
 
 ## 3. Review and close
 
