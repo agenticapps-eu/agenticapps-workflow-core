@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# flow-version: 1.0.0
+#
+# flow-done — the last step of a change in a flow session.
+#
+#   flow-done [--no-wait] [--max-wait <minutes>] | flow-done --blocked
+#
+# Run by the session itself, from its worktree, once its change is archived and
+# its PR is set to auto-merge (or its review is requested). The session stays
+# open. It:
+#   1. refuses while the worktree has uncommitted or unpushed work, and notes
+#      that on the epic;
+#   2. releases the change's lock and writes a done record
+#      (~/.local/state/flow/<repo>/done/<change>.json);
+#   3. merged PR: closes the epic with the PR and its squash commit. Open PR: a
+#      background process waits for the merge (default up to 180 minutes;
+#      --no-wait skips it) and then does the same;
+#   4. prints the ready epics and tells the session to offer /clear (next change)
+#      or /compact (stay on this one).
+# The change is the branch's: the lock with this branch, then the done record,
+# then the branch with "<ticket_pattern>-" removed, then the branch itself.
+# --blocked: only blocked beads are left. After step 1 it notes that and releases
+# the lock, keeping the worktree and the epic.
+set -uo pipefail
+. "$(dirname "$0")/flow-lib"
+wait_min=180 nowait=0 blocked=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-wait) nowait=1; shift ;;
+    --blocked) blocked=1; shift ;;
+    --max-wait) wait_min="$2"; shift 2 ;;
+    -h | --help) sed -n '4,24p' "$0"; exit 0 ;;
+    *) echo "flow-done: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+printf '%s' "$wait_min" | grep -Eqx '[0-9]+' || { echo "flow-done: --max-wait needs minutes" >&2; exit 2; }
+
+wtpath="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "flow-done: not in a git worktree" >&2; exit 2; }
+main="${FLOW_MAIN:-$(repo_main "$wtpath")}"
+repo="${FLOW_REPO:-$(basename "$main")}"
+export BEADS_DIR="$FLOW_STORES/$repo"
+branch="$(git branch --show-current)"
+if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
+  change="$FLOW_CHANGE" epic="$FLOW_EPIC"
+else
+  change="" epic=""
+  for f in "$FLOW_STATE/$repo"/*.json "$FLOW_STATE/$repo"/done/*.json; do
+    [ -f "$f" ] && [ "$(jq -r '.branch // empty' "$f" 2>/dev/null)" = "$branch" ] || continue
+    change="$(basename "$f" .json)" epic="$(jq -r '.epic // empty' "$f")"
+    break
+  done
+  if [ -z "$change" ]; then
+    change="$branch"
+    tpat="$(ticket_pattern "$repo")"
+    # Bash's own regex match: the configured pattern never becomes program text.
+    [ -n "$tpat" ] && [[ "$branch" =~ ^($tpat)-(.+)$ ]] && change="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+  fi
+  [ -n "$epic" ] || epic="$(bd list --type epic --label "change:$change" --json 2>/dev/null | jq -r '.[0].id // empty')"
+  if [ -n "${FLOW_CHANGE:-}" ] && [ "$FLOW_CHANGE" != "$change" ]; then
+    echo "flow-done: this session's FLOW_CHANGE=$FLOW_CHANGE is from an earlier change; using $change ($epic) of branch $branch" >&2
+  fi
+fi
+lock="$FLOW_STATE/$repo/$change.json"
+record="$FLOW_STATE/$repo/done/$change.json"
+[ -n "$epic" ] || { echo "flow-done: no epic for change $change" >&2; exit 2; }
+
+offer() {
+  # The pane's context now holds a finished change: flow-start --here refuses the next one until /clear.
+  [ -n "${REX_BLOCK:-}" ] && mkdir -p "$FLOW_STATE/.finished" && date +%s > "$FLOW_STATE/.finished/$REX_BLOCK"
+  echo
+  echo "Ready for a next change (start it in this session with: flow-start <change>):"
+  "$FLOW_BIN/flow-next" --repo "$repo" 2>/dev/null | sed 's/^/  /'
+  echo
+  echo "Tell the user the change is done and offer: /clear for the next change (in this session; flow-start refuses it before /clear), or /compact to stay on this one. Do not close the session."
+}
+
+# Background waiter: waits for the merge, then closes the change. Nothing else.
+if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
+  state=OPEN deadline=$(($(date +%s) + wait_min * 60))
+  while [ "$state" = OPEN ] && [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep 60
+    pr="$(gh pr view "$branch" --json number,state,mergeCommit 2>/dev/null)" && state="$(printf '%s' "$pr" | jq -r .state)"
+  done
+fi
+
+# 1. Nothing may be left behind.
+dirty="$(git status --porcelain)"
+git fetch -q origin "$branch" 2>/dev/null || true
+unpushed="$(git log --oneline "origin/$branch..HEAD" 2>/dev/null || git log --oneline -5)"
+if [ -n "$dirty" ] || [ -n "$unpushed" ]; then
+  bd note "$epic" "flow-done refused $(date -u +%FT%TZ): uncommitted ($(printf '%s' "$dirty" | grep -c .) files) or unpushed ($(printf '%s' "$unpushed" | grep -c .) commits) work in $wtpath. Commit and push, then run flow-done again." >/dev/null
+  echo "flow-done: commit and push first:"; printf '%s\n%s\n' "$dirty" "$unpushed"
+  exit 1
+fi
+
+if [ "$blocked" = 1 ]; then
+  bd note "$epic" "Change paused blocked $(date -u +%FT%TZ): only blocked beads left (needs-decision). Worktree kept at $wtpath; resume with flow-start $change once a bead is ready." >/dev/null
+  rm -f "$lock"
+  echo "flow-done: $change paused (blocked); the session stays open."
+  offer
+  exit 0
+fi
+
+# 2. Release the lock, record the change as done (merged once GitHub merged it).
+if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
+  mkdir -p "$(dirname "$record")"
+  if [ -f "$lock" ]; then jq --arg main "$main" '. + {main:$main, merged:false}' "$lock" > "$record"
+  else jq -n --arg wt "$wtpath" --arg branch "$branch" --arg main "$main" --arg block "${REX_BLOCK:-}" --arg epic "$epic" \
+    '{worktree:$wt, branch:$branch, main:$main, block:$block, epic:$epic, database:"", merged:false}' > "$record"; fi
+  rm -f "$lock"
+fi
+
+# 3. The PR and its merge.
+pr="$(gh pr view "$branch" --json number,state,mergeCommit,autoMergeRequest,url 2>/dev/null)" || { echo "flow-done: no PR for $branch; open it first" >&2; exit 1; }
+number="$(printf '%s' "$pr" | jq -r .number)"
+state="$(printf '%s' "$pr" | jq -r .state)"
+if [ "$state" = OPEN ] && [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
+  if [ "$nowait" = 1 ]; then
+    bd note "$epic" "flow-done --no-wait $(date -u +%FT%TZ): PR #$number is open; lock released, epic left open." >/dev/null
+    echo "flow-done: #$number is open; epic left open (run flow-done again after the merge)."
+    offer; exit 0
+  fi
+  auto="$(printf '%s' "$pr" | jq -r '.autoMergeRequest != null')"
+  bd note "$epic" "flow-done $(date -u +%FT%TZ): lock released; a background process waits for #$number to merge (auto-merge: $auto, up to $wait_min min) and closes the epic then." >/dev/null
+  FLOW_DONE_DETACHED=1 FLOW_REPO="$repo" FLOW_CHANGE="$change" FLOW_EPIC="$epic" FLOW_MAIN="$main" \
+    nohup "$0" --max-wait "$wait_min" > "$FLOW_STATE/$repo/done/$change.log" 2>&1 </dev/null &
+  echo "flow-done: #$number merges on GitHub; the epic closes in the background after the merge (log $FLOW_STATE/$repo/done/$change.log)."
+  offer; exit 0
+fi
+if [ "$state" != MERGED ]; then
+  bd note "$epic" "flow-done $(date -u +%FT%TZ): PR #$number is $state, not merged; epic left open. Run flow-done again once it merged." >/dev/null
+  echo "flow-done: #$number is $state; epic left open"
+  exit 4
+fi
+sha="$(printf '%s' "$pr" | jq -r '.mergeCommit.oid[0:8]')"
+
+bd note "$epic" "Merged as #$number ($sha) $(date -u +%FT%TZ); flow-done closed the change, the session stays open." >/dev/null
+open_kids="$(bd list --parent "$epic" --status open,in_progress,blocked --json 2>/dev/null | jq -r '[.[] | select((.labels // []) | index("discovered") | not)] | length')"
+if [ "${open_kids:-0}" = 0 ]; then bd close "$epic" -r "Merged as #$number ($sha)" >/dev/null; else
+  bd note "$epic" "flow-done: $open_kids beads still open; epic left open." >/dev/null; fi
+[ -f "$record" ] && { jq '.merged = true' "$record" > "$record.tmp" && mv "$record.tmp" "$record"; }
+echo "flow-done: #$number merged as $sha; epic $epic done. The worktree goes once this session has left it (flow-cleanup)."
+[ "${FLOW_DONE_DETACHED:-0}" = 1 ] || offer
+exit 0

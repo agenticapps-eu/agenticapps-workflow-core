@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# flow-version: 1.0.0
+#
+# flow-cleanup — remove the worktrees of finished flow changes once no session
+# works in them any more.
+#
+#   flow-cleanup [--session-end] [--dry-run]
+#
+# flow-done writes a record ~/.local/state/flow/<repo>/done/<change>.json
+# (worktree, branch, database, main, the Rex pane, merged true/false). A session
+# stays open after flow-done, so its worktree cannot go at once. This removes a
+# merged change's worktree (containers first, volumes kept), drops its database
+# and deletes the record when
+#   - the pane that ran it is gone, or
+#   - it is the calling pane's own record and the caller has left that worktree,
+#   - or --session-end: the calling session is ending (SessionEnd hook).
+# A record not merged yet is kept. Never touches a worktree with uncommitted or
+# unpushed work. The database service comes from repos.yaml (db_service).
+set -uo pipefail
+. "$(dirname "$0")/flow-lib"
+ending=0 dry=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --session-end) ending=1; shift ;;
+    --dry-run) dry=1; shift ;;
+    -h | --help) sed -n '4,18p' "$0"; exit 0 ;;
+    *) echo "flow-cleanup: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+here="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+live="$(live_blocks)"
+
+for rec in "$FLOW_STATE"/*/done/*.json; do
+  [ -f "$rec" ] || continue
+  [ "$(jq -r '.merged // false' "$rec")" = true ] || continue
+  repo="$(basename "$(dirname "$(dirname "$rec")")")"
+  wt="$(jq -r .worktree "$rec")"; branch="$(jq -r .branch "$rec")"; main="$(jq -r .main "$rec")"
+  db="$(jq -r '.database // empty' "$rec")"; block="$(jq -r '.block // empty' "$rec")"
+  gone=1; [ -n "$block" ] && printf '%s\n' "$live" | grep -qxF "$block" && gone=0
+  mine=0; [ -n "$block" ] && [ "$block" = "${REX_BLOCK:-}" ] && mine=1
+  if [ "$gone" = 0 ]; then
+    [ "$mine" = 1 ] || continue
+    [ "$ending" = 1 ] || [ "$wt" != "$here" ] || continue
+  fi
+  if [ -d "$wt" ] && { [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || \
+      [ -n "$(git -C "$wt" log --oneline "origin/$branch..HEAD" 2>/dev/null)" ]; }; then
+    echo "flow-cleanup: $wt has local work; kept"; continue
+  fi
+  echo "flow-cleanup: removing $wt"
+  [ "$dry" = 1 ] && continue
+  svc="$(repo_field "$repo" db_service)"
+  if [ -n "$db" ] && [ -n "$svc" ] && valid_word "$svc"; then
+    # postgres://<user>@<host>:<port>/<name>
+    u="${db#postgres://}"; u="${u%%@*}"; name="${db##*/}"
+    valid_word "$u" && valid_word "$name" && \
+      (cd "$main" && docker compose exec -T "$svc" dropdb -U "$u" --if-exists "$name") >/dev/null 2>&1
+  fi
+  [ -d "$wt" ] && (cd "$wt" && docker compose down >/dev/null 2>&1) || true
+  [ -d "$wt" ] && wt -C "$main" remove "$branch" -y >/dev/null 2>&1
+  rm -f "$rec"
+done
+exit 0

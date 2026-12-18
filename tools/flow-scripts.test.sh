@@ -57,7 +57,10 @@ epic() {  # epic <id> <change> [extra labels,...]
 }
 repos_yaml() { mkdir -p "$H/.config/flow"; cat > "$H/.config/flow/repos.yaml"; }
 B="\$HOME/.agenticapps/bin"
-run() { OUT="$( (cd "${CWD:-$MAIN}" && "$H/.agenticapps/bin/$@") 2>&1 )"; RC=$?; }
+run() { OUT="$( (cd "${CWD:-$MAIN}" && "$H/.agenticapps/bin/$@") 2>&1 )"; RC=$?
+        [ -z "${DEBUG:-}" ] || printf '    [%s] rc=%s\n%s\n' "$1" "$RC" "$OUT" | sed 's/^/    | /' >&2; }
+# A PATH with no real rex on it, for the case that needs rex absent.
+NOREX_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/rex" ] || printf '%s:' "$d"; done)"
 lock() { cat "$STATE/$REPO/$1.json" 2>/dev/null; }
 
 echo "A. host detection (flow_host)"
@@ -87,7 +90,7 @@ check "claude: lock session is CLAUDE_CODE_SESSION_ID" test "$(lock panel-y | jq
 
 echo "C. flow-start --new-session starts the host, with a clean environment"
 fresh r4; host_is codex; epic e1 panel-z
-run env CLAUDECODE=1 CODEX_THREAD_ID=old FLOW_CHANGE=old "$H/.agenticapps/bin/flow-start" --new-session panel-z
+OUT="$(cd "$MAIN" && CLAUDECODE=1 CODEX_THREAD_ID=old FLOW_CHANGE=old "$H/.agenticapps/bin/flow-start" --new-session panel-z 2>&1)"
 rec="$(cat "$H/host.codex" 2>/dev/null)"
 DETAIL="$OUT"; check "codex was started" test -n "$rec"
 check "with -C <worktree>" has "$rec" "argv: codex -C $H/worktrees/r4/panel-z"
@@ -101,7 +104,7 @@ check "claude runs in the worktree" has "$(cat "$H/host.claude" 2>/dev/null)" "c
 
 echo "D. no host and no rex: worktree and lock, a printed command, nothing started"
 fresh r6; no_host; epic e1 solo; rm "$H/stubs/rex"
-run flow-start solo
+PATH="$H/stubs:$NOREX_PATH" run flow-start solo
 DETAIL="$OUT"; check "exit 0" test "$RC" -eq 0
 check "worktree created" test -d "$H/worktrees/r6/solo"
 check "lock created with empty block" test "$(lock solo | jq -r '.block')" = ""
