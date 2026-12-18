@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-session-start --host <claude|codex> — SessionStart hook for flow.
+#
+# Reads the hook payload on stdin (cwd, source, session_id). Then:
+#   - marks the Rex pane fresh on startup or clear (flow-start --here refuses a
+#     next change in a pane whose last flow-done is newer than this mark);
+#   - when the pane holds a lock, records this session as the lock's session, so
+#     only this session's end releases it (found by REX_BLOCK, never by cwd);
+#   - for a repo with a store under ~/.beads-stores/<repo>, prints where the
+#     work stands as plain text: the change's epic, in-progress, ready and
+#     waiting beads, open needs-decision beads and the store's memories, and how
+#     BEADS_DIR is set.
+# Silent and exit 0 when the repo has no store. Never writes to the repo, never
+# pushes. Calls the personal flow-status only when it exists.
+set -u
+. "$(dirname "$0")/flow-lib"
+# --host is accepted for symmetry with SessionEnd; nothing here depends on it.
+while [ $# -gt 0 ]; do shift; done
+input="$(cat 2>/dev/null || true)"
+field() { printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null; }
+cwd="$(field cwd)"; [ -n "$cwd" ] || cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
+source_="$(field source)"; sid="$(field session_id)"
+
+if [ -n "${REX_BLOCK:-}" ]; then
+  if [ "$source_" = startup ] || [ "$source_" = clear ]; then
+    mkdir -p "$FLOW_STATE/.fresh" && date +%s > "$FLOW_STATE/.fresh/$REX_BLOCK"
+  fi
+  lock="$(lock_of_block "$REX_BLOCK")"
+  if [ -n "$lock" ] && [ -n "$sid" ]; then
+    lrepo="$(basename "$(dirname "$lock")")"
+    if flow_mutex "$lrepo"; then
+      [ -f "$lock" ] && jq --arg s "$sid" '.session = $s' "$lock" > "$lock.tmp" && mv "$lock.tmp" "$lock"
+      flow_unmutex "$lrepo"
+    fi
+  fi
+fi
+
+main="$(repo_main "$cwd")" || exit 0
+repo="$(basename "$main")"
+store="$FLOW_STORES/$repo"
+[ -d "$store" ] || exit 0
+command -v bd >/dev/null 2>&1 || { echo "flow-beads: store $store exists but bd is not on PATH."; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "flow-beads: store $store exists but jq is not on PATH."; exit 0; }
+
+export BEADS_DIR="$store"
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  printf 'export BEADS_DIR=%q\n' "$store" >> "$CLAUDE_ENV_FILE"
+  envnote="BEADS_DIR is exported for this session's shell commands."
+else
+  envnote="Your shell does not have BEADS_DIR: write every bd call as BEADS_DIR=$store bd …"
+fi
+
+# The change: the pane's lock first, then the branch with its ticket prefix removed.
+branch="$(git -C "$cwd" branch --show-current 2>/dev/null)"
+change="" epic=""
+if [ -n "${lock:-}" ] && [ -f "$lock" ] && [ "$(basename "$(dirname "$lock")")" = "$repo" ]; then
+  change="$(basename "$lock" .json)"; epic="$(jq -r '.epic // empty' "$lock")"
+elif [ -n "$branch" ] && [ "$branch" != main ]; then
+  change="${branch#feature/}"; change="${change#bugfix/}"; change="${change#fix/}"
+  tpat="$(ticket_pattern "$repo")"
+  [ -n "$tpat" ] && [[ "$change" =~ ^($tpat)-(.+)$ ]] && change="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+  epic="$(bd list --type epic --label "change:$change" --json 2>/dev/null | jq -r '.[0].id // empty')"
+fi
+
+cd "$cwd" 2>/dev/null || exit 0
+echo "## flow-beads — $repo"
+echo "Store: $store. $envnote"
+echo "Follow the flow-beads skill. Do not ask the user where things stand; continue from this list."
+
+# Guard: nothing Beads-related may reach a git or team remote.
+remotes="$(bd dolt remote list 2>&1)"
+if ! printf '%s' "$remotes" | grep -q 'No remotes configured'; then
+  echo
+  echo "**WARNING: this store has a Dolt remote. Flow allows none. Write nothing to beads until the user has checked it:**"
+  printf '%s\n' "$remotes"
+fi
+
+epic_status=""
+[ -n "$epic" ] && epic_status="$(bd show "$epic" --json 2>/dev/null | jq -r '.[0] // . | .status // empty')"
+if [ -n "$epic" ] && [ "$epic_status" = closed ]; then
+  echo
+  echo "### Change \`$change\` is done (epic $epic closed). This session stays open."
+  echo "Ready for the next change; start it in this session with \`$FLOW_BIN/flow-start <change>\`:"
+  "$FLOW_BIN/flow-next" --repo "$repo" 2>/dev/null
+elif [ -n "$epic" ]; then
+  echo
+  echo "### Current change: \`$change\` (epic $epic, branch \`${branch:-detached}\`)"
+  bd show "$epic" --json 2>/dev/null | jq -r '.[0] // . | "Labels: \((.labels // []) | join(", "))\n\nWhat it is:\n" + ((.description // "(none)") | split("\n") | .[:8] | join("\n")) + "\n\nLast notes:\n" + ((.notes // "(none)") | split("\n") | .[-15:] | join("\n"))'
+  echo
+  echo "In progress (claimed, not closed — check these first):"
+  bd list --parent "$epic" --status in_progress --json 2>/dev/null | jq -r 'if length==0 then "- none" else .[] | "- \(.id) \(.title)" end'
+  echo
+  echo "Ready:"
+  bd ready --parent "$epic" --exclude-label discovered,needs-decision --json 2>/dev/null | jq -r 'if length==0 then "- none" else .[] | "- \(.id) [\((.labels // []) | map(select(.=="implement" or .=="test" or .=="review")) | join(","))] \(.title)" end'
+  echo
+  echo "Waiting (open but blocked by another bead):"
+  ready_ids="$(bd ready --parent "$epic" --json 2>/dev/null | jq -r '.[].id')"
+  bd list --parent "$epic" --status open,blocked --json 2>/dev/null \
+    | jq -r --arg ready "$ready_ids" '($ready | split("\n")) as $r | [.[] | select(.id as $i | $r | index($i) | not) | select((.labels // []) | index("discovered") | not)] | if length==0 then "- none" else .[] | "- \(.id) \(.title)" end'
+else
+  echo
+  echo "### No change epic for branch \`${branch:-detached}\`"
+  echo "Planned and open change epics:"
+  bd list --type epic --status open,in_progress --json 2>/dev/null | jq -r 'if length==0 then "- none" else .[] | "- \(.id) \(.title) [\((.labels // []) | join(", "))]" end'
+  echo
+  echo "In progress anywhere:"
+  bd list --status in_progress --json 2>/dev/null | jq -r 'if length==0 then "- none" else .[] | "- \(.id) \(.title)" end'
+  echo
+  echo "Start one of them in this session with \`$FLOW_BIN/flow-start <change>\`."
+fi
+
+personal flow-status --detach
+
+echo
+echo "Open needs-decision (the user answers these):"
+bd list --label needs-decision --status open,in_progress,blocked --json 2>/dev/null | jq -r 'if length==0 then "- none" else .[] | "- \(.id) \(.title)" end'
+
+mem="$(bd memories 2>/dev/null | head -40)"
+if [ -n "$mem" ]; then
+  echo
+  echo "### Memories (bd memories)"
+  printf '%s\n' "$mem"
+fi
+exit 0

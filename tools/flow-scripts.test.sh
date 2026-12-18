@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2012  # literal $HOME strings and ls of scratch dirs are intended
+# flow-scripts.test.sh — the flow scripts in reference-implementations/flow/,
+# test-first (flow-beads-in-core tasks 1.2-1.5).
+#
+# Each case gets a scratch HOME holding a main checkout with an origin, a
+# Beads store, the scripts as the binder would publish them, and stubs for
+# bd, rex, wt, gh, ps, docker, claude and codex (tools/flow-stubs). Nothing
+# touches the real machine.
+#
+# Usage: tools/flow-scripts.test.sh     Exit 0 = all pass, 1 = a failure.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/reference-implementations/flow"
+STUBS="$ROOT/tools/flow-stubs"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+pass=0 fail=0
+ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
+bad() { echo "  FAIL  $1"; shift; for l in "$@"; do echo "        $l"; done; fail=$((fail + 1)); }
+check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name" "${DETAIL:-}"; fi; DETAIL=""; }
+has() { grep -q -- "$2" <<<"$1"; }
+hasnt() { ! grep -q -- "$2" <<<"$1"; }
+
+SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-end flow-lib"
+for s in $SCRIPTS; do
+  [ -f "$SRC/$s" ] || { echo "  FAIL  precondition: $SRC/$s does not exist"; echo "        Expected RED while the scripts are not ported."; exit 1; }
+done
+
+N=0
+# fresh <repo> — a scratch HOME with ~/Sourcecode/fam/<repo> (origin, main),
+# a store, the published scripts and the stubs first on PATH.
+fresh() {
+  N=$((N + 1)); H="$TMP/h$N"; REPO="$1"
+  MAIN="$H/Sourcecode/fam/$REPO"; ORIGIN="$H/origin-$REPO.git"
+  mkdir -p "$H/.beads-stores/$REPO" "$H/.agenticapps/bin" "$H/stubs" "$MAIN"
+  git init -q --bare -b main "$ORIGIN"
+  git -C "$MAIN" init -q -b main && git -C "$MAIN" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$MAIN" remote add origin "$ORIGIN" && git -C "$MAIN" push -q origin main 2>/dev/null
+  for s in $SCRIPTS; do cp "$SRC/$s" "$H/.agenticapps/bin/$s"; chmod 755 "$H/.agenticapps/bin/$s"; done
+  for s in bd rex wt gh ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
+  cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; chmod 755 "$H/stubs/claude" "$H/stubs/codex"
+  # shellcheck disable=SC2016  # the stub expands these when it runs
+  printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n' > "$H/stubs/docker"; chmod 755 "$H/stubs/docker"
+  export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" \
+         FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp"
+  mkdir -p "$TMPDIR"; : > "$FAKE_LOG"; : > "$FAKE_REX_PANES"; echo '[]' > "$FAKE_BD_DB"
+  unset CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID REX_BLOCK REX_SESSION \
+        CLAUDE_ENV_FILE FLOW_CHANGE FLOW_EPIC FLOW_REPO FLOW_MAIN FLOW_STATE_DIR FLOW_PERSONAL_BIN FAKE_GH_PR
+  STATE="$H/.local/state/flow"
+}
+BASEPATH="$PATH"
+host_is() { printf '9000 9001 bash\n9001 9002 %s\n9002 1 launchd\n' "$1" > "$FAKE_PS"; }
+no_host() { printf '9000 9002 zsh\n9002 1 launchd\n' > "$FAKE_PS"; }
+epic() {  # epic <id> <change> [extra labels,...]
+  local l="change:$2${3:+,$3}"
+  jq --arg id "$1" --arg c "$2" --arg l "$l" '. + [{id:$id, title:($c+": x"), type:"epic", status:"open",
+    labels:($l | split(",")), parent:""}]' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"
+}
+repos_yaml() { mkdir -p "$H/.config/flow"; cat > "$H/.config/flow/repos.yaml"; }
+run() { local s="$1"; shift; OUT="$( (cd "${CWD:-$MAIN}" && "$H/.agenticapps/bin/$s" "$@") 2>&1 )"; RC=$?
+        [ -z "${DEBUG:-}" ] || printf '    [%s] rc=%s\n%s\n' "$s" "$RC" "$OUT" | sed 's/^/    | /' >&2; }
+# A PATH with no real rex on it, for the case that needs rex absent.
+NOREX_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/rex" ] || printf '%s:' "$d"; done)"
+lock() { cat "$STATE/$REPO/$1.json" 2>/dev/null; }
+
+echo "A. host detection (flow_host)"
+fresh r1; host_is codex
+OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
+check "codex ancestor wins over CLAUDECODE=1" test "$OUT" = codex
+host_is claude; OUT="$(CODEX_THREAD_ID=x bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
+check "claude ancestor wins over CODEX_THREAD_ID" test "$OUT" = claude
+no_host; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
+check "no agent ancestor: none" test -z "$OUT"
+
+echo "B. flow-start --here prints the host's next step"
+fresh r2; host_is codex; epic e1 panel-x; export REX_BLOCK=block:A REX_SESSION=session:A CODEX_THREAD_ID=thr-1
+echo "session:A block:A shell" > "$FAKE_REX_PANES"
+run flow-start panel-x
+DETAIL="$OUT"; check "codex: exit 0" test "$RC" -eq 0
+DETAIL="$OUT"; check "codex: names workdir" has "$OUT" workdir
+check "codex: no EnterWorktree" hasnt "$OUT" EnterWorktree
+check "branch is the change id (no ticket label, no repos.yaml)" test -d "$H/worktrees/r2/panel-x"
+check "lock records pane, host, session" test "$(lock panel-x | jq -r '[.block,.host,.session]|join(" ")')" = "block:A codex thr-1"
+check "lock has a token" test -n "$(lock panel-x | jq -r '.token // empty')"
+fresh r3; host_is claude; epic e1 panel-y; export REX_BLOCK=block:A CLAUDE_CODE_SESSION_ID=cs-1
+echo "session:A block:A shell" > "$FAKE_REX_PANES"
+run flow-start panel-y
+DETAIL="$OUT"; check "claude: names EnterWorktree" has "$OUT" EnterWorktree
+check "claude: lock session is CLAUDE_CODE_SESSION_ID" test "$(lock panel-y | jq -r .session)" = cs-1
+
+echo "C. flow-start --new-session starts the host, with a clean environment"
+fresh r4; host_is codex; epic e1 panel-z
+OUT="$(cd "$MAIN" && CLAUDECODE=1 CODEX_THREAD_ID=old FLOW_CHANGE=old "$H/.agenticapps/bin/flow-start" --new-session panel-z 2>&1)"
+rec="$(cat "$H/host.codex" 2>/dev/null)"
+DETAIL="$OUT"; check "codex was started" test -n "$rec"
+check "with -C <worktree>" has "$rec" "argv: codex -C $H/worktrees/r4/panel-z"
+check "no CLAUDECODE" hasnt "$rec" "env: CLAUDECODE="
+check "no inherited CODEX_THREAD_ID" hasnt "$rec" "env: CODEX_THREAD_ID=old"
+check "FLOW_CHANGE is the new change" has "$rec" "env: FLOW_CHANGE=panel-z"
+fresh r5; host_is claude; epic e1 panel-w
+run flow-start --new-session panel-w
+check "claude was started with -n" has "$(cat "$H/host.claude" 2>/dev/null)" "argv: claude -n panel-w"
+check "claude runs in the worktree" has "$(cat "$H/host.claude" 2>/dev/null)" "cwd: $H/worktrees/r5/panel-w"
+
+echo "D. no host and no rex: worktree and lock, a printed command, nothing started"
+fresh r6; no_host; epic e1 solo; rm "$H/stubs/rex"
+PATH="$H/stubs:$NOREX_PATH" run flow-start solo
+DETAIL="$OUT"; check "exit 0" test "$RC" -eq 0
+check "worktree created" test -d "$H/worktrees/r6/solo"
+check "lock created with empty block" test "$(lock solo | jq -r '.block')" = ""
+check "prints a start command" has "$OUT" "claude"
+check "nothing started" test ! -e "$H/host.claude"
+
+echo "E. repos.yaml: ticket label, id_pattern, missing label, hostile id, no database"
+fresh r7; host_is claude; export REX_BLOCK=block:A; echo "session:A block:A shell" > "$FAKE_REX_PANES"
+repos_yaml <<'EOF'
+r7:
+  ticket_label: clickup
+  id_pattern: 'zz[0-9]{3}'
+  ticket_url: https://example.test/t/{id}
+EOF
+epic e1 geo clickup:zz123; epic e2 plain
+run flow-start zz123
+DETAIL="$OUT"; check "ticket id found through id_pattern" test -d "$H/worktrees/r7/zz123-geo"
+REX_BLOCK=block:B; echo "session:B block:B shell" >> "$FAKE_REX_PANES"
+run flow-start plain
+DETAIL="$OUT"; check "label set but absent on the epic: branch is the change" test -d "$H/worktrees/r7/plain"
+before="$(ls "$H/worktrees/r7" | sort)"
+REX_BLOCK=block:C; echo "session:C block:C shell" >> "$FAKE_REX_PANES"
+run flow-start 'x;rm -rf ~'
+check "hostile id refused" test "$RC" -ne 0
+check "refusal names the change id" has "$OUT" "change id"
+check "no worktree, no lock" test "$(ls "$H/worktrees/r7" | sort)" = "$before"
+check "no database touched without db_service" hasnt "$(cat "$FAKE_LOG")" "docker"
+check "no DATABASE_URL printed" hasnt "$OUT" DATABASE_URL
+
+echo "F. one session per change, whatever the host"
+fresh r8; host_is claude; epic e1 held
+mkdir -p "$STATE/r8"; jq -n '{block:"block:X", host:"codex", session:"thr-9", token:"t9", epic:"e1", branch:"held"}' > "$STATE/r8/held.json"
+printf 'session:X block:X flow:held\nsession:Y block:Y shell\n' > "$FAKE_REX_PANES"
+export REX_BLOCK=block:Y
+run flow-start held
+check "refused" has "$OUT" "already running"
+check "lock unchanged" test "$(lock held | jq -r .block)" = block:X
+check "holding pane focused" has "$(cat "$FAKE_LOG")" "rex focus"
+
+echo "G. flow-done resolves the change: lock, then pattern strip"
+fresh r9; host_is claude; epic e1 alpha; epic e2 beta
+repos_yaml <<'EOF'
+r9:
+  ticket_pattern: 'zz[0-9]{3}'
+EOF
+for br in odd-name zz123-beta; do
+  wt -C "$MAIN" switch --create "$br" >/dev/null; d="$H/worktrees/r9/$br"
+  git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m w; git -C "$d" push -q origin "$br" 2>/dev/null
+done
+mkdir -p "$STATE/r9"; jq -n '{block:"", epic:"e1", branch:"odd-name", worktree:"'"$H/worktrees/r9/odd-name"'"}' > "$STATE/r9/alpha.json"
+export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+CWD="$H/worktrees/r9/odd-name" run flow-done
+DETAIL="$OUT"; check "lock's change closed (alpha, e1)" test "$(jq -r '.[]|select(.id=="e1").status' "$FAKE_BD_DB")" = closed
+CWD="$H/worktrees/r9/zz123-beta" run flow-done
+DETAIL="$OUT"; check "pattern stripped (beta, e2)" test "$(jq -r '.[]|select(.id=="e2").status' "$FAKE_BD_DB")" = closed
+check "no needs-me-sync called" hasnt "$(cat "$FAKE_LOG")" needs-me-sync
+
+echo "H. store absent, personal bin absent or present"
+fresh r10; rm -rf "$H/.beads-stores/r10"
+OUT="$(printf '{"cwd":"%s","source":"startup"}' "$MAIN" | "$H/.agenticapps/bin/flow-session-start" --host claude 2>&1)"; RC=$?
+check "no store: exit 0" test "$RC" -eq 0
+check "no store: silent" test -z "$OUT"
+fresh r11; epic e1 a
+OUT="$(printf '{"cwd":"%s","source":"startup"}' "$MAIN" | "$H/.agenticapps/bin/flow-session-start" --host claude 2>&1)"; RC=$?
+check "no personal bin: exit 0" test "$RC" -eq 0
+mkdir -p "$H/.config/flow/bin"; printf '#!/bin/sh\necho "flow-status $*" >> "$FAKE_LOG"\n' > "$H/.config/flow/bin/flow-status"; chmod 755 "$H/.config/flow/bin/flow-status"
+printf '{"cwd":"%s","source":"startup"}' "$MAIN" | "$H/.agenticapps/bin/flow-session-start" --host claude >/dev/null 2>&1
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q flow-status "$FAKE_LOG" && break; sleep 0.2; done
+check "flow-status called when present" grep -q 'flow-status --detach' "$FAKE_LOG"
+
+echo "I. no core file names the personal setup"
+for pat in '.beads-stores/bin' 'needs-me-sync' '1240np' -i\ todoist -i\ clickup; do
+  # shellcheck disable=SC2086  # $pat carries -i for two of the patterns
+  hits="$(grep -l $pat "$SRC"/* 2>/dev/null | grep -v repos.example.yaml)"
+  DETAIL="$hits"; check "no '$pat' in reference-implementations/flow" test -z "$hits"
+done
+
+echo "J. lock ownership through the hooks"
+fresh r12; epic e1 own
+mkdir -p "$STATE/r12"; jq -n --arg wt "$MAIN" '{block:"block:A", host:"codex", session:"S1", token:"T1", epic:"e1", branch:"main", worktree:$wt}' > "$STATE/r12/own.json"
+echo "session:A block:A flow:own" > "$FAKE_REX_PANES"
+ss() { printf '{"cwd":"%s","source":"%s","session_id":"%s"}' "$MAIN" "$1" "$2" | REX_BLOCK="$3" "$H/.agenticapps/bin/flow-session-start" --host codex >/dev/null 2>&1; }
+se() { printf '{"cwd":"%s","reason":"%s","session_id":"%s"}' "$MAIN" "$1" "$2" | REX_BLOCK="$3" "$H/.agenticapps/bin/flow-session-end" --host "${4:-codex}" >/dev/null 2>&1; }
+ss startup S9 block:B
+check "another pane's SessionStart leaves session" test "$(lock own | jq -r .session)" = S1
+ss clear S2 block:A
+check "/clear in the holding pane replaces session" test "$(lock own | jq -r .session)" = S2
+check "fresh mark written on clear" test -s "$STATE/.fresh/block:A"
+se other S1 block:A; sleep 1
+check "stale session_id keeps the lock" test -f "$STATE/r12/own.json"
+mkdir -p "$H/cwd"; t0=$(date +%s)
+(cd "$H/cwd" && se other S2 block:A; se other S1 block:A)
+t1=$(date +%s)
+check "SessionEnd returns quickly" test $((t1 - t0)) -le 2
+for _ in $(seq 1 50); do [ -f "$STATE/r12/own.json" ] || break; sleep 0.2; done
+check "latest session's end releases the lock" test ! -f "$STATE/r12/own.json"
+sleep 0.5
+check "released once (one end note)" test "$(jq -r '.[]|select(.id=="e1").notes' "$FAKE_BD_DB" | grep -c 'Session ended')" -eq 1
+check "no file left in the working directory" test -z "$(ls -A "$H/cwd")"
+check "payload files removed" test -z "$(find "$TMPDIR" -maxdepth 1 -iname '*flow*' 2>/dev/null)"
+jq -n --arg wt "$MAIN" '{block:"block:A", host:"codex", session:"S3", token:"NEW", epic:"e1", branch:"main", worktree:$wt}' > "$STATE/r12/own.json"
+printf '{"cwd":"%s","reason":"other","session_id":"S3"}' "$MAIN" > "$H/payload.json"
+REX_BLOCK=block:A "$H/.agenticapps/bin/flow-session-end" --worker "$H/payload.json" OLD >/dev/null 2>&1
+check "a worker with an old token leaves the new lock" test "$(lock own | jq -r .token)" = NEW
+se clear S3 block:A claude; sleep 0.5
+check "reason clear does nothing" test -f "$STATE/r12/own.json"
+
+echo "K. SessionStart output and BEADS_DIR"
+fresh r13; epic e1 a
+OUT="$(printf '{"cwd":"%s","source":"startup"}' "$MAIN" | CLAUDE_ENV_FILE="$H/envfile" "$H/.agenticapps/bin/flow-session-start" --host claude 2>&1)"
+check "env file gets the export" grep -q "export BEADS_DIR=" "$H/envfile"
+check "output names the store" has "$OUT" "$H/.beads-stores/r13"
+OUT="$(printf '{"cwd":"%s","source":"startup"}' "$MAIN" | "$H/.agenticapps/bin/flow-session-start" --host codex 2>&1)"
+check "without env file: prefix rule printed" has "$OUT" "BEADS_DIR=$H/.beads-stores/r13"
+printf '{"cwd":"%s","source":"startup","session_id":"x"}' "$MAIN" | REX_BLOCK=block:Q "$H/.agenticapps/bin/flow-session-start" --host codex >/dev/null 2>&1
+check "fresh mark on startup" test -s "$STATE/.fresh/block:Q"
+
+echo "L. the skill names no host, tracker or team"
+SK="$ROOT/skills/flow-beads/SKILL.md"
+if [ ! -f "$SK" ]; then bad "skill exists" "$SK missing"; else
+  hits="$(grep -n -i -w -E 'claude|codex|opencode|pi|omp|clickup|todoist|neuroflash|EnterWorktree|CLAUDE_ENV_FILE' "$SK")"
+  DETAIL="$hits"; check "no forbidden name in the skill" test -z "$hits"
+fi
+
+echo
+echo "flow-scripts: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

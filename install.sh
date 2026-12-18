@@ -14,9 +14,10 @@
 # Attestation was in that list until the only installer that performed it was
 # retired; it is not a property of what remains.
 #
-# IT WRITES NO HOST CONFIGURATION. A host gets skills, and nothing else. The
-# enforcement floor is git and CI, which every host shares; the per-host hook
-# was the only host-specific thing here and it is not coming back by accident.
+# IT WRITES ONE PIECE OF HOST CONFIGURATION: the flow session hooks, through
+# bind-flow.sh, which owns its two entries per file by exact command and nothing
+# else (ADR-0034). Otherwise a host gets skills. The enforcement floor is git
+# and CI, which every host shares; the gate's per-host hook is not coming back.
 #
 # Tier 1 is git and bash. Nothing else may hard-fail the install.
 set -uo pipefail
@@ -26,6 +27,7 @@ BIN="$HOME/.agenticapps/bin"
 SHARED="$ROOT/reference-implementations/shared-install/install-shared-artifact.sh"
 FLOORBIND="$ROOT/reference-implementations/global-floor/bind-global-floor.sh"
 OPSXBIND="$ROOT/reference-implementations/openspec-tools/bind-openspec-tools.sh"
+FLOWBIND="$ROOT/reference-implementations/flow/bind-flow.sh"
 # One checkout of the upstream discipline skills, bound into every host — the
 # same shape `bind-openspec-tools.sh` uses, and for the same reason. It arrived
 # here as a Claude PLUGIN, which no other host reads, so four of the seven gates
@@ -272,6 +274,7 @@ do_check() {
       say "  $name not bound ($dir absent or unbound)"
     fi
   done
+  "$FLOWBIND" --check --host claude --host codex
 }
 
 # ── Install ────────────────────────────────────────────────────────────────
@@ -325,8 +328,12 @@ install_hosts() {
   # reprinting another file's words, and the budget is spent better elsewhere.
   # shellcheck disable=SC2086
   "$OPSXBIND" $hostargs || say "  opsx tooling: not fully bound"
+  # Unlike the opsx binder, a failure here is a skipped step: the hooks are the
+  # one host configuration this install writes, and a half-bound file is state.
+  # shellcheck disable=SC2086
+  "$FLOWBIND" $hostargs || skip "the flow hooks were not bound"
 
-  say "  no host configuration was written — the gate runs at git commit and in CI"
+  say "  host configuration: only the flow hooks bind-flow.sh listed above — the gate runs at git commit and in CI"
 }
 
 detect() {

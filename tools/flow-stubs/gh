@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Test stub for `gh pr view <branch> --json …`: prints $FAKE_GH_PR, or fails
+# when it is unset (no PR).
+echo "gh $*" >> "${FAKE_LOG:-/dev/null}"
+[ -n "${FAKE_GH_PR:-}" ] || exit 1
+printf '%s\n' "$FAKE_GH_PR"

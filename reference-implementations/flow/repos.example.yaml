@@ -1,0 +1,27 @@
+# ~/.config/flow/repos.yaml — per-repo values for the flow scripts.
+#
+# Flat: the repo name at column 0, then indented "key: value" lines. Every key
+# is optional; a repo needs no entry at all. Values are checked before use
+# (letters, digits, _ . - only; db_port digits), and a value that fails stops
+# the script before anything is created.
+#
+# Not published: install.sh copies the scripts, never this file.
+
+my-repo:
+  # Main checkout. Default: the first ~/Sourcecode/*/<repo>.
+  path: ~/Sourcecode/me/my-repo
+
+  # External ticket. With a ticket_label, an epic labelled <label>:<id> gives
+  # the branch <id>-<change>; flow-start <id> finds the epic by it.
+  ticket_label: jira
+  # Anchored extended regex the ticket id must match. Falls back to id_pattern.
+  ticket_pattern: 'PROJ-[0-9]+'
+  # {id} is replaced by the ticket id; used as the epic's external ref.
+  ticket_url: https://example.atlassian.net/browse/{id}
+
+  # A database per change on a shared service of the main checkout's compose
+  # file. Without db_service no database is touched.
+  db_service: postgres
+  db_port: 5432          # default 5432
+  db_user: postgres      # default postgres
+  db_prefix: my_repo_    # default <repo>_ (dashes become underscores)

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-session-end --host <claude|codex> — SessionEnd hook for flow.
+#
+# Returns at once: Codex allows a SessionEnd hook 3 seconds at most. It reads the
+# payload, decides whether this ending owns anything, and hands the work to a
+# detached worker (this same script with --worker) with every stream redirected.
+#
+# It owns the pane's lock (found by REX_BLOCK) only when the lock records this
+# session_id, or records none and the host is claude. A Codex thread replaced by
+# /clear ends later with an older session_id and changes nothing. A SessionEnd
+# with reason "clear" (Claude's /clear) changes nothing.
+#
+# The worker takes the repo's mutex and releases the lock only if its token is
+# still the one this hook saw, so a change taken up again since is left alone.
+# It notes on the epic what was left behind, removes worktrees of merged changes
+# this pane finished (flow-cleanup --session-end), and stops the repo's shared
+# database service only under the mutex with no lock of that repo left.
+set -u
+. "$(dirname "$0")/flow-lib"
+
+if [ "${1:-}" = --worker ]; then
+  payload="$2" token="${3:-}"
+  trap 'rm -f "$payload"' EXIT
+  field() { jq -r --arg k "$1" '.[$k] // empty' "$payload" 2>/dev/null; }
+  cwd="$(field cwd)"; transcript="$(field transcript_path)"; reason="$(field reason)"
+  lock="$(lock_of_block "${REX_BLOCK:-}")"
+  if [ -n "$token" ] && [ -n "$lock" ]; then
+    repo="$(basename "$(dirname "$lock")")"
+    if flow_mutex "$repo"; then
+      if [ -f "$lock" ] && [ "$(jq -r '.token // empty' "$lock")" = "$token" ]; then
+        epic="$(jq -r .epic "$lock")"; top="$(jq -r '.worktree // empty' "$lock")"
+        dirty="$(git -C "$top" status --porcelain 2>/dev/null | grep -c .)"
+        branch="$(git -C "$top" branch --show-current 2>/dev/null)"
+        unpushed="$(git -C "$top" log --oneline "origin/$branch..HEAD" 2>/dev/null | grep -c .)"
+        ctx=""
+        [ -f "$transcript" ] && ctx="$(tail -200 "$transcript" 2>/dev/null | jq -r 'select(.type=="assistant") | .message.usage | select(.) | ((.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0))' 2>/dev/null | tail -1)"
+        msg="Session ended $(date -u +%FT%TZ) (${reason:-unknown})${ctx:+, context $ctx tokens}."
+        if [ "${dirty:-0}" != 0 ] || [ "${unpushed:-0}" != 0 ]; then
+          msg="$msg It left ${dirty:-0} uncommitted files and ${unpushed:-0} unpushed commits in $top: kept as they are; flow-start $(basename "$lock" .json) resumes there."
+        fi
+        BEADS_DIR="$FLOW_STORES/$repo" bd note "$epic" "$msg" >/dev/null 2>&1 || true
+        rm -f "$lock"
+      fi
+      flow_unmutex "$repo"
+    fi
+  fi
+  [ -n "$cwd" ] && (cd "$cwd" 2>/dev/null && "$FLOW_BIN/flow-cleanup" --session-end) >/dev/null 2>&1
+  # The shared database: stop it when this repo has no flow session left.
+  main="$(repo_main "${cwd:-/nonexistent}" 2>/dev/null)" && repo="$(basename "$main")" || exit 0
+  svc="$(repo_field "$repo" db_service)"; port="$(repo_field "$repo" db_port)"; port="${port:-5432}"
+  if [ -n "$svc" ] && valid_word "$svc" && printf '%s' "$port" | grep -Eqx '[0-9]+' && flow_mutex "$repo"; then
+    if ! ls "$FLOW_STATE/$repo"/*.json >/dev/null 2>&1; then
+      holder="$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1)"
+      [ "$holder" = "$main" ] && (cd "$main" && docker compose stop "$svc" >/dev/null 2>&1)
+    fi
+    flow_unmutex "$repo"
+  fi
+  exit 0
+fi
+
+host=""
+while [ $# -gt 0 ]; do case "$1" in --host) host="${2:-}"; shift 2 ;; *) shift ;; esac; done
+input="$(cat 2>/dev/null || true)"
+reason="$(printf '%s' "$input" | jq -r '.reason // empty' 2>/dev/null)"
+[ "$reason" = clear ] && exit 0
+sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)"
+
+token=""
+lock="$(lock_of_block "${REX_BLOCK:-}")"
+if [ -n "$lock" ]; then
+  lsession="$(jq -r '.session // empty' "$lock" 2>/dev/null)"
+  if [ -n "$lsession" ] && [ "$lsession" = "$sid" ]; then token="$(jq -r '.token // empty' "$lock")"
+  elif [ -z "$lsession" ] && [ "$host" = claude ]; then token="$(jq -r '.token // empty' "$lock")"
+  else exit 0   # an older thread of this pane, or another session: not ours to end
+  fi
+fi
+
+pf="$(mktemp "${TMPDIR:-/tmp}/flow-end.XXXXXX")" || exit 0
+chmod 600 "$pf"
+printf '%s' "$input" > "$pf"
+nohup "$0" --worker "$pf" "$token" </dev/null >/dev/null 2>&1 &
+exit 0
