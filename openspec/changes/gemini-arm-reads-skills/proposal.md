@@ -23,6 +23,23 @@ repository. Measured on 2026-12-18 with agy 1.6.0:
 
 So the second-vendor review the workflow relies on has been Codex alone.
 
+The fix was probed against agy 1.6.0 directly, with the settings this change
+writes (`allowNonWorkspaceAccess: false`, reads allowed in the repository and in
+one more root, every other tool kind denied), using a fake store with canaries:
+
+- a file inside the allowed store: read, its text returned;
+- a symlink inside the store whose target is outside it: denied, no text;
+- a sibling directory whose name extends the store's (`store-private`): denied;
+- a file outside both roots: denied;
+- with the real `~/.agents/skills` allowed, the rule set's `SKILL.md`: read,
+  no denial.
+
+agy checks the canonical target of a read, and an allowed root does not match
+a longer sibling name, so "the repository, the skill store, nowhere else" holds
+without any check of the wrapper's own. A skill in the store that is itself a
+symlink to elsewhere stays unreadable; the rule sets the workflow names are
+real directories there.
+
 ## What changes
 
 - `reviewer-cli.sh` 1.4.0: the gemini arm also allows reads inside the shared

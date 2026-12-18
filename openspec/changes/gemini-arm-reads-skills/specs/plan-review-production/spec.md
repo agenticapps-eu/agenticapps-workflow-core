@@ -27,6 +27,16 @@ The producer SHALL treat the `gemini` vendor as installed when `agy` is on PATH.
 - **WHEN** the `gemini` reviewer asks to read a file inside `~/.agents/skills`
 - **THEN** `agy` reads it and the turn continues to a review
 
+#### Scenario: A symlink in the store points outside it
+
+- **WHEN** the `gemini` reviewer asks to read a path inside `~/.agents/skills` whose canonical target lies outside the store and outside the repository
+- **THEN** `agy` does not read it, and no text from the target reaches the review
+
+#### Scenario: A sibling of the store
+
+- **WHEN** the `gemini` reviewer asks to read a file in a directory whose path extends the store's, such as `~/.agents/skills-private`
+- **THEN** `agy` does not read it
+
 #### Scenario: No skill store on the machine
 
 - **WHEN** `~/.agents/skills` does not exist
