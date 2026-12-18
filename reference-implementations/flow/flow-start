@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# flow-version: 1.0.0
+#
+# flow-start — take up one change in a flow session.
+#
+#   flow-start [--repo R] [--ticket ID] [--host claude|codex] [--dry-run]
+#              [--here | --new-session] <change-id | ticket-id>
+#
+# 1. Finds the change's epic in the repo's Beads store (label change:<id>, or
+#    <ticket_label>:<id> when the argument matches the repo's ticket pattern).
+#    With --ticket it creates a planned epic when none exists.
+# 2. Creates the worktree ~/worktrees/<repo>/<branch> with `wt` from origin/main.
+#    The branch is <ticket>-<change> when the epic carries the repo's ticket
+#    label, and <change> otherwise.
+# 3. --here (default for an agent session in a Rex pane): this session takes the
+#    change. It locks the change to the pane and the session, labels the pane
+#    flow:<change>, and prints the next step for the calling host.
+#    --new-session (default otherwise): starts the host in a new Rex session in
+#    the worktree. Without rex it prints the command and starts nothing.
+#
+# Refuses a change another live pane holds (whichever host), a second open
+# change in one pane, a change id or ticket that does not validate, and (new
+# sessions) more than FLOW_MAX_SESSIONS (default 3). Writes nothing to any repo
+# but the new worktree; never pushes. Repo specifics come from repos.yaml.
+set -euo pipefail
+. "$(dirname "$0")/flow-lib"
+
+MAX="${FLOW_MAX_SESSIONS:-3}"
+repo="" ticket="" dry=0 arg="" host="" mode=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) repo="$2"; shift 2 ;;
+    --ticket) ticket="$2"; shift 2 ;;
+    --host) host="$2"; shift 2 ;;
+    --dry-run) dry=1; shift ;;
+    --here) mode=here; shift ;;
+    --new-session) mode=new; shift ;;
+    -h | --help) sed -n '4,25p' "$0"; exit 0 ;;
+    *) arg="$1"; shift ;;
+  esac
+done
+[ -n "$arg" ] || { echo "usage: flow-start [--repo R] [--ticket ID] [--here|--new-session] <change-id | ticket-id>" >&2; exit 2; }
+[ -n "$host" ] || host="$(flow_host)"
+case "$host" in "" | claude | codex) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
+have_rex=0; command -v rex >/dev/null 2>&1 && have_rex=1
+if [ -z "$mode" ]; then
+  mode=new; [ -n "$host" ] && [ -n "${REX_BLOCK:-}" ] && [ "$have_rex" = 1 ] && mode=here
+fi
+[ "$mode" = here ] && { [ -n "$host" ] && [ -n "${REX_BLOCK:-}" ] || { echo "flow-start: --here needs an agent session in a Rex pane" >&2; exit 2; }; }
+
+# The repo: the one this shell is in, unless named.
+main=""
+if [ -z "$repo" ]; then
+  main="$(repo_main "$PWD")" || { echo "flow-start: not in a git repo; pass --repo" >&2; exit 2; }
+  repo="$(basename "$main")"
+fi
+valid_word "$repo" || { echo "flow-start: invalid repo name: $repo" >&2; exit 2; }
+store="$FLOW_STORES/$repo"
+[ -d "$store" ] || { echo "flow-start: no Beads store for $repo ($store)" >&2; exit 2; }
+export BEADS_DIR="$store"
+if [ -z "$main" ]; then
+  main="$(repo_field "$repo" path)"; main="${main/#\~/$HOME}"
+  [ -n "$main" ] || main="$(ls -d "$HOME"/Sourcecode/*/"$repo" 2>/dev/null | head -1)"
+fi
+[ -e "$main/.git" ] || { echo "flow-start: main checkout of $repo not found ($main)" >&2; exit 2; }
+
+tlabel="$(repo_field "$repo" ticket_label)"
+tpat="$(ticket_pattern "$repo")"
+turl="$(repo_field "$repo" ticket_url)"
+[ -z "$tlabel" ] || valid_word "$tlabel" || { echo "flow-start: invalid ticket_label in repos.yaml" >&2; exit 2; }
+[ -z "$ticket" ] || valid_ticket "$ticket" "$tpat" || { echo "flow-start: invalid ticket id: $ticket" >&2; exit 2; }
+
+# The epic: by ticket id, else by change label.
+epic=""
+if [ -n "$tlabel" ] && [ -n "$tpat" ] && valid_ticket "$arg" "$tpat"; then
+  epics="$(bd list --type epic --label "$tlabel:$arg" --status open,in_progress,blocked --json 2>/dev/null)"
+  n="$(printf '%s' "$epics" | jq length)"
+  [ "$n" = 1 ] || { echo "flow-start: $n open epics carry $tlabel:$arg; name the change instead:" >&2
+    printf '%s' "$epics" | jq -r '.[] | "  \(.id) \(.title)"' >&2; exit 2; }
+  epic="$(printf '%s' "$epics" | jq -r '.[0].id')"
+else
+  valid_change "$arg" || { echo "flow-start: invalid change id: $arg (allowed: a-z 0-9 . _ -, starting alphanumeric)" >&2; exit 2; }
+  epic="$(bd list --type epic --label "change:$arg" --status open,in_progress,blocked --json 2>/dev/null | jq -r '.[0].id // empty')"
+  if [ -z "$epic" ]; then
+    [ -n "$ticket" ] || { echo "flow-start: no open epic change:$arg; pass --ticket <id> to create one" >&2; exit 2; }
+    labels="change:$arg,implement,planned"; [ -n "$tlabel" ] && labels="$labels,$tlabel:$ticket"
+    ref=(); [ -n "$turl" ] && ref=(--external-ref "${turl//\{id\}/$ticket}")
+    if [ "$dry" = 1 ]; then epic="(new)"; else
+      epic="$(bd create "$arg: planned" -t epic -l "$labels" "${ref[@]}" --json | jq -r '.id')"
+    fi
+  fi
+fi
+if [ "$epic" = "(new)" ]; then labels="change:$arg${tlabel:+,$tlabel:$ticket}"; else
+  labels="$(bd show "$epic" --json | jq -r '.[0] // . | (.labels // []) | join(",")')"
+fi
+change="$(printf '%s' "$labels" | tr ',' '\n' | sed -n 's/^change://p' | head -1)"
+valid_change "$change" || { echo "flow-start: epic $epic has no valid change:<id> label" >&2; exit 2; }
+[ -n "$tlabel" ] && [ -z "$ticket" ] && ticket="$(printf '%s' "$labels" | tr ',' '\n' | sed -n "s/^$tlabel://p" | head -1)"
+if [ -n "$ticket" ]; then valid_ticket "$ticket" "$tpat" || { echo "flow-start: invalid ticket id on epic: $ticket" >&2; exit 2; }; fi
+branch="${ticket:+$ticket-}$change"
+wtpath="$HOME/worktrees/$repo/$branch"
+label="flow:$change"
+lock="$FLOW_STATE/$repo/$change.json"
+
+# Another live pane holds it (by its pane label, or by the lock): refuse, focus it.
+live="$(live_blocks)"
+holder="$("$FLOW_BIN/flow-panes" "$label" | head -1)"
+hblock="$(printf '%s' "$holder" | awk '{print $2}')"
+if [ -z "$hblock" ] && [ -f "$lock" ]; then
+  b="$(jq -r '.block // empty' "$lock")"
+  [ -n "$b" ] && printf '%s\n' "$live" | grep -qxF "$b" && hblock="$b"
+fi
+if [ -n "$hblock" ] && [ "$hblock" != "${REX_BLOCK:-}" ]; then
+  echo "flow-start: a session for $change is already running (pane $hblock); focusing it"
+  [ "$dry" = 1 ] || rex focus "$hblock" >/dev/null 2>&1 || true
+  exit 0
+fi
+if [ "$mode" = here ]; then
+  # A fresh context per change: after a flow-done in this pane, only /clear or a new session clears the way.
+  fin="$(cat "$FLOW_STATE/.finished/$REX_BLOCK" 2>/dev/null || echo 0)"
+  fr="$(cat "$FLOW_STATE/.fresh/$REX_BLOCK" 2>/dev/null || echo 0)"
+  if [ "$fin" -gt "$fr" ]; then
+    echo "flow-start: this session still holds the context of its finished change. Ask for /clear first; after it, run flow-start $arg again." >&2
+    exit 5
+  fi
+  other="$(lock_of_block "$REX_BLOCK")"
+  if [ -n "$other" ] && [ "$other" != "$lock" ]; then
+    echo "flow-start: this session still holds $(basename "$other" .json); run flow-done (or flow-done --blocked) there first" >&2
+    exit 3
+  fi
+elif [ "$have_rex" = 1 ]; then
+  n="$("$FLOW_BIN/flow-panes" | grep -c . || true)"
+  [ "$n" -lt "$MAX" ] || { echo "flow-start: $n flow sessions are running, the limit is $MAX; $change waits for flow-next" >&2; exit 3; }
+fi
+
+echo "flow-start: $repo $change (epic $epic, branch $branch)"
+if [ "$dry" = 1 ]; then echo "dry run: worktree $wtpath, mode $mode${host:+, host $host}"; exit 0; fi
+
+if [ ! -d "$wtpath" ]; then
+  git -C "$main" fetch -q origin main
+  if git -C "$main" show-ref -q --verify "refs/heads/$branch"; then
+    wt -C "$main" switch "$branch" --no-cd -y >/dev/null
+  else
+    wt -C "$main" switch --create "$branch" --base origin/main --no-cd -y >/dev/null
+  fi
+fi
+[ -d "$wtpath" ] || { echo "flow-start: wt did not create $wtpath" >&2; exit 1; }
+
+flow_mutex "$repo" || { echo "flow-start: could not take the $repo flow mutex" >&2; exit 1; }
+trap 'flow_unmutex "$repo"' EXIT
+
+# A database of its own on the repo's shared database service, when repos.yaml names one.
+dburl=""
+svc="$(repo_field "$repo" db_service)"
+if [ -n "$svc" ]; then
+  port="$(repo_field "$repo" db_port)"; port="${port:-5432}"
+  user="$(repo_field "$repo" db_user)"; user="${user:-postgres}"
+  prefix="$(repo_field "$repo" db_prefix)"; prefix="${prefix:-${repo//-/_}_}"
+  for v in "$svc" "$user" "$prefix"; do valid_word "$v" || { echo "flow-start: invalid db_* value in repos.yaml: $v" >&2; exit 2; }; done
+  printf '%s' "$port" | grep -Eqx '[0-9]+' || { echo "flow-start: invalid db_port in repos.yaml: $port" >&2; exit 2; }
+  holder="$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1)"
+  if [ -z "$holder" ]; then
+    (cd "$main" && docker compose up -d --wait "$svc" >/dev/null 2>&1) || true
+    holder="$main"
+  fi
+  if [ "$holder" = "$main" ]; then
+    db="$prefix$(printf '%s' "$change" | tr -c 'a-z0-9\n' '_' | cut -c1-50)"
+    (cd "$main" && { docker compose exec -T "$svc" psql -U "$user" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" | grep -q 1 \
+      || docker compose exec -T "$svc" createdb -U "$user" "$db"; }) >/dev/null 2>&1 || true
+    dburl="postgres://$user@127.0.0.1:$port/$db"
+  else
+    echo "flow-start: port $port is held by $holder; the session gets no DATABASE_URL" >&2
+  fi
+fi
+
+session=""
+if [ "$mode" = here ]; then
+  case "$host" in codex) session="${CODEX_THREAD_ID:-}" ;; claude) session="${CLAUDE_CODE_SESSION_ID:-}" ;; esac
+fi
+write_lock() {  # write_lock <block> <rex-session> <host>
+  mkdir -p "$(dirname "$lock")"
+  jq -n --arg block "$1" --arg rsession "$2" --arg host "$3" --arg session "$session" --arg token "$(new_token)" \
+    --arg epic "$epic" --arg branch "$branch" --arg wt "$wtpath" --arg db "$dburl" --arg started "$(date -u +%FT%TZ)" \
+    '{block:$block, rex_session:$rsession, host:$host, session:$session, token:$token, epic:$epic, branch:$branch,
+      worktree:$wt, database:$db, started:$started}' > "$lock.tmp" && mv "$lock.tmp" "$lock"
+}
+mark_epic() {
+  bd update "$epic" --status in_progress >/dev/null
+  bd label remove "$epic" planned >/dev/null 2>&1 || true
+  bd note "$epic" "Change taken up $(date -u +%FT%TZ) by flow-start ($1), worktree $wtpath${dburl:+, DATABASE_URL $dburl}. One session per change: no other session works on this epic." >/dev/null
+}
+
+if [ "$mode" = here ]; then
+  rex block rename ${REX_SESSION:+-s "$REX_SESSION"} "$REX_BLOCK" "$label" >/dev/null 2>&1 || true
+  write_lock "$REX_BLOCK" "${REX_SESSION:-}" "$host"
+  flow_unmutex "$repo"; trap - EXIT
+  mark_epic "$host session in Rex pane $label ($REX_BLOCK)"
+  "$FLOW_BIN/flow-cleanup" >/dev/null 2>&1 || true
+  echo "flow-start: $change is this session's change now (pane $label)."
+  case "$host" in
+    claude) echo "Next: EnterWorktree({path: \"$wtpath\"}), then work from epic $epic (flow-beads)." ;;
+    codex)  echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
+            echo "bd needs BEADS_DIR=$store in front of every call." ;;
+  esac
+  [ -n "$dburl" ] && echo "DATABASE_URL for this change: $dburl (prefix the commands that need it)."
+  echo "flow-done reads the change and epic from the lock of branch $branch."
+  exit 0
+fi
+
+# A new session: the calling host, else claude.
+start="${host:-claude}"
+prompt="Continue change $change from its epic $epic (flow-beads skill). Work from the epic's beads; when the change is archived and its PR is set to auto-merge, run $FLOW_BIN/flow-done."
+envs=(env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u FLOW_CHANGE -u FLOW_EPIC
+      FLOW_REPO="$repo" FLOW_CHANGE="$change" FLOW_EPIC="$epic" FLOW_MAIN="$main")
+[ -n "$dburl" ] && envs+=(DATABASE_URL="$dburl")
+case "$start" in
+  claude) cmd=("${envs[@]}" claude -n "$change" "$prompt") ;;
+  codex)  cmd=("${envs[@]}" codex -C "$wtpath" "$prompt") ;;
+esac
+if [ "$have_rex" = 0 ]; then
+  write_lock "" "" "$start"
+  flow_unmutex "$repo"; trap - EXIT
+  mark_epic "no rex: nothing started"
+  echo "flow-start: rex is not installed, so no session was started. Start it yourself:"
+  printf '  cd %q && %s\n' "$wtpath" "$(printf '%q ' "${cmd[@]}")"
+  exit 0
+fi
+sid="$(rex new "flow-$change" -c "$wtpath" --interactive --json -- "${cmd[@]}" | jq -r '.session_id // .session.session_id // empty')"
+block="$(rex block ls -s "$sid" --json 2>/dev/null | jq -r '.blocks[0].block_id // empty')"
+[ -n "$block" ] && rex block rename -s "$sid" "$block" "$label" >/dev/null 2>&1
+[ -n "$block" ] || echo "flow-start: started, but found no pane in Rex session $sid" >&2
+write_lock "$block" "$sid" "$start"
+flow_unmutex "$repo"; trap - EXIT
+mark_epic "new $start session in Rex pane $label ($block)"
+echo "flow-start: $start session for $change in pane $label ($block)"

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# flow-version: 1.0.0
+#
+# flow-panes — the live flow panes: one line "<session_id> <block_id> <label>"
+# per Rex pane labelled flow:*, in every Rex session. The label is set by
+# flow-start whichever host runs in the pane, so this is host-independent.
+#   flow-panes            all live flow panes
+#   flow-panes <label>    only the pane with that label (e.g. flow:my-change)
+# Without rex it prints nothing.
+set -uo pipefail
+command -v rex >/dev/null 2>&1 || exit 0
+rex ls --json 2>/dev/null | jq -r '.sessions[].session_id' | while read -r sid; do
+  [ -n "$sid" ] || continue
+  rex block ls -s "$sid" --json 2>/dev/null \
+    | jq -r --arg sid "$sid" '.blocks[] | select((.label // "") | startswith("flow:")) | "\($sid) \(.block_id) \(.label)"'
+done | { if [ $# -gt 0 ]; then awk -v l="$1" '$3 == l'; else cat; fi; }
