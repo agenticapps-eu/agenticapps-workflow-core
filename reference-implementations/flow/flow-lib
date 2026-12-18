@@ -5,6 +5,7 @@
 # validation and the per-repository mutex live here once.
 #
 # Nothing here prints unless asked, and nothing here exits: the caller decides.
+# shellcheck disable=SC2034  # the paths below are read by the scripts that source this
 
 FLOW_BIN="${FLOW_BIN:-$HOME/.agenticapps/bin}"
 FLOW_STORES="$HOME/.beads-stores"

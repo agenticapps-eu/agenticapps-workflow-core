@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # jq programs are single-quoted on purpose
 # bind-flow.sh — publish the flow scripts and bind their two session hooks.
 #
 #   bind-flow.sh [--check | --remove] --host <h> [--host <h> …]
@@ -124,7 +125,7 @@ bind_file() {
   if [ -s "$target" ]; then
     while [ -e "$target.pre-flow.$n" ]; do n=$((n + 1)); done
     bk="$target.pre-flow.$n"
-    cp "$target" "$bk" && chmod 600 "$bk" || { echo "$h: could not back up $target"; rc=1; return; }
+    if ! { cp "$target" "$bk" && chmod 600 "$bk"; }; then echo "$h: could not back up $target"; rc=1; return; fi
     m="$(mode_of "$target")"
   fi
   tmp="$(mktemp "$target.XXXXXX")" || { echo "$h: could not write beside $target"; rc=1; return; }

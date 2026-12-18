@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2086  # jq programs; word-split label lists on purpose
 # Test stub for `bd`, backed by a JSON array in $FAKE_BD_DB:
 #   [{id,title,type,status,labels:[],parent,notes}]
 # Every call is logged to $FAKE_LOG. Only what the flow scripts use is modelled.
@@ -9,7 +10,7 @@ DB="${FAKE_BD_DB:?}"
 save() { local t; t="$(mktemp)"; jq "$@" "$DB" > "$t" && mv "$t" "$DB"; }
 
 sub="${1:-}"; shift || true
-type="" label="" status="" parent="" excl="" json=0 title="" labels="" pos=()
+type="" label="" status="" parent="" excl="" json=0 labels="" pos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --type|-t) type="$2"; shift 2 ;;
