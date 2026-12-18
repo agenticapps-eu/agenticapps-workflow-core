@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change fresh-clone-needs-nothing. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: A repository carries its truth and nothing more
 
 A repository that uses this workflow SHALL carry exactly two workflow artifacts:
@@ -74,8 +76,13 @@ the drift this workflow spent its history removing.
 ### Requirement: The instruction file is one file under two names
 
 A repository's instruction file SHALL exist under both names, `AGENTS.md` and
-`CLAUDE.md`, as **regular files with byte-identical content**. Neither SHALL be
-a symlink. Where either already exists, the workflow's section SHALL be inserted
+`CLAUDE.md`, as **regular files with byte-identical content, or with `CLAUDE.md`
+holding exactly the pointer** — the bytes `@AGENTS.md`, optionally followed by
+one newline, as `change-gate-enforcement` defines it. Neither SHALL be a
+symlink. Where `CLAUDE.md` is the pointer, `AGENTS.md` is the instruction file
+and the initializer's writes go to `AGENTS.md` alone; the pointer SHALL be left
+byte-identical, because replacing it with a copy would turn a file that cannot
+diverge into one that can. Where either already exists, the workflow's section SHALL be inserted
 or updated behind the markers `host-neutral-instruction-files` makes normative —
 never a marker of this capability's own — and every existing line SHALL be
 preserved.
@@ -83,7 +90,8 @@ preserved.
 The initializer's only write to these files is **between the markers**. It SHALL
 NOT move, replace, link or delete either name. Where one name is absent it SHALL
 be created containing the block; where both are absent both SHALL be created.
-After writing, the two names SHALL hold identical content.
+After writing, the two names SHALL hold identical content, or `CLAUDE.md` SHALL
+still be the pointer it was.
 
 **Every starting state is defined, because the interesting ones are the states
 that can silently produce two different files.** Appending to an existing
@@ -120,7 +128,8 @@ This is that decision, taken for the blast radius and not for portability.
 
 #### Scenario: Only `CLAUDE.md` exists
 
-- **GIVEN** a repository carrying a `CLAUDE.md` and no `AGENTS.md`
+- **GIVEN** a repository carrying a `CLAUDE.md` that is not the pointer, and no
+  `AGENTS.md`
 - **WHEN** the initializer runs
 - **THEN** `CLAUDE.md` SHALL remain at its own path, and no line of it SHALL be
   removed or reordered
@@ -143,9 +152,31 @@ This is that decision, taken for the blast radius and not for portability.
 - **THEN** the workflow section is inserted or updated in both
 - **AND** they remain byte-identical
 
+#### Scenario: CLAUDE.md is the pointer
+
+- **GIVEN** a regular `AGENTS.md` and a `CLAUDE.md` that is exactly the pointer
+- **WHEN** the initializer runs
+- **THEN** the workflow section is inserted or updated in `AGENTS.md` only,
+  preserving every existing line
+- **AND** `CLAUDE.md` SHALL remain byte-identical
+- **AND** the repository is enrolled
+
+#### Scenario: CLAUDE.md is the pointer and AGENTS.md is absent
+
+- **GIVEN** a `CLAUDE.md` that is exactly the pointer and no `AGENTS.md`
+- **WHEN** the initializer runs
+- **THEN** it SHALL exit non-zero and write nothing
+- **AND** it SHALL report that `CLAUDE.md` points at a file that does not exist
+
+The pointer is a promise that `AGENTS.md` holds the instructions. Creating an
+`AGENTS.md` that holds only the workflow section would make the repository's
+instructions that section and nothing else, silently; restoring the missing
+file is the operator's act.
+
 #### Scenario: Both exist as separate regular files and differ
 
-- **GIVEN** both names present with differing content
+- **GIVEN** both names present with differing content, and `CLAUDE.md` is not
+  the pointer
 - **WHEN** the initializer runs
 - **THEN** it SHALL exit non-zero and write nothing
 - **AND** it SHALL report that reconciling them decides which rule survives,
@@ -476,4 +507,3 @@ be unchanged.
 
 - **WHEN** the begin marker is line 1 and operator content follows the end marker
 - **THEN** that content is unchanged after the run
-
