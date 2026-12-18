@@ -1068,6 +1068,14 @@ score_gate() {
   run_row "--pre-commit, AGENTS.md imports CLAUDE.md -> block" 1 "$fx" '' --pre-commit
   rm -rf "$fx"
 
+  # Identical blobs are the case a plain equality check accepts, so this is the
+  # row that proves the reverse-pointer check itself exists.
+  fx="$(make_pair_fixture yes)"
+  ( cd "$fx/repo" && printf '@CLAUDE.md\n' | tee AGENTS.md > CLAUDE.md && git add AGENTS.md CLAUDE.md ) >/dev/null 2>&1
+  run_row_stderr_has "--pre-commit, both names are the reverse pointer -> block" 1 \
+    "must hold the instructions" "$fx" '' --pre-commit
+  rm -rf "$fx"
+
   fx="$(make_pair_fixture yes)"
   ( cd "$fx/repo" && printf '@CLAUDE.md\n' > AGENTS.md && printf '@AGENTS.md\n' > CLAUDE.md \
       && git add AGENTS.md CLAUDE.md ) >/dev/null 2>&1

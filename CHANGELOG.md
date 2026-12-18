@@ -28,7 +28,7 @@ against the two allowed texts, so extra newlines, a NUL, CRLF or any other byte
 make it ordinary content again, which must be identical. An `AGENTS.md` that is
 `@CLAUDE.md` now fails whatever `CLAUDE.md` holds. `init-project.sh` 2.4.0
 keeps a pointer as it is, writes the section to `AGENTS.md` only, and refuses a
-pointer with no `AGENTS.md`. Conformance impact: minor; nothing that passed
+pointer with no `AGENTS.md` or hard-linked to it. Conformance impact: minor; nothing that passed
 gate 2.1.0 fails 2.2.0. Change `claude-md-pointer`.
 
 **The `gemini` reviewer runs on `agy`.** Google stopped serving personal

@@ -57,3 +57,19 @@ digest: sha256:1aeda429de2b606fa60c7e88f78962e55b67cf3113e6c94f37c411499e72fd5f
 producer-version: 1.3.2
 tasks-digest: sha256:8704685cc5adbd5a921942fd71b47bc28dcba42e3dd0852ebe28532dec6be853
 -->
+
+## Stage-2 code review (operator side, not reviewer text)
+
+2026-12-18, codex through `reviewer-cli.sh`, given the diff from `b1347ef`, the
+proposal and the spec deltas. Gemini not run: the same agy read denial as in the
+plan review. Verdict REQUEST-CHANGES, two findings, both fixed test-first:
+
+1. medium — `init-project.sh`: when `AGENTS.md` and `CLAUDE.md` are hard links
+   to one file holding the pointer, writing `AGENTS.md` rewrites the pointer.
+   Fixed: the pointer case refuses names that are one file (`-ef`) before
+   anything is written; test "a pointer hard-linked to AGENTS.md is refused".
+2. low — `change-gate-conformance.sh`: the reverse-pointer row passed through
+   the plain divergence check. Fixed: row "both names are the reverse pointer",
+   identical blobs; it fails against gate 2.1.0 and passes against 2.2.0.
+
+After the fixes: gate 94 of 94, initializer 165 of 165.

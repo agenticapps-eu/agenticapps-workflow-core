@@ -172,6 +172,10 @@ if is_pointer CLAUDE.md; then
     || die "CLAUDE.md points at AGENTS.md, which does not exist. The pointer promises that
             AGENTS.md holds this repository's instructions; creating one holding only the
             workflow section would make that section the rules. Restore AGENTS.md, then re-run."
+  # One inode under both names: writing AGENTS.md would rewrite the pointer.
+  [ ! AGENTS.md -ef CLAUDE.md ] \
+    || die "AGENTS.md and CLAUDE.md are hard links to one file that holds only the pointer.
+            AGENTS.md must hold the instructions. Make them two separate files, then re-run."
 fi
 
 # Both names as separate regular files. Identical content has nothing to choose

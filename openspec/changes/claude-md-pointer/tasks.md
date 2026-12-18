@@ -40,5 +40,5 @@
 
 ## 4. Close
 
-- [ ] 4.1 Stage-2 code review; findings and dispositions in `REVIEWS.md`.
+- [x] 4.1 Stage-2 code review; findings and dispositions in `REVIEWS.md`.
 - [ ] 4.2 PR; archive this change as its last commit.

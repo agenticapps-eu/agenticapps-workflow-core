@@ -1003,6 +1003,17 @@ printf '%s' "$OUT" | grep -q 'points at AGENTS.md' \
   && ok "and the refusal says CLAUDE.md points at a missing AGENTS.md" \
   || bad "and the refusal says CLAUDE.md points at a missing AGENTS.md" "output: $(printf '%s' "$OUT" | head -2)"
 
+# Hard links: one file under both names. Writing AGENTS.md would rewrite the
+# pointer through the shared inode, so the pointer case refuses before writing.
+r=$(new_repo pointer-hardlink)
+printf '@AGENTS.md\n' > "$r/AGENTS.md"
+ln "$r/AGENTS.md" "$r/CLAUDE.md"
+c_before=$(digest "$r/CLAUDE.md")
+run_init "$r"
+[ "$RC" -ne 0 ] && [ "$(digest "$r/CLAUDE.md")" = "$c_before" ] && [ ! -d "$r/openspec" ] \
+  && ok "a pointer hard-linked to AGENTS.md is refused and nothing is written" \
+  || bad "a pointer hard-linked to AGENTS.md is refused and nothing is written" "rc=$RC"
+
 echo
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
