@@ -1,0 +1,37 @@
+# Tasks
+
+## 1. Plan
+
+- [ ] 1.1 Plan review (`run-plan-review.sh`) of this change; findings and
+      dispositions in `REVIEWS.md`. No code before the operator says the plan
+      is reviewed.
+
+## 2. Tests first
+
+- [ ] 2.1 `tools/change-gate-conformance.sh`: rows for the pointer with and
+      without a trailing newline (pass), the pointer plus any other byte
+      (fail), CRLF (fail), `AGENTS.md` importing `CLAUDE.md` (fail), a staged
+      pointer plus a line hidden by an exact pointer in the working tree
+      (fail), a pointer staged as a symlink (fail).
+- [ ] 2.2 `tools/init-project.test.sh`: a pointer repository is enrolled, the
+      section lands in `AGENTS.md` only and `CLAUDE.md` stays byte-identical;
+      a pointer without `AGENTS.md` exits non-zero and writes nothing.
+- [ ] 2.3 RED: both harnesses against gate 2.1.0 and init-project 2.3.1; the
+      counts in this file.
+
+## 3. The change
+
+- [ ] 3.1 `openspec-change-gate.sh` 2.2.0: the pointer case in
+      `instruction_pair_check`, the BLOCKED text, the version header.
+- [ ] 3.2 `init-project.sh` 2.4.0: pointer detection, write to `AGENTS.md`
+      only, the closing check, the refusal without `AGENTS.md`.
+- [ ] 3.3 GREEN: both harnesses; `openspec validate --all --strict`.
+- [ ] 3.4 One real run: the installed gate in neuroflash-agent-ui (pointer
+      layout) with nothing staged exits 0 on this check; no file of that
+      repository changes.
+- [ ] 3.5 `CHANGELOG.md` entries for both versions.
+
+## 4. Close
+
+- [ ] 4.1 Stage-2 code review; findings and dispositions in `REVIEWS.md`.
+- [ ] 4.2 PR; archive this change as its last commit.
