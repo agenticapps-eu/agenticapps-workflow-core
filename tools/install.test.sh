@@ -1084,18 +1084,23 @@ finish_case
 
 echo
 echo "install.sh — task 4.1: a host gets skills and nothing else"
-bind_case "binding a host creates and modifies no file the host reads as configuration"
+# flow-beads-in-core narrowed this: the flow hooks are the one exception
+# (ADR-0034). So the settings file may differ only by groups running a
+# flow-session script, and a created hooks.json may hold nothing else.
+bind_case "binding a host writes no host configuration but the flow hooks"
 mkdir -p "$CASE_HOME/.codex" "$CASE_HOME/.config/opencode"
 printf '{"model":"sonnet"}\n' > "$CASE_HOME/.claude/settings.json"
-before="$(md5 -q "$CASE_HOME/.claude/settings.json" 2>/dev/null || md5sum "$CASE_HOME/.claude/settings.json" | cut -d' ' -f1)"
 host_exec claude; host_exec codex; host_exec opencode
 run_install --host auto
-after="$(md5 -q "$CASE_HOME/.claude/settings.json" 2>/dev/null || md5sum "$CASE_HOME/.claude/settings.json" | cut -d' ' -f1)"
-stray="$(ls -d "$CASE_HOME/.codex/hooks.json" \
-                "$CASE_HOME/.config/opencode/plugin/openspec-change-gate.ts" 2>/dev/null | head -1)"
+noflow='del(.hooks[]?[]? | select(any(.hooks[]?; .command | test("agenticapps/bin/flow-session-")))) | if (.hooks? // {}) | all(.[]; length == 0) then del(.hooks) else . end'
+rest="$(jq -cS "$noflow" "$CASE_HOME/.claude/settings.json" 2>/dev/null)"
+xrest="$(jq -c "$noflow" "$CASE_HOME/.codex/hooks.json" 2>/dev/null || echo '{}')"
+stray="$(ls -d "$CASE_HOME/.config/opencode/plugin/openspec-change-gate.ts" 2>/dev/null | head -1)"
 if ! require_ran; then :
-elif [ "$before" != "$after" ]; then
-  bad "$CASE_NAME" "the host's settings file was modified" "$CASE_HOME/.claude/settings.json"
+elif [ "$rest" != '{"model":"sonnet"}' ]; then
+  bad "$CASE_NAME" "the host's settings file changed beyond the flow hooks" "$rest"
+elif [ "$xrest" != '{}' ]; then
+  bad "$CASE_NAME" "hooks.json holds more than the flow hooks" "$xrest"
 elif [ -n "$stray" ]; then
   bad "$CASE_NAME" "a host configuration file was created" "$stray"
 elif [ ! -L "$CASE_HOME/.claude/skills/agentic-apps-workflow" ]; then
