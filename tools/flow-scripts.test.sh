@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2012  # literal $HOME strings and ls of scratch dirs are intended
 # flow-scripts.test.sh — the flow scripts in reference-implementations/flow/,
 # test-first (flow-beads-in-core tasks 1.2-1.5).
 #
@@ -39,6 +40,7 @@ fresh() {
   for s in $SCRIPTS; do cp "$SRC/$s" "$H/.agenticapps/bin/$s"; chmod 755 "$H/.agenticapps/bin/$s"; done
   for s in bd rex wt gh ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
   cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; chmod 755 "$H/stubs/claude" "$H/stubs/codex"
+  # shellcheck disable=SC2016  # the stub expands these when it runs
   printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n' > "$H/stubs/docker"; chmod 755 "$H/stubs/docker"
   export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" \
          FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp"
@@ -56,9 +58,8 @@ epic() {  # epic <id> <change> [extra labels,...]
     labels:($l | split(",")), parent:""}]' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"
 }
 repos_yaml() { mkdir -p "$H/.config/flow"; cat > "$H/.config/flow/repos.yaml"; }
-B="\$HOME/.agenticapps/bin"
-run() { OUT="$( (cd "${CWD:-$MAIN}" && "$H/.agenticapps/bin/$@") 2>&1 )"; RC=$?
-        [ -z "${DEBUG:-}" ] || printf '    [%s] rc=%s\n%s\n' "$1" "$RC" "$OUT" | sed 's/^/    | /' >&2; }
+run() { local s="$1"; shift; OUT="$( (cd "${CWD:-$MAIN}" && "$H/.agenticapps/bin/$s" "$@") 2>&1 )"; RC=$?
+        [ -z "${DEBUG:-}" ] || printf '    [%s] rc=%s\n%s\n' "$s" "$RC" "$OUT" | sed 's/^/    | /' >&2; }
 # A PATH with no real rex on it, for the case that needs rex absent.
 NOREX_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/rex" ] || printf '%s:' "$d"; done)"
 lock() { cat "$STATE/$REPO/$1.json" 2>/dev/null; }
@@ -177,6 +178,7 @@ check "flow-status called when present" grep -q 'flow-status --detach' "$FAKE_LO
 
 echo "I. no core file names the personal setup"
 for pat in '.beads-stores/bin' 'needs-me-sync' '1240np' -i\ todoist -i\ clickup; do
+  # shellcheck disable=SC2086  # $pat carries -i for two of the patterns
   hits="$(grep -l $pat "$SRC"/* 2>/dev/null | grep -v repos.example.yaml)"
   DETAIL="$hits"; check "no '$pat' in reference-implementations/flow" test -z "$hits"
 done
@@ -203,7 +205,7 @@ check "latest session's end releases the lock" test ! -f "$STATE/r12/own.json"
 sleep 0.5
 check "released once (one end note)" test "$(jq -r '.[]|select(.id=="e1").notes' "$FAKE_BD_DB" | grep -c 'Session ended')" -eq 1
 check "no file left in the working directory" test -z "$(ls -A "$H/cwd")"
-check "payload files removed" test -z "$(ls -A "$TMPDIR" 2>/dev/null | grep -i flow)"
+check "payload files removed" test -z "$(find "$TMPDIR" -maxdepth 1 -iname '*flow*' 2>/dev/null)"
 jq -n --arg wt "$MAIN" '{block:"block:A", host:"codex", session:"S3", token:"NEW", epic:"e1", branch:"main", worktree:$wt}' > "$STATE/r12/own.json"
 printf '{"cwd":"%s","reason":"other","session_id":"S3"}' "$MAIN" > "$H/payload.json"
 REX_BLOCK=block:A "$H/.agenticapps/bin/flow-session-end" --worker "$H/payload.json" OLD >/dev/null 2>&1

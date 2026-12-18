@@ -184,6 +184,14 @@ jobs:
         # openspec/ fails here instead of in the next review.
         run: bash tools/code-review-input.test.sh
 
+      - name: Test the flow binder and the flow scripts against a scratch HOME
+        # bind-flow.sh is the one writer of host configuration install.sh has
+        # (ADR-0034); the scripts take locks other sessions rely on. Both run
+        # against stubs for bd, rex, wt, gh and the hosts, never the real tools.
+        run: |
+          bash tools/flow-bind.test.sh
+          bash tools/flow-scripts.test.sh
+
       - name: Test the AGENTS.md conformance harness, both directions
         # This harness scores a host repo's shared instruction file. Core has
         # none: it is a spec repo carrying a CLAUDE.md, and CLAUDE.md is out of

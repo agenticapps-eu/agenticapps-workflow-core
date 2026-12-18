@@ -20,6 +20,23 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Flow moves into core and runs on every host.** `skills/flow-beads` (naming
+no host) and seven scripts in `reference-implementations/flow/` — flow-start,
+flow-done, flow-next, flow-cleanup, flow-panes, flow-session-start and
+flow-session-end, sharing `flow-lib` — are published to `~/.agenticapps/bin`
+with a `flow-version` marker. The host comes from the process tree, not the
+environment. A change's lock belongs to one Rex pane and one session, so a
+Codex `/clear` (which ends no session) or another pane's hook cannot release
+it; SessionEnd hands its work to a detached worker and returns at once.
+Ticket and database values are `repos.yaml` fields (`repos.example.yaml`); no
+tracker, team or Todoist is named. `bind-flow.sh` binds SessionStart and
+SessionEnd in `~/.claude/settings.json` and `~/.codex/hooks.json`, owning its
+entries by exact command, appending only, backing up and writing atomically;
+`--check` and `--remove` report and undo. It never touches Codex trust: run
+`/hooks` in Codex to trust the two entries. `install.sh` calls it for the
+requested hosts and in `--check` — the one host configuration it writes
+(ADR-0034); budget 219. Conformance impact: none for hosts without a store.
+
 **The `gemini` reviewer runs on `agy`.** Google stopped serving personal
 accounts through the Gemini CLI on 2026-06-18, so the `gemini` arm could not
 sign in. `reviewer-cli.sh` 1.3.0 runs the Antigravity CLI for that vendor:

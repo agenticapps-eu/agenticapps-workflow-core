@@ -1,6 +1,6 @@
 # ADR-0034: The installer binds the flow hooks, through a binder
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-18
 **Linear:** —
 **Change:** `flow-beads-in-core`

@@ -151,6 +151,7 @@ bind --host claude --host codex
 jq --argjson z "$(foreign z)" '.hooks.SessionStart += [$z]' "$(CX)" > "$TMP/x" && mv "$TMP/x" "$(CX)"
 jq --argjson z "$(foreign z)" '.hooks.SessionStart += [$z]' "$(CS)" > "$TMP/x" && mv "$TMP/x" "$(CS)"
 bind --remove --host claude
+# shellcheck disable=SC2016  # $1 is the inner shell's
 check "claude remove: no trust line" bash -c '! grep -qi trust <<<"$1"' _ "$OUT"
 bind --remove --host codex
 check "codex remove: trust position named" grep -qi 'trust' <<<"$OUT"

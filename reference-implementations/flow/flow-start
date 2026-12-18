@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
 # flow-version: 1.0.0
 #
 # flow-start — take up one change in a flow session.
@@ -60,7 +61,7 @@ store="$FLOW_STORES/$repo"
 export BEADS_DIR="$store"
 if [ -z "$main" ]; then
   main="$(repo_field "$repo" path)"; main="${main/#\~/$HOME}"
-  [ -n "$main" ] || main="$(ls -d "$HOME"/Sourcecode/*/"$repo" 2>/dev/null | head -1)"
+  if [ -z "$main" ]; then for d in "$HOME"/Sourcecode/*/"$repo"; do [ -d "$d" ] && { main="$d"; break; }; done; fi
 fi
 [ -e "$main/.git" ] || { echo "flow-start: main checkout of $repo not found ($main)" >&2; exit 2; }
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
 # flow-version: 1.0.0
 #
 # flow-done — the last step of a change in a flow session.

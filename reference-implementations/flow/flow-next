@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
 # flow-version: 1.0.0
 #
 # flow-next — list the changes that are ready for a flow session.
@@ -36,7 +37,9 @@ if command -v rex >/dev/null 2>&1; then
 fi
 
 repos="$only"
-[ -n "$repos" ] || repos="$(ls -d "$FLOW_STORES"/*/ 2>/dev/null | xargs -n1 basename 2>/dev/null | grep -v '^bin$')"
+if [ -z "$repos" ]; then
+  for d in "$FLOW_STORES"/*/; do d="${d%/}"; d="${d##*/}"; [ "$d" != bin ] && [ "$d" != '*' ] && repos="$repos $d"; done
+fi
 for repo in $repos; do
   export BEADS_DIR="$FLOW_STORES/$repo"
   [ -d "$BEADS_DIR" ] || continue
