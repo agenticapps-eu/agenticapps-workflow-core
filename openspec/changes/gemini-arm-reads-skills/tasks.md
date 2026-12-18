@@ -28,5 +28,5 @@
 
 ## 4. Close
 
-- [ ] 4.1 Code review of the diff; findings in `REVIEWS.md`.
+- [x] 4.1 Code review of the diff; findings in `REVIEWS.md`.
 - [ ] 4.2 PR; archive this change as its last commit.

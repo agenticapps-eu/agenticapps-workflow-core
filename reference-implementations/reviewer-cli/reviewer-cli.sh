@@ -22,17 +22,17 @@
 #           5 unknown vendor. A live opencode that timed out was being reported
 #           to the operator as "unavailable", sending them to check PATH for a
 #           CLI that was present and working.
-#   1.4.0 — the `gemini` arm may also read the shared skill store,
-#           `~/.agents/skills` at its real path, when it exists
-#           (gemini-arm-reads-skills). The plan-review prompt asks for a rule
-#           set installed there; under 1.3.0 that read was auto-denied and
-#           every gemini review came back empty, exit 1.
 #   1.3.0 — the `gemini` arm runs on the Antigravity CLI (`agy`). Google stopped
 #           serving personal accounts through the Gemini CLI on 2026-06-18
 #           ("This client is no longer supported for Gemini Code Assist for
 #           individuals"), so the arm could not sign in. The vendor name is
 #           unchanged; see the arm for what agy needed that gemini did not.
 #           The reviewer reads only inside the repository it runs in.
+#   1.4.0 — the `gemini` arm may also read the shared skill store,
+#           `~/.agents/skills` at its real path, when it exists
+#           (gemini-arm-reads-skills). The plan-review prompt asks for a rule
+#           set installed there; under 1.3.0 that read was auto-denied and
+#           every gemini review came back empty, exit 1.
 #
 # reviewer-cli.sh — defensive wrapper for an external-vendor reviewer CLI (§18).
 #
@@ -200,7 +200,18 @@ case "$vendor" in
     # unreadable, and so does a sibling such as ~/.agents/skills-private
     # (both probed on agy 1.6.0).
     repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-    skill_store="$(cd "$HOME/.agents/skills" 2>/dev/null && pwd -P)" || skill_store=""
+    # Refused, leaving the repository the only root: no absolute HOME; a store
+    # that resolves to / or to HOME or above it (a symlink there would grant
+    # every file under HOME); a path with characters agy reads as rule syntax.
+    skill_store=""
+    case "${HOME:-}" in
+      /*) skill_store="$(CDPATH='' cd -- "$HOME/.agents/skills" >/dev/null 2>&1 && pwd -P)" || skill_store=""
+          home_real="$(CDPATH='' cd -- "$HOME" >/dev/null 2>&1 && pwd -P)" || home_real="$HOME"
+          case "$skill_store" in
+            ""|/|*[\*\?\[\]\(\)]*) skill_store="" ;;
+          esac
+          case "$home_real/" in "$skill_store"/*) skill_store="" ;; esac ;;
+    esac
     agy_settings="$(jq -nc --arg root "$repo_root" --arg store "$skill_store" '{
       allowNonWorkspaceAccess: false,
       toolPermission: "request-review",

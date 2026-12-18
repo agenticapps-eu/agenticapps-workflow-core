@@ -27,7 +27,8 @@ auto-denies that read in headless mode and ends the turn with no text.
 `reviewer-cli.sh` 1.4.0 allows reads in that store's real path as well as the
 repository, when the store exists. A symlink in the store pointing elsewhere, a
 sibling such as `~/.agents/skills-private`, and every other path stay
-unreadable (probed on agy 1.6.0). Conformance impact: minor. Change
+unreadable (probed on agy 1.6.0). A store that resolves to `$HOME` or above,
+or whose path holds rule characters, is not allowed. Conformance impact: minor. Change
 `gemini-arm-reads-skills`.
 
 **A `CLAUDE.md` that only imports `@AGENTS.md` passes the pair check.**

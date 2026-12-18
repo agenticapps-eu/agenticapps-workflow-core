@@ -37,6 +37,11 @@ The producer SHALL treat the `gemini` vendor as installed when `agy` is on PATH.
 - **WHEN** the `gemini` reviewer asks to read a file in a directory whose path extends the store's, such as `~/.agents/skills-private`
 - **THEN** `agy` does not read it
 
+#### Scenario: The store resolves to HOME or above
+
+- **WHEN** `~/.agents/skills` resolves to `/`, to `$HOME` or to a directory containing it, or its real path contains `*`, `?`, `[`, `]`, `(` or `)`
+- **THEN** it is not allowed, and reads are allowed inside the repository only
+
 #### Scenario: No skill store on the machine
 
 - **WHEN** `~/.agents/skills` does not exist
