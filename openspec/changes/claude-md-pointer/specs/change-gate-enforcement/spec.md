@@ -10,8 +10,11 @@ unreadable, and when either is a symlink.
 **The pointer is exactly the bytes `@AGENTS.md`, optionally followed by one
 newline (`\n`), and nothing else.** No other content qualifies: not a second
 line, not a comment, not leading whitespace, not a CRLF ending, not an import of
-any other file. The pointer is accepted in `CLAUDE.md` only; an `AGENTS.md` that
-imports `CLAUDE.md` is compared like any other content and fails.
+any other file. The pointer is accepted in `CLAUDE.md` only, and only while the staged
+`AGENTS.md` is not itself the reverse pointer (`@CLAUDE.md`, optionally followed
+by one newline). A reverse pointer in `AGENTS.md` fails the commit whatever
+`CLAUDE.md` holds: paired with the pointer it is an import cycle in which no host
+reads any instructions, and alone it is a file other hosts read as empty.
 
 A pointer cannot diverge from `AGENTS.md`, because it carries no instructions:
 Claude resolves the import and reads `AGENTS.md`, and every other host reads
@@ -57,9 +60,11 @@ initializer no longer produces.
 #### Scenario: The two names have diverged
 
 - **GIVEN** a repository where `AGENTS.md` and `CLAUDE.md` differ
+- **AND** the staged `CLAUDE.md` is not the pointer
 - **WHEN** a commit is attempted
 - **THEN** the gate SHALL fail
-- **AND** it SHALL name both files and report that they must be identical
+- **AND** it SHALL name both files and report that they must be identical, or
+  `CLAUDE.md` must be exactly the pointer
 
 #### Scenario: CLAUDE.md is the pointer
 
@@ -87,6 +92,14 @@ initializer no longer produces.
 - **THEN** the gate SHALL fail, because hosts other than Claude read
   `AGENTS.md` and would find no instructions in it
 
+#### Scenario: Each name imports the other
+
+- **GIVEN** a staged `AGENTS.md` that is exactly `@CLAUDE.md`
+- **AND** a staged `CLAUDE.md` that is exactly `@AGENTS.md`
+- **WHEN** a commit is attempted
+- **THEN** the gate SHALL fail
+- **AND** it SHALL report that `AGENTS.md` must hold the instructions
+
 #### Scenario: A staged pointer hidden by a working-tree edit
 
 - **GIVEN** a staged `CLAUDE.md` that holds the pointer and one more line
@@ -94,6 +107,26 @@ initializer no longer produces.
 - **WHEN** a commit is attempted
 - **THEN** the gate SHALL fail, because the pointer is judged from the staged
   blob like the comparison
+
+#### Scenario: The pointer is judged byte for byte
+
+- **GIVEN** a staged `CLAUDE.md` that is `@AGENTS.md` followed by two newlines,
+  or that contains a NUL byte anywhere
+- **AND** a staged `AGENTS.md` with different content
+- **WHEN** a commit is attempted
+- **THEN** the gate SHALL fail
+
+The comparison is on the blob's bytes. Shell command substitution strips every
+trailing newline, so a check written as `[ "$(cat ...)" = "@AGENTS.md" ]` would
+accept forbidden content; the requirement names the exact bytes to rule that out.
+
+#### Scenario: A valid staged pointer beside an invalid working-tree edit
+
+- **GIVEN** a staged `CLAUDE.md` that is exactly the pointer
+- **AND** a working-tree `CLAUDE.md` with an extra line
+- **WHEN** a commit is attempted
+- **THEN** the gate SHALL NOT fail on this check, because only the staged blob
+  is judged
 
 #### Scenario: One name is a symlink to the other
 
@@ -128,7 +161,7 @@ ordinary `git rm` reaches by accident.
 #### Scenario: A staged divergence hidden by an unstaged edit
 
 - **GIVEN** an enrolled repository whose staged `AGENTS.md` and `CLAUDE.md`
-  differ
+  differ, and whose staged `CLAUDE.md` is not the pointer
 - **AND** a working-tree edit that makes the two paths equal on disk
 - **WHEN** a commit is attempted
 - **THEN** the gate SHALL fail, because the staged blobs differ

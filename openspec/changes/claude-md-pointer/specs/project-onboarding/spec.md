@@ -55,7 +55,8 @@ This is that decision, taken for the blast radius and not for portability.
 
 #### Scenario: Only `CLAUDE.md` exists
 
-- **GIVEN** a repository carrying a `CLAUDE.md` and no `AGENTS.md`
+- **GIVEN** a repository carrying a `CLAUDE.md` that is not the pointer, and no
+  `AGENTS.md`
 - **WHEN** the initializer runs
 - **THEN** `CLAUDE.md` SHALL remain at its own path, and no line of it SHALL be
   removed or reordered

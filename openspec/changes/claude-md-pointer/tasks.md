@@ -10,9 +10,11 @@
 
 - [ ] 2.1 `tools/change-gate-conformance.sh`: rows for the pointer with and
       without a trailing newline (pass), the pointer plus any other byte
-      (fail), CRLF (fail), `AGENTS.md` importing `CLAUDE.md` (fail), a staged
-      pointer plus a line hidden by an exact pointer in the working tree
-      (fail), a pointer staged as a symlink (fail).
+      (fail), two trailing newlines (fail), a NUL byte (fail), CRLF (fail),
+      a valid staged pointer beside an invalid working-tree edit (pass),
+      `AGENTS.md` importing `CLAUDE.md` (fail), each name importing the other
+      (fail), a staged pointer plus a line hidden by an exact pointer in the
+      working tree (fail), a pointer staged as a symlink (fail).
 - [ ] 2.2 `tools/init-project.test.sh`: a pointer repository is enrolled, the
       section lands in `AGENTS.md` only and `CLAUDE.md` stays byte-identical;
       a pointer without `AGENTS.md` exits non-zero and writes nothing.
