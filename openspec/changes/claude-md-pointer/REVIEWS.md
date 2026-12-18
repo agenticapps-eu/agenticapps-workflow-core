@@ -51,13 +51,6 @@ Read and applied `the-pragmatic-programmer` mini rule set.
 - **Byte-validation scenario contradicts the equality allowance.** “The pointer is judged byte for byte” requires failure for two trailing newlines or a NUL regardless of `AGENTS.md`. If both blobs are identical, the main requirement permits them. Add a precondition that their content differs.
 - **Reverse-import rejection conflicts with the pointer exception.** Staged `AGENTS.md = @CLAUDE.md` and `CLAUDE.md = @AGENTS.md` satisfies the stated acceptance rule but creates an import cycle, contradicting the promise that reverse imports fail and every host reads the instructions. Define precedence explicitly and add this paired-import scenario.
 
-<!-- openspec-review-trailer v1
-implementing-host: claude
-digest: sha256:1aeda429de2b606fa60c7e88f78962e55b67cf3113e6c94f37c411499e72fd5f
-producer-version: 1.3.2
-tasks-digest: sha256:8704685cc5adbd5a921942fd71b47bc28dcba42e3dd0852ebe28532dec6be853
--->
-
 ## Stage-2 code review (operator side, not reviewer text)
 
 2026-12-18, codex through `reviewer-cli.sh`, given the diff from `b1347ef`, the
@@ -73,3 +66,10 @@ plan review. Verdict REQUEST-CHANGES, two findings, both fixed test-first:
    identical blobs; it fails against gate 2.1.0 and passes against 2.2.0.
 
 After the fixes: gate 94 of 94, initializer 165 of 165.
+
+<!-- openspec-review-trailer v1
+implementing-host: claude
+digest: sha256:1aeda429de2b606fa60c7e88f78962e55b67cf3113e6c94f37c411499e72fd5f
+producer-version: 1.3.2
+tasks-digest: sha256:8704685cc5adbd5a921942fd71b47bc28dcba42e3dd0852ebe28532dec6be853
+-->
