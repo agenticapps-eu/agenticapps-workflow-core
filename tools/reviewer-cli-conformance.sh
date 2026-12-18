@@ -323,6 +323,39 @@ SLOW
   gemini_settings "$FX/home-store"
   got="$(printf '%s' "$settings" | jq -c '.permissions.allow' 2>/dev/null)"
   [ "$got" = "[\"read_file($repo)\",\"read_file($store)\"]" ]; f_row "gemini: with a skill store, also reads its real path and nothing else (allow: ${got:-none})" "$((! $?))"
+  # The deny side must hold with and without a store, not only in one branch.
+  gemini_settings "$FX/home-bare"
+  printf '%s' "$settings" | jq -e '.allowNonWorkspaceAccess == false
+      and ((.permissions.deny // []) | contains(["command(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]))' >/dev/null 2>&1
+  f_row "gemini: without a skill store, the deny rules are unchanged" "$((! $?))"
+  # A store that resolves to HOME itself (or anything containing it) would
+  # grant every file under HOME. Refused: the repository stays the only root.
+  mkdir -p "$FX/home-loop/.agents"
+  ln -s "$FX/home-loop" "$FX/home-loop/.agents/skills"
+  gemini_settings "$FX/home-loop"
+  got="$(printf '%s' "$settings" | jq -c '.permissions.allow' 2>/dev/null)"
+  [ "$got" = "[\"read_file($repo)\"]" ]; f_row "gemini: a store that resolves to HOME or above is not allowed (allow: ${got:-none})" "$((! $?))"
+  # A path agy would parse as part of the rule is refused rather than quoted.
+  mkdir -p "$FX/odd(store)*" "$FX/home-odd/.agents"
+  ln -s "$FX/odd(store)*" "$FX/home-odd/.agents/skills"
+  gemini_settings "$FX/home-odd"
+  got="$(printf '%s' "$settings" | jq -c '.permissions.allow' 2>/dev/null)"
+  [ "$got" = "[\"read_file($repo)\"]" ]; f_row "gemini: a store path with rule characters is not allowed (allow: ${got:-none})" "$((! $?))"
+  # An unset HOME, or CDPATH set, must not break the lookup or the run.
+  : > "$FX/argv.witness"
+  ( CLI="$(cd "$(dirname "$CLI")" && pwd -P)/$(basename "$CLI")"
+    cd "$FX/repo/sub" && env -u HOME PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" \
+      bash "$CLI" gemini "$FX/prompt.txt" >/dev/null 2>"$FX/nohome.err" </dev/null )
+  settings="$(awk 'p { print; exit } $0 == "--settings" { p = 1 }' "$FX/argv.witness")"
+  got="$(printf '%s' "$settings" | jq -c '.permissions.allow' 2>/dev/null)"
+  [ "$got" = "[\"read_file($repo)\"]" ] && ! grep -q 'unbound' "$FX/nohome.err"
+  f_row "gemini: with HOME unset, the repository only and no shell error (allow: ${got:-none})" "$((! $?))"
+  ( CLI="$(cd "$(dirname "$CLI")" && pwd -P)/$(basename "$CLI")"
+    cd "$FX/repo/sub" && CDPATH="$FX" HOME="$FX/home-store" PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" \
+      bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null )
+  settings="$(awk 'p { print; exit } $0 == "--settings" { p = 1 }' "$FX/argv.witness")"
+  got="$(printf '%s' "$settings" | jq -c '.permissions.allow' 2>/dev/null)"
+  [ "$got" = "[\"read_file($repo)\",\"read_file($store)\"]" ]; f_row "gemini: CDPATH does not change the store path (allow: ${got:-none})" "$((! $?))"
   printf '%s' "$settings" | jq -e '
       .allowNonWorkspaceAccess == false
       and ((.permissions.deny // []) | contains(["command(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]))' >/dev/null 2>&1 \
