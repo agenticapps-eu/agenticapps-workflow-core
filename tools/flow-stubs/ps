@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Test stub for `ps -o ppid=,comm= -p <pid>`. $FAKE_PS holds lines
+#   <pid> <ppid> <comm>
+# A pid not in the table answers with the table's first pid as its parent, so
+# the real process chain of the test leads into the fake one.
+pid=""; while [ $# -gt 0 ]; do [ "$1" = -p ] && pid="$2"; shift; done
+T="${FAKE_PS:-/dev/null}"
+line="$(awk -v p="$pid" '$1 == p { print $2, $3; exit }' "$T")"
+if [ -n "$line" ]; then echo "$line"; else echo "$(awk 'NR==1{print $1}' "$T") bash"; fi

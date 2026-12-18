@@ -467,20 +467,23 @@ finish_case
 echo
 echo "install.sh — task 1.5: the installer needs nothing beyond Tier 1"
 # jq was Tier 2 for exactly one reason: merging JSON into a host's config file.
-# With no host configuration written, jq is not a dependency at all, and the
-# case that proves it is a full run with jq hidden — not a run that reports its
-# absence politely.
-new_case "a full run with jq absent completes and mentions it nowhere"
+# flow-beads-in-core brought one merge back, in the flow binder, and kept jq out
+# of Tier 1: without jq the binder binds nothing, says so, and the install still
+# succeeds. So the one line that may name jq is the binder's.
+new_case "a full run with jq absent completes and only the flow binder mentions it"
 new_core
 hide_command jq
 host_exec claude
 run_install --host claude
 if [ "$RUN_RC" -ne 0 ]; then
-  bad "$CASE_NAME" "expected exit 0 — nothing needs jq any more — got $RUN_RC" \
+  bad "$CASE_NAME" "expected exit 0 — jq is not Tier 1 — got $RUN_RC" \
                    "$(printf '%s' "$RUN_OUT" | head -3)"
-elif printf '%s' "$RUN_OUT" | grep -qw 'jq'; then
-  bad "$CASE_NAME" "jq was mentioned by a run that does not use it" \
+elif printf '%s' "$RUN_OUT" | grep -w 'jq' | grep -qv 'flow hooks not bound: jq is missing'; then
+  bad "$CASE_NAME" "jq was mentioned outside the flow binder's line" \
                    "$(printf '%s' "$RUN_OUT" | grep -w jq | head -2)"
+elif ! printf '%s' "$RUN_OUT" | grep -q 'flow hooks not bound: jq is missing'; then
+  bad "$CASE_NAME" "the flow binder did not say it bound nothing" \
+                   "$(printf '%s' "$RUN_OUT" | tail -4)"
 elif [ ! -L "$CASE_HOME/.claude/skills/agentic-apps-workflow" ]; then
   bad "$CASE_NAME" "skills were not bound"
 else
@@ -493,14 +496,14 @@ echo "install.sh — task 1.6: the budget"
 # Executable lines: neither comments nor blanks. Heredoc bodies count, because
 # an operator reading the file to decide whether to trust it reads those too.
 if [ ! -f "$INSTALL" ]; then
-  bad "install.sh is at most 217 executable lines" "install.sh does not exist yet"
+  bad "install.sh is at most 219 executable lines" "install.sh does not exist yet"
 else
   n="$(grep -cvE '^[[:space:]]*(#|$)' "$INSTALL")"
-  if [ "$n" -le 217 ]; then
-    ok "install.sh is at most 217 executable lines ($n)"
+  if [ "$n" -le 219 ]; then
+    ok "install.sh is at most 219 executable lines ($n)"
   else
-    bad "install.sh is at most 217 executable lines" \
-        "counted $n, budget is 217, overage $((n - 217))" \
+    bad "install.sh is at most 219 executable lines" \
+        "counted $n, budget is 219, overage $((n - 219))" \
         "the spec fixes what may be deferred and in what order — do not drop a mode"
   fi
 fi
@@ -1606,6 +1609,67 @@ elif [ ! -L "$CASE_HOME/.claude/skills/agentic-apps-workflow" ]; then
 elif [ ! -L "$CASE_HOME/.codex/skills/agentic-apps-workflow" ]; then
   bad "$CASE_NAME" "the explicitly named host was dropped by --host auto" \
                    "$(printf '%s' "$RUN_OUT" | head -6)"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+echo
+echo "install.sh — flow-beads-in-core 1.6: the flow binder is the one host-config writer"
+new_case "the flow binder is called once, naming every requested host"
+new_core
+stub_helper reference-implementations/shared-install/install-shared-artifact.sh SHARED 0
+stub_helper reference-implementations/global-floor/bind-global-floor.sh FLOORBIND 0
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh     OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh                         FLOWBIND 0
+run_install --host claude --host codex
+fb="$(calls | grep '^FLOWBIND')"
+if ! require_ran; then :
+elif [ "$RUN_RC" -ne 0 ]; then
+  bad "$CASE_NAME" "expected exit 0, got $RUN_RC" "$(printf '%s' "$RUN_OUT" | tail -3)"
+elif [ "$(printf '%s\n' "$fb" | grep -c .)" -ne 1 ]; then
+  bad "$CASE_NAME" "expected one flow binder call" "calls: $(calls | tr '\n' ';')"
+elif ! grep -q -- '--host claude' <<<"$fb" || ! grep -q -- '--host codex' <<<"$fb"; then
+  bad "$CASE_NAME" "a host was not named to the flow binder" "$fb"
+elif ! printf '%s' "$RUN_OUT" | grep -q 'host configuration: only the flow hooks'; then
+  bad "$CASE_NAME" "the closing line does not say what host configuration was written" \
+                   "$(printf '%s' "$RUN_OUT" | tail -3)"
+elif printf '%s' "$RUN_OUT" | grep -q 'no host configuration was written'; then
+  bad "$CASE_NAME" "the old closing line is still printed"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "a failing flow binder is a skipped step: the install exits non-zero"
+new_core
+stub_helper reference-implementations/shared-install/install-shared-artifact.sh SHARED 0
+stub_helper reference-implementations/global-floor/bind-global-floor.sh FLOORBIND 0
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh     OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh                         FLOWBIND 1
+run_install --host claude
+if ! require_ran; then :
+elif [ "$RUN_RC" -eq 0 ]; then
+  bad "$CASE_NAME" "a flow binder failure still exited 0"
+elif ! printf '%s' "$RUN_OUT" | grep -qi 'flow hooks were not bound'; then
+  bad "$CASE_NAME" "the failure was not reported as a skipped step" "$(printf '%s' "$RUN_OUT" | tail -4)"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "--check asks the flow binder to check, for claude and codex"
+new_core
+stub_helper reference-implementations/flow/bind-flow.sh FLOWBIND 0
+run_install --check
+fb="$(calls | grep '^FLOWBIND')"
+if ! require_ran; then :
+elif ! grep -q -- '--check' <<<"$fb"; then
+  bad "$CASE_NAME" "check mode did not call the binder's --check" "calls: $(calls | tr '\n' ';')"
+elif ! grep -q -- '--host claude' <<<"$fb" || ! grep -q -- '--host codex' <<<"$fb"; then
+  bad "$CASE_NAME" "check did not name both hosts" "$fb"
+elif [ -e "$CASE_HOME/.claude/settings.json" ] || [ -e "$CASE_HOME/.codex/hooks.json" ]; then
+  bad "$CASE_NAME" "check mode created a host file"
 else
   ok "$CASE_NAME"
 fi
