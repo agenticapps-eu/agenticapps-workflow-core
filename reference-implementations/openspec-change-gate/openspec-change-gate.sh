@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-version: 2.1.0
+# gate-version: 2.2.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -7,6 +7,15 @@
 # a host still vendoring an older copy silently republishes it over a newer one
 # and reverts the fix for every agent on the machine. Installers MUST refuse to
 # overwrite a higher version. Bump this whenever the gate's behaviour changes.
+#   2.2.0 — the instruction-file pair admits THE POINTER: a `CLAUDE.md` that is
+#           exactly `@AGENTS.md`, optionally followed by one newline, passes
+#           beside any `AGENTS.md` (claude-md-pointer). It holds no
+#           instructions, so it cannot drift, and it is the layout many team
+#           repositories already carry — 2.1.0 blocked every commit in them.
+#           Judged by blob id against the two allowed texts, never by a shell
+#           string, because command substitution strips trailing newlines. An
+#           `AGENTS.md` that is the reverse pointer (`@CLAUDE.md`) now fails
+#           whatever `CLAUDE.md` holds. Minor: nothing that passed 2.1.0 fails.
 #   2.1.0 — a second BLOCKING condition, and the first that is not about the
 #           change artifacts: `AGENTS.md` and `CLAUDE.md` must be readable,
 #           regular and byte-identical, judged from the STAGED INDEX. It ships
@@ -785,6 +794,12 @@ staged_entry() { # $1 = path
   git ls-files --stage -- "$1" 2>/dev/null | awk 'NR==1 {print $1, $2}'
 }
 
+# True when blob id $1 is exactly the bytes of printf format $2, hashed in this
+# repository's object format (sha1 or sha256 alike).
+is_blob_of() { # $1 = blob id, $2 = printf format of the exact content
+  [ -n "$1" ] && [ "$1" = "$(printf "$2" | git hash-object --stdin 2>/dev/null)" ]
+}
+
 instruction_pair_check() { # 0 = nothing to report, 1 = block the commit
   local rc=0 name mode blob a_mode a_blob c_mode c_blob deleted
 
@@ -854,10 +869,25 @@ EOF
     esac
   done
 
-  if [ "$a_blob" != "$c_blob" ]; then
+  # THE POINTER (2.2.0). `CLAUDE.md` may instead be exactly `@AGENTS.md`, with
+  # or without one trailing newline: Claude resolves the import and every other
+  # host reads AGENTS.md, so one text is read and nothing can drift. Judged by
+  # BLOB ID against the two allowed texts — `$(...)` strips every trailing
+  # newline, so any comparison of a shell string would accept `@AGENTS.md\n\n`.
+  # The reverse pointer in AGENTS.md fails on its own: other hosts read that
+  # file and do not resolve imports, and paired with the pointer it is a cycle
+  # in which nobody reads any instructions.
+  if is_blob_of "$a_blob" '@CLAUDE.md' || is_blob_of "$a_blob" '@CLAUDE.md\n'; then
+    log "BLOCKED — AGENTS.md is staged as an import of CLAUDE.md."
+    log "          AGENTS.md must hold the instructions: hosts other than Claude read it"
+    log "          and do not resolve imports."
+    rc=1
+  elif [ "$a_blob" != "$c_blob" ] \
+      && ! is_blob_of "$c_blob" '@AGENTS.md' && ! is_blob_of "$c_blob" '@AGENTS.md\n'; then
     log "BLOCKED — AGENTS.md and CLAUDE.md differ in this commit. They are one"
-    log "          instruction file under two names and must be byte-identical; every"
-    log "          host reads one of them, and a divergence is two different rules."
+    log "          instruction file under two names and must be byte-identical, or"
+    log "          CLAUDE.md must be exactly the pointer \`@AGENTS.md\`; every host"
+    log "          reads one of them, and a divergence is two different rules."
     log "          Copy whichever is correct over the other and stage both."
     rc=1
   fi

@@ -20,6 +20,17 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**A `CLAUDE.md` that only imports `@AGENTS.md` passes the pair check.**
+`openspec-change-gate.sh` 2.2.0 accepts a staged `CLAUDE.md` that is exactly
+`@AGENTS.md`, optionally followed by one newline, beside any `AGENTS.md`: the
+pointer holds no instructions, so it cannot drift. It is judged by blob id
+against the two allowed texts, so extra newlines, a NUL, CRLF or any other byte
+make it ordinary content again, which must be identical. An `AGENTS.md` that is
+`@CLAUDE.md` now fails whatever `CLAUDE.md` holds. `init-project.sh` 2.4.0
+keeps a pointer as it is, writes the section to `AGENTS.md` only, and refuses a
+pointer with no `AGENTS.md`. Conformance impact: minor; nothing that passed
+gate 2.1.0 fails 2.2.0. Change `claude-md-pointer`.
+
 **The `gemini` reviewer runs on `agy`.** Google stopped serving personal
 accounts through the Gemini CLI on 2026-06-18, so the `gemini` arm could not
 sign in. `reviewer-cli.sh` 1.3.0 runs the Antigravity CLI for that vendor:
