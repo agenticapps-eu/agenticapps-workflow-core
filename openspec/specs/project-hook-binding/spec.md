@@ -1,7 +1,12 @@
 # project-hook-binding Specification
 
 ## Purpose
-TBD - created by archiving change shim-project-hooks. Update Purpose after archive.
+Governs how projects bind fleet-shared hooks, the gate included. Each
+implementation is authoritative in one place, and a project reaches it through
+a shim. A shim that finds no implementation allows the call and reports it.
+Provisioning and currency are judged per machine against an authority
+checkout. Covers removal, version comparison, and the messages and rate limits
+of a hook.
 ## Requirements
 ### Requirement: This capability governs fleet-shared hooks only
 

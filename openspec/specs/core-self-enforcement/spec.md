@@ -1,7 +1,11 @@
 # core-self-enforcement Specification
 
 ## Purpose
-TBD - created by archiving change core-gates-itself. Update Purpose after archive.
+Governs core enforcing its own gate on itself. Core registers the gate against
+its own repository, resolves its own reference implementation, and proves the
+gate conformant before acting on its verdict. It also covers the local
+pre-commit hook and the CI job: which hooks directory they bind, what they may
+run, and where they may fail open.
 ## Requirements
 ### Requirement: Core provides and registers the gate against its own repository
 
