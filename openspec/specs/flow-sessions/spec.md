@@ -1,7 +1,12 @@
 # flow-sessions Specification
 
 ## Purpose
-TBD - created by archiving change flow-beads-in-core. Update Purpose after archive.
+Governs flow: one change per session, tracked in a private Beads store and
+driven by the scripts in the shared bin. It applies only to a repository with a
+store. The calling host is found from the process tree. A lock belongs to one
+pane and one session, and only that session's end releases it. Repository
+specifics come from repos.yaml, validated before use. The skill names no host,
+and personal scripts are optional.
 ## Requirements
 ### Requirement: Flow applies only to a repository with a store
 

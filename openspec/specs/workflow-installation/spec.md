@@ -3,7 +3,8 @@
 ## Purpose
 Governs the one host-neutral command that installs the workflow on a machine.
 It binds skills by symlink and never copies them. It detects hosts by evidence
-and writes no host configuration. It binds the openspec tooling and the
+and writes no host configuration except the flow hooks, through their binder.
+It binds the openspec tooling and the
 enforcement floor once per machine, for enrolled repositories only. It is
 idempotent and recoverable, its check mode reports and changes nothing, and
 only git or bash missing may make it fail.

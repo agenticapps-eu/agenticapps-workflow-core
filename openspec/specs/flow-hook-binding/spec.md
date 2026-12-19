@@ -1,7 +1,13 @@
 # flow-hook-binding Specification
 
 ## Purpose
-TBD - created by archiving change flow-beads-in-core. Update Purpose after archive.
+Governs the binder that publishes the flow scripts and writes the flow
+SessionStart and SessionEnd hooks for hosts that have an adapter. It owns only
+its exact entries, appends them, and moves no other. It backs up, writes
+atomically, is idempotent, and leaves a file it cannot parse untouched. Its
+check mode writes nothing, its remove mode deletes only its own entries, and
+hook trust stays the operator's. Tools that flow needs are reported, never
+required.
 ## Requirements
 ### Requirement: The binder publishes flow and writes hooks for hosts that have an adapter
 
