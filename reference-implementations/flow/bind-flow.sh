@@ -73,7 +73,10 @@ resolve() {  # follow symlinks to the file that is written
   done
   printf '%s' "$f"
 }
-mode_of() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+# GNU form first: GNU `stat -f` is filesystem status, and it prints that even
+# when it fails, so the BSD form tried first leaves junk in the mode. BSD stat
+# rejects -c and prints nothing to stdout.
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 JQ_DEFS='def owned($c): type == "object" and (.hooks | type) == "array" and (.hooks | length) > 0
            and all(.hooks[]; type == "object" and .command == $c);

@@ -121,9 +121,9 @@ fresh; mkdir -p "$H/dots" "$H/.claude"; echo '{"theme":"dark"}' > "$H/dots/setti
 ln -s "$H/dots/settings.json" "$(CS)"; bind --host claude
 check "symlink kept" test -L "$(CS)"
 check "target holds the flow groups" test "$(count_ours "$H/dots/settings.json" SessionStart "$(cmd claude start)")" -eq 1
-check "target keeps its mode" test "$(stat -f %Lp "$H/dots/settings.json" 2>/dev/null || stat -c %a "$H/dots/settings.json")" = 640
+check "target keeps its mode" test "$(stat -c %a "$H/dots/settings.json" 2>/dev/null || stat -f %Lp "$H/dots/settings.json")" = 640
 bk="$(find "$H/dots" -name 'settings.json.pre-flow.*' | head -1)"
-check "backup beside the target, mode 600" test -n "$bk" -a "$(stat -f %Lp "$bk" 2>/dev/null || stat -c %a "$bk")" = 600
+check "backup beside the target, mode 600" test -n "$bk" -a "$(stat -c %a "$bk" 2>/dev/null || stat -f %Lp "$bk")" = 600
 
 echo "F. broken and incompatible JSON: reported, untouched, exit 1"
 fresh; mkdir -p "$H/.codex"; printf '{"hooks": [' > "$(CX)"; b="$(cat "$(CX)")"; bind --host codex
