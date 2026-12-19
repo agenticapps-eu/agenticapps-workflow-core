@@ -105,3 +105,16 @@ and why.
 - **THEN** what is dropped is taken from the deferrable list, in the stated order
 - **AND** each deferral is reported to the operator with the reason
 - **AND** no mandatory behaviour is omitted to fit
+
+#### Scenario: The mandatory behaviour alone exceeds the budget
+
+- **WHEN** the mandatory behaviour alone cannot fit the budget
+- **THEN** the overage is reported together with the behaviour responsible
+- **AND** the budget is not raised without amending this specification
+
+#### Scenario: The growth is accounted for
+
+- **WHEN** this change is complete
+- **THEN** the installer's line count is reported against its count before the
+  change
+- **AND** the difference is attributed to named behaviour rather than absorbed
