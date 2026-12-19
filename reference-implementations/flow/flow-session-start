@@ -28,6 +28,10 @@ if [ -n "${REX_BLOCK:-}" ]; then
   if [ "$source_" = startup ] || [ "$source_" = clear ]; then
     mkdir -p "$FLOW_STATE/.fresh" && date +%s > "$FLOW_STATE/.fresh/$REX_BLOCK"
   fi
+  # flow-start --new-session holds the repo's mutex from before it starts this
+  # session until its lock is written. Wait for it, so the lock is there to find.
+  cmain="$(repo_main "$cwd")" && [ -d "$FLOW_STORES/${cmain##*/}" ] \
+    && flow_mutex "${cmain##*/}" && flow_unmutex "${cmain##*/}"
   lock="$(lock_of_block "$REX_BLOCK")"
   if [ -n "$lock" ] && [ -n "$sid" ]; then
     lrepo="$(basename "$(dirname "$lock")")"

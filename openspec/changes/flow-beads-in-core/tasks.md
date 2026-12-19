@@ -69,7 +69,20 @@ every scenario of the requirement it names.
 
 ## 3. Review and close
 
-- [ ] 3.1 Stage-2 code review on the review input; findings folded.
+- [x] 3.1 Stage-2 code review on the review input; findings folded.
+      2026-12-19, a cleared session, against the pragmatic-programmer and
+      refactoring rule sets. Input: 112 566 bytes, 24 files, read whole;
+      excluded: the seven files under `openspec/changes/flow-beads-in-core/`,
+      nothing marked generated. Folded, each with a RED test first (section M
+      of flow-scripts.test.sh): flow-start's holder check runs again under the
+      mutex; flow-session-start waits on the repo mutex before looking up the
+      lock, so a new session started by flow-start records its session id; the
+      `db_*` fields are validated before the worktree exists and the refusal
+      names the field. Also: the skill leaves the epic for flow-done to close;
+      a stale comment in flow-lib. Not changed (carried over from the personal
+      version, or cosmetic): flow-next drops every lock when `rex ls` fails;
+      flow-session-end counts a never-pushed branch as 0 unpushed; Codex
+      `--remove` prints the trust note even when nothing moved.
 - [x] 3.2 `cso` on the binder and the hook payload handling.
       2026-12-18, daily mode, diff only: no finding at 8/10 or above. Below the
       gate: bead text reaches the session context (4/10); a broad ticket_pattern

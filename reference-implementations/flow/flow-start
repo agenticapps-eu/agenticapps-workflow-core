@@ -70,6 +70,17 @@ tpat="$(ticket_pattern "$repo")"
 turl="$(repo_field "$repo" ticket_url)"
 [ -z "$tlabel" ] || valid_word "$tlabel" || { echo "flow-start: invalid ticket_label in repos.yaml" >&2; exit 2; }
 [ -z "$ticket" ] || valid_ticket "$ticket" "$tpat" || { echo "flow-start: invalid ticket id: $ticket" >&2; exit 2; }
+# The database fields, validated here: nothing may exist yet when one is refused.
+svc="$(repo_field "$repo" db_service)"
+port="$(repo_field "$repo" db_port)"; port="${port:-5432}"
+user="$(repo_field "$repo" db_user)"; user="${user:-postgres}"
+prefix="$(repo_field "$repo" db_prefix)"; prefix="${prefix:-${repo//-/_}_}"
+if [ -n "$svc" ]; then
+  for f in db_service:"$svc" db_user:"$user" db_prefix:"$prefix"; do
+    valid_word "${f#*:}" || { echo "flow-start: invalid ${f%%:*} in repos.yaml: ${f#*:}" >&2; exit 2; }
+  done
+  printf '%s' "$port" | grep -Eqx '[0-9]+' || { echo "flow-start: invalid db_port in repos.yaml: $port" >&2; exit 2; }
+fi
 
 # The epic: by ticket id, else by change label.
 epic=""
@@ -103,19 +114,25 @@ wtpath="$HOME/worktrees/$repo/$branch"
 label="flow:$change"
 lock="$FLOW_STATE/$repo/$change.json"
 
-# Another live pane holds it (by its pane label, or by the lock): refuse, focus it.
-live="$(live_blocks)"
-holder="$("$FLOW_BIN/flow-panes" "$label" | head -1)"
-hblock="$(printf '%s' "$holder" | awk '{print $2}')"
-if [ -z "$hblock" ] && [ -f "$lock" ]; then
-  b="$(jq -r '.block // empty' "$lock")"
-  [ -n "$b" ] && printf '%s\n' "$live" | grep -qxF "$b" && hblock="$b"
-fi
-if [ -n "$hblock" ] && [ "$hblock" != "${REX_BLOCK:-}" ]; then
-  echo "flow-start: a session for $change is already running (pane $hblock); focusing it"
-  [ "$dry" = 1 ] || rex focus "$hblock" >/dev/null 2>&1 || true
+# held_elsewhere — the live pane, other than this one, that holds the change (by
+# its pane label, or by the lock); nothing when none does.
+held_elsewhere() {
+  local h b
+  h="$("$FLOW_BIN/flow-panes" "$label" | head -1 | awk '{print $2}')"
+  if [ -z "$h" ] && [ -f "$lock" ]; then
+    b="$(jq -r '.block // empty' "$lock")"
+    [ -n "$b" ] && live_blocks | grep -qxF "$b" && h="$b"
+  fi
+  [ "$h" = "${REX_BLOCK:-}" ] || printf '%s' "$h"
+  return 0
+}
+refuse_held() {
+  echo "flow-start: a session for $change is already running (pane $1); focusing it"
+  [ "$dry" = 1 ] || rex focus "$1" >/dev/null 2>&1 || true
   exit 0
-fi
+}
+# Checked here to refuse before any work, and again under the mutex below.
+hblock="$(held_elsewhere)"; [ -z "$hblock" ] || refuse_held "$hblock"
 if [ "$mode" = here ]; then
   # A fresh context per change: after a flow-done in this pane, only /clear or a new session clears the way.
   fin="$(cat "$FLOW_STATE/.finished/$REX_BLOCK" 2>/dev/null || echo 0)"
@@ -149,16 +166,12 @@ fi
 
 flow_mutex "$repo" || { echo "flow-start: could not take the $repo flow mutex" >&2; exit 1; }
 trap 'flow_unmutex "$repo"' EXIT
+# Another flow-start may have taken the change since the first check.
+hblock="$(held_elsewhere)"; [ -z "$hblock" ] || refuse_held "$hblock"
 
 # A database of its own on the repo's shared database service, when repos.yaml names one.
 dburl=""
-svc="$(repo_field "$repo" db_service)"
 if [ -n "$svc" ]; then
-  port="$(repo_field "$repo" db_port)"; port="${port:-5432}"
-  user="$(repo_field "$repo" db_user)"; user="${user:-postgres}"
-  prefix="$(repo_field "$repo" db_prefix)"; prefix="${prefix:-${repo//-/_}_}"
-  for v in "$svc" "$user" "$prefix"; do valid_word "$v" || { echo "flow-start: invalid db_* value in repos.yaml: $v" >&2; exit 2; }; done
-  printf '%s' "$port" | grep -Eqx '[0-9]+' || { echo "flow-start: invalid db_port in repos.yaml: $port" >&2; exit 2; }
   holder="$(docker ps --filter "publish=$port" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1)"
   if [ -z "$holder" ]; then
     (cd "$main" && docker compose up -d --wait "$svc" >/dev/null 2>&1) || true

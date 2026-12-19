@@ -175,7 +175,8 @@ bd list --parent <epic> --status open,in_progress,blocked --json \
 
 Any line printed → **refuse to archive**; list the beads instead. Only
 `discovered` beads may be open. When it is empty: list the `discovered` beads
-for the user, then archive, then close the epic with the PR number.
+for the user, then archive. Leave the epic open: `flow-done` closes it once the
+PR has merged, with the PR number and the merge commit.
 
 This check is personal. It is not part of the repo's gate and never goes into it.
 

@@ -230,6 +230,41 @@ if [ ! -f "$SK" ]; then bad "skill exists" "$SK missing"; else
   DETAIL="$hits"; check "no forbidden name in the skill" test -z "$hits"
 fi
 
+echo "M. stage-2 review: the lock is decided under the mutex; values refused before anything exists"
+# Another pane takes the change between flow-start's first look and its mutex:
+# the wt stub writes that pane's lock while the worktree is being made.
+fresh r20; host_is claude; epic e1 race; export REX_BLOCK=block:Y
+printf 'session:Y block:Y shell\nsession:X block:X shell\n' > "$FAKE_REX_PANES"
+mv "$H/stubs/wt" "$H/stubs/wt.real"
+printf '#!/bin/sh\n"%s" "$@"\nmkdir -p "%s"\nprintf %s > "%s"\n' "$H/stubs/wt.real" "$STATE/r20" \
+  "'{\"block\":\"block:X\",\"token\":\"tx\",\"epic\":\"e1\",\"branch\":\"race\"}'" "$STATE/r20/race.json" > "$H/stubs/wt"
+chmod 755 "$H/stubs/wt"
+run flow-start race
+DETAIL="$OUT"; check "taken meanwhile: refused" has "$OUT" "already running"
+check "taken meanwhile: the other pane's lock stays" test "$(lock race | jq -r .token)" = tx
+# A new session's SessionStart can run while flow-start still holds the mutex
+# (rex new returns before the lock is written). It must wait for the lock.
+fresh r21; epic e1 newsess
+mkdir -p "$STATE/r21/.mutex"
+printf '{"cwd":"%s","source":"startup","session_id":"thr-new"}' "$MAIN" \
+  | REX_BLOCK=block:N "$H/.agenticapps/bin/flow-session-start" --host codex >/dev/null 2>&1 &
+ssp=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$ssp" 2>/dev/null || break; sleep 0.1; done
+jq -n '{block:"block:N", host:"codex", session:"", token:"tn", epic:"e1", branch:"newsess"}' > "$STATE/r21/newsess.json"
+rmdir "$STATE/r21/.mutex"; wait "$ssp"
+check "new session's id recorded once flow-start lets go" test "$(lock newsess | jq -r .session)" = thr-new
+# An invalid db_* value is refused, naming the field, before the worktree exists.
+fresh r22; host_is claude; epic e1 dbx; export REX_BLOCK=block:A; echo "session:A block:A shell" > "$FAKE_REX_PANES"
+repos_yaml <<'EOF'
+r22:
+  db_service: postgres
+  db_user: 'bad;x'
+EOF
+run flow-start dbx
+check "invalid db_user refused" test "$RC" -ne 0
+DETAIL="$OUT"; check "refusal names db_user" has "$OUT" db_user
+check "no worktree made" test ! -e "$H/worktrees/r22/dbx"
+
 echo
 echo "flow-scripts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -52,7 +52,7 @@ valid_word()   { printf '%s' "$1" | grep -Eqx '[A-Za-z0-9_.-]+'; }
 # valid_ticket <id> <pattern> — against the repo's pattern when it has one.
 valid_ticket() { if [ -n "$2" ]; then printf '%s' "$1" | grep -Eqx -- "$2"; else printf '%s' "$1" | grep -Eqx '[A-Za-z0-9_-]+'; fi; }
 
-# repo_of <dir> — the repository name and main checkout, from the common git dir,
+# repo_main <dir> — the main checkout, from the common git dir,
 # so a linked worktree resolves to its main checkout's store.
 repo_main() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1; dirname "$c"; }
 
