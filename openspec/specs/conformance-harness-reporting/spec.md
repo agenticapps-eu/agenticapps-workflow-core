@@ -1,7 +1,11 @@
 # conformance-harness-reporting Specification
 
 ## Purpose
-TBD - created by archiving change fix-conformance-harness-false-green. Update Purpose after archive.
+Defines how a conformance harness reports its result so that it cannot show
+green when nothing was scored. It defines the harness shapes and counting
+terms, and what makes a target unscoreable. A named target that cannot be
+scored is a failure, and a roster sweep declares its coverage. An absent
+target can be told apart from a failing one.
 ## Requirements
 ### Requirement: Harness shapes and counting terms are defined
 

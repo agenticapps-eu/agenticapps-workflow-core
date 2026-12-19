@@ -1,7 +1,11 @@
 # agent-lifecycle-management Specification
 
 ## Purpose
-TBD - created by archiving change host-neutral-agents-md. Update Purpose after archive.
+Governs adding and removing a host agent in a repository: both are idempotent
+and bounded, the shared instruction file carries one link per installed agent,
+an agent's own directory is the unit of removal, and workflow-provisioned
+files can be identified without a manifest. The host-neutral section outlives
+the last agent.
 ## Requirements
 ### Requirement: Adding an agent is idempotent
 

@@ -1,7 +1,11 @@
 # fleet-artifact-currency Specification
 
 ## Purpose
-TBD - created by archiving change fleet-carries-only-current. Update Purpose after archive.
+Governs what a repository may still carry once a tool is retired. A removed
+tool declares the artifacts it owns, and a declared repository holds none of
+them unless it records why it keeps one. A removal across several repositories
+has a sanctioned intermediate state. Instruction text is removed only against
+its replacement.
 ## Requirements
 ### Requirement: A removed tool declares the artifacts it owns
 

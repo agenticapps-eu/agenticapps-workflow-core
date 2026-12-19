@@ -1,7 +1,11 @@
 # project-onboarding Specification
 
 ## Purpose
-TBD - created by archiving change fresh-clone-needs-nothing. Update Purpose after archive.
+Governs onboarding a repository into the workflow. A repository carries its
+own truth and nothing more, and its instruction file is one file under two
+names. The initializer is installed with the machine, is idempotent, and is
+short enough to read before trusting it. Onboarding sets up the two local
+surfaces and says so. Existing repositories are swept once.
 
 ## Requirements
 

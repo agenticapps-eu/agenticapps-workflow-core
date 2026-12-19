@@ -1,7 +1,11 @@
 # vestigial-surface-removal Specification
 
 ## Purpose
-TBD - created by archiving change diagram-is-the-surface. Update Purpose after archive.
+Governs removing shipped enforcement and interface surface that no longer does
+anything. It is removed, not annotated. The removal reaches the installed
+copy, keeps the record of the decision, and reconciles the diagram with the
+specification. Retention needs evidence, and a gate names only a skill that
+exists. An on-demand skill stays unbound, and unbinding a gate is breaking.
 ## Requirements
 ### Requirement: This capability governs shipped enforcement and interface surface only
 

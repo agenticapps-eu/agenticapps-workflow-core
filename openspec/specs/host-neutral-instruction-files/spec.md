@@ -1,7 +1,11 @@
 # host-neutral-instruction-files Specification
 
 ## Purpose
-TBD - created by archiving change host-neutral-agents-md. Update Purpose after archive.
+Defines the workflow section of the shared instruction file (`AGENTS.md`). It
+holds exactly one versioned section, delimited so a machine can remove it. A
+host link is its only host-specific content, and each link carries a bounded
+repository-relative path. A host identifier inside the section is a warning.
+The Claude instruction file is out of scope.
 ## Requirements
 ### Requirement: The shared instruction file carries exactly one workflow section
 
