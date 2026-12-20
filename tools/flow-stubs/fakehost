@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Stands in for `claude` and `codex` (symlinked under both names): records its
+# name, argv, working directory and environment for the test to read.
+n="$(basename "$0")"
+{ echo "argv: $n $*"; echo "cwd: $PWD"; env | sort | sed 's/^/env: /'; } > "${FAKE_HOST_REC:?}.$n"

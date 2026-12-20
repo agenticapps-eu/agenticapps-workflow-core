@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Test stub for worktrunk `wt`: `wt -C <main> switch [--create] <branch> …`
+# makes ~/worktrees/<repo>/<branch> as a real worktree-shaped clone;
+# `wt -C <main> remove <branch>` deletes it.
+set -uo pipefail
+echo "wt $*" >> "${FAKE_LOG:-/dev/null}"
+main="" ; [ "${1:-}" = -C ] && { main="$2"; shift 2; }
+op="$1"; shift
+branch=""; for a in "$@"; do case "$a" in -*|origin/*) ;; *) [ -z "$branch" ] && branch="$a" ;; esac; done
+dst="$HOME/worktrees/$(basename "$main")/$branch"
+case "$op" in
+  switch) mkdir -p "$(dirname "$dst")"; git -C "$main" worktree add -q -b "$branch" "$dst" >/dev/null 2>&1 \
+            || git -C "$main" worktree add -q "$dst" "$branch" >/dev/null 2>&1 ;;
+  remove) git -C "$main" worktree remove --force "$dst" >/dev/null 2>&1 ;;
+esac
+exit 0

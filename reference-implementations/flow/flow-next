@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-next — list the changes that are ready for a flow session.
+#
+#   flow-next [--repo <repo>]
+#
+# Starts nothing. Called by flow-done and by the SessionStart hook to offer the
+# next change; the session starts it with flow-start <change>. For each repo
+# with a Beads store (or the one named) it:
+#   1. drops locks whose Rex pane is gone (their session ended without
+#      flow-done); a lock with no pane (started without rex) is kept;
+#   2. lists in_progress epics without a live lock that have a ready bead, then
+#      open epics labelled `planned`, oldest first.
+set -uo pipefail
+. "$(dirname "$0")/flow-lib"
+only=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) only="$2"; shift 2 ;;
+    --max) shift 2 ;;   # accepted for old callers; nothing is started anyway
+    --dry-run) shift ;;
+    -h | --help) sed -n '4,15p' "$0"; exit 0 ;;
+    *) echo "flow-next: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+if command -v rex >/dev/null 2>&1; then
+  live="$(live_blocks)"
+  for lock in "$FLOW_STATE"/*/*.json; do
+    [ -f "$lock" ] || continue
+    b="$(jq -r '.block // empty' "$lock")"
+    [ -n "$b" ] || continue
+    printf '%s\n' "$live" | grep -qxF "$b" || rm -f "$lock"
+  done
+fi
+
+repos="$only"
+if [ -z "$repos" ]; then
+  for d in "$FLOW_STORES"/*/; do d="${d%/}"; d="${d##*/}"; [ "$d" != bin ] && [ "$d" != '*' ] && repos="$repos $d"; done
+fi
+for repo in $repos; do
+  export BEADS_DIR="$FLOW_STORES/$repo"
+  [ -d "$BEADS_DIR" ] || continue
+  {
+    bd list --type epic --status in_progress --json 2>/dev/null | jq -r '.[] | .id' | while read -r e; do
+      [ -n "$e" ] || continue
+      grep -lqF "\"epic\": \"$e\"" "$FLOW_STATE/$repo/"*.json 2>/dev/null && continue
+      grep -lqF "\"epic\":\"$e\"" "$FLOW_STATE/$repo/"*.json 2>/dev/null && continue
+      r="$(bd ready --parent "$e" --exclude-label discovered,needs-decision --json 2>/dev/null | jq length)"
+      [ "${r:-0}" -gt 0 ] && echo "$e"
+    done
+    bd list --type epic --status open --label planned --json 2>/dev/null | jq -r 'sort_by(.created_at) | .[] | .id'
+  } | while read -r e; do
+    bd show "$e" --json 2>/dev/null | jq -r --arg repo "$repo" '.[0] // . |
+      ((.labels // []) | map(select(startswith("change:")) | sub("change:"; "")) | .[0] // "?") as $c |
+      "- \($c) (\($repo), epic \(.id)): \(.title)"'
+  done
+done | { out="$(cat)"; if [ -n "$out" ]; then printf '%s\n' "$out"; else echo "- none"; fi; }

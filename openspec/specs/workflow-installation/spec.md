@@ -3,7 +3,8 @@
 ## Purpose
 Governs the one host-neutral command that installs the workflow on a machine.
 It binds skills by symlink and never copies them. It detects hosts by evidence
-and writes no host configuration. It binds the openspec tooling and the
+and writes no host configuration except the flow hooks, through their binder.
+It binds the openspec tooling and the
 enforcement floor once per machine, for enrolled repositories only. It is
 idempotent and recoverable, its check mode reports and changes nothing, and
 only git or bash missing may make it fail.
@@ -354,7 +355,13 @@ failure on a machine that is in exactly the intended state.
 ### Requirement: The installer writes no host configuration
 
 The installer SHALL NOT create or modify any file a host reads as
-configuration. A host receives skill bindings, and nothing else.
+configuration, with one exception: it SHALL call
+`reference-implementations/flow/bind-flow.sh` once with the requested hosts.
+That binder may write the flow SessionStart and SessionEnd groups into
+`~/.claude/settings.json` and `~/.codex/hooks.json`, and nothing else
+(ADR-0034). Apart from that call, a host receives skill bindings and nothing
+else. `install.sh --check` SHALL call the binder's `--check`, which writes
+nothing.
 
 The enforcement floor is git and CI, which every host shares. A per-host hook
 was the only host-specific thing this installer did, and it was the weakest of
@@ -364,14 +371,24 @@ enforce is caught again at `git commit` and again in CI. It cost three
 implementations, a JSON merge against a file other tools write to, an opt-in
 flag, and a Tier 2 dependency.
 
-Every host is therefore treated identically. There is deliberately no per-host
-branch in the binding path: the moment one exists, the second is cheap.
+The flow hooks bring back two of those costs, a JSON merge and `jq`, and they
+are accepted for a reason the gate hook never had. The flow hooks enforce
+nothing. They carry a change's state into a session and release its lock when
+the session ends, and no git or CI surface runs at those moments. The merge is
+bounded: the binder owns exact entries, appends, backs up, writes atomically,
+and can be removed. `jq` is still not a Tier 1 dependency: without it, the flow
+hooks are reported as not bound and the install succeeds.
+
+Every host is therefore treated identically in `install.sh`. There is
+deliberately no per-host branch there. What differs per host lives in the
+binders.
 
 #### Scenario: A host is bound
 
 - **WHEN** the installer binds any host
 - **THEN** that host's skills are bound by symlink
-- **AND** no file that host reads as configuration is created or modified
+- **AND** no file that host reads as configuration is created or modified,
+  except by the flow binder
 
 #### Scenario: The removed opt-in is passed
 
@@ -383,7 +400,25 @@ branch in the binding path: the moment one exists, the second is cheap.
 #### Scenario: Every host is bound the same way
 
 - **WHEN** the installer binds two different hosts
-- **THEN** neither is treated as a special case in the binding path
+- **THEN** neither is treated as a special case in `install.sh`
+
+#### Scenario: The closing report
+
+- **WHEN** an install with hosts finishes
+- **THEN** its output SHALL list each host configuration file the flow binder
+  wrote, or say that none was written
+
+#### Scenario: The flow binder fails
+
+- **WHEN** the flow binder exits non-zero
+- **THEN** the step SHALL be reported as skipped and the install SHALL exit
+  non-zero
+
+#### Scenario: Check mode
+
+- **WHEN** `install.sh --check` runs
+- **THEN** it SHALL report the flow entries for `claude` and `codex`
+- **AND** no file SHALL change
 
 ### Requirement: A host is detected by evidence that it is installed
 
@@ -601,37 +636,21 @@ explicit opt-in with a stated reason for an operator who means it.
 
 ### Requirement: The installer is short enough to be read before it is trusted
 
-The installer SHALL NOT exceed 217 executable lines, counting neither comments
+The installer SHALL NOT exceed 219 executable lines, counting neither comments
 nor blank lines.
 
-> **The headroom is zero, and this change still claims no raise.** The budget
-> came back from 250 to 217 in `core-installer-one-entry-point`, where the
-> implementation landed at 210. It is **217 today** — measured 2026-08-07 with
-> the canonical counter, `grep -cvE '^[[:space:]]*(#|$)'`. The intervening
-> change `fresh-clone-needs-nothing` spent every remaining line on the
-> `init-project` artifact and the opsx binder. Both figures this note used to
-> carry — "landed at 210", "7 lines of headroom" — are therefore stale, and so
-> is the 212 that replaced the first of them.
->
-> An earlier revision concluded from that arithmetic that the growth "is plainly
-> not enough" to fit and a raise was unavoidable. **That conclusion assumed the
-> floor's wiring would be added to the installer. It displaces instead.** The
-> machine-level floor supersedes `tools/install-core-git-hooks.sh` as the thing
-> the installer invokes, so the floor binder takes that helper's variable and its
-> call site: one variable for one variable, one call for one call. The published
-> hook and the foreign-binding refusal live in the binder and the gate, which
-> carry no budget.
->
-> The budget is therefore **not raised here**, and that is a measured claim
-> rather than an aspiration: the arithmetic is 217 → 217. The escape clause is
-> unchanged and still applies to anything that turns out not to fit — itemise
-> the overage, name the behaviour responsible, and raise the number in this
-> document. What is not permitted is arriving at 240 and discovering the ceiling
-> had already been moved to accommodate it.
+> **Raised from 217 to 219 by `flow-beads-in-core`, with the overage itemised.**
+> Measured 2026-12-18 with the canonical counter
+> `grep -cvE '^[[:space:]]*(#|$)'`: 216 before the change. The change adds
+> three lines: the `FLOWBIND` variable, its call beside the opsx binder call,
+> and its `--check` call in check mode. The closing line is replaced, not
+> added. The scripts are published by the binder, so `ARTIFACTS` does not grow.
+> That gives 219, which is the new budget.
 
 Mandatory: every mode named in this specification, publishing, skill binding,
-the global floor binding, the foreign-binding refusal, the legacy manifest, and
-every acceptance and preservation rule. None may be omitted to fit.
+the global floor binding, the flow binder call, the foreign-binding refusal, the
+legacy manifest, and every acceptance and preservation rule. None may be
+omitted to fit.
 
 Deferrable, in order: reporting distinctions within check mode that collapse
 into a coarser but still correct state; then the archived-binding sweep's
@@ -643,7 +662,7 @@ and why.
 #### Scenario: The budget is measured
 
 - **WHEN** the installer's executable lines are counted
-- **THEN** the count is at most 217, or the budget has been raised in this
+- **THEN** the count is at most 219, or the budget has been raised in this
   document with the overage itemised
 
 #### Scenario: The budget cannot be met
