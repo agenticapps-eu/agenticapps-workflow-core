@@ -29,7 +29,8 @@ environment. A change's lock belongs to one Rex pane and one session, so a
 Codex `/clear` (which ends no session) or another pane's hook cannot release
 it; SessionEnd hands its work to a detached worker and returns at once.
 Ticket and database values are `repos.yaml` fields (`repos.example.yaml`); no
-tracker, team or Todoist is named. `bind-flow.sh` binds SessionStart and
+tracker, team or Todoist is named. `flow-done --change <id>` names the change
+when the branch is not named after it. `bind-flow.sh` binds SessionStart and
 SessionEnd in `~/.claude/settings.json` and `~/.codex/hooks.json`, owning its
 entries by exact command, appending only, backing up and writing atomically;
 `--check` and `--remove` report and undo. It never touches Codex trust: run

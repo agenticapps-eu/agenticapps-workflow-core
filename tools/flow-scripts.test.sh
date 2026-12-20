@@ -162,6 +162,16 @@ DETAIL="$OUT"; check "lock's change closed (alpha, e1)" test "$(jq -r '.[]|selec
 CWD="$H/worktrees/r9/zz123-beta" run flow-done
 DETAIL="$OUT"; check "pattern stripped (beta, e2)" test "$(jq -r '.[]|select(.id=="e2").status' "$FAKE_BD_DB")" = closed
 check "no needs-me-sync called" hasnt "$(cat "$FAKE_LOG")" needs-me-sync
+# A branch whose name is not the change's: refused with a hint, then named.
+epic e3 delta
+wt -C "$MAIN" switch --create zz124-gamma >/dev/null; d="$H/worktrees/r9/zz124-gamma"
+git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m w; git -C "$d" push -q origin zz124-gamma 2>/dev/null
+CWD="$d" run flow-done
+DETAIL="$OUT"; check "unknown change: refused naming --change" has "$OUT" "--change"
+CWD="$d" run flow-done --change 'x;y'
+check "hostile --change refused" test "$RC" -eq 2
+CWD="$d" run flow-done --change delta
+DETAIL="$OUT"; check "--change names the change (delta, e3)" test "$(jq -r '.[]|select(.id=="e3").status' "$FAKE_BD_DB")" = closed
 
 echo "H. store absent, personal bin absent or present"
 fresh r10; rm -rf "$H/.beads-stores/r10"

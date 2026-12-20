@@ -87,7 +87,8 @@ A change gets a fresh context; Beads carry everything across.
   land the plane, then run `~/.agenticapps/bin/flow-done` from the worktree. It
   refuses while work is uncommitted or unpushed, releases the lock, closes the
   epic once the PR merged (waiting in the background when it has not), and
-  lists the ready changes. Then tell the user the change is done and offer:
+  lists the ready changes. It finds the change from the branch; when the
+  branch is not named after it, pass `--change <id>`. Then tell the user the change is done and offer:
   clear the context for the next change, or compact to stay on this one. Do not
   close the session.
 - **Blocked:** a session with only blocked beads left (needs-decision) lands

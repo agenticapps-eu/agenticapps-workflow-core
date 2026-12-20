@@ -4,7 +4,7 @@
 #
 # flow-done — the last step of a change in a flow session.
 #
-#   flow-done [--no-wait] [--max-wait <minutes>] | flow-done --blocked
+#   flow-done [--change <id>] [--no-wait] [--max-wait <minutes>] | flow-done --blocked
 #
 # Run by the session itself, from its worktree, once its change is archived and
 # its PR is set to auto-merge (or its review is requested). The session stays
@@ -20,21 +20,24 @@
 #      or /compact (stay on this one).
 # The change is the branch's: the lock with this branch, then the done record,
 # then the branch with "<ticket_pattern>-" removed, then the branch itself.
+# --change <id> names it when the branch does not.
 # --blocked: only blocked beads are left. After step 1 it notes that and releases
 # the lock, keeping the worktree and the epic.
 set -uo pipefail
 . "$(dirname "$0")/flow-lib"
-wait_min=180 nowait=0 blocked=0
+wait_min=180 nowait=0 blocked=0 want=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-wait) nowait=1; shift ;;
     --blocked) blocked=1; shift ;;
     --max-wait) wait_min="$2"; shift 2 ;;
-    -h | --help) sed -n '4,24p' "$0"; exit 0 ;;
+    --change) want="${2:-}"; shift 2 ;;
+    -h | --help) sed -n '4,25p' "$0"; exit 0 ;;
     *) echo "flow-done: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 printf '%s' "$wait_min" | grep -Eqx '[0-9]+' || { echo "flow-done: --max-wait needs minutes" >&2; exit 2; }
+[ -z "$want" ] || valid_word "$want" || { echo "flow-done: invalid change id: $want" >&2; exit 2; }
 
 wtpath="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "flow-done: not in a git worktree" >&2; exit 2; }
 main="${FLOW_MAIN:-$(repo_main "$wtpath")}"
@@ -44,8 +47,8 @@ branch="$(git branch --show-current)"
 if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
   change="$FLOW_CHANGE" epic="$FLOW_EPIC"
 else
-  change="" epic=""
-  for f in "$FLOW_STATE/$repo"/*.json "$FLOW_STATE/$repo"/done/*.json; do
+  change="$want" epic=""
+  [ -n "$want" ] || for f in "$FLOW_STATE/$repo"/*.json "$FLOW_STATE/$repo"/done/*.json; do
     [ -f "$f" ] && [ "$(jq -r '.branch // empty' "$f" 2>/dev/null)" = "$branch" ] || continue
     change="$(basename "$f" .json)" epic="$(jq -r '.epic // empty' "$f")"
     break
@@ -63,7 +66,7 @@ else
 fi
 lock="$FLOW_STATE/$repo/$change.json"
 record="$FLOW_STATE/$repo/done/$change.json"
-[ -n "$epic" ] || { echo "flow-done: no epic for change $change" >&2; exit 2; }
+[ -n "$epic" ] || { echo "flow-done: no epic for change $change; if the branch is not named after the change, run flow-done --change <id>" >&2; exit 2; }
 
 offer() {
   # The pane's context now holds a finished change: flow-start --here refuses the next one until /clear.
