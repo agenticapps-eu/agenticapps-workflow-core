@@ -106,7 +106,7 @@ if [ "$verb" = send ] && [ -z "$repo" ] && [ "$to" != ops ] && [ "$to" != donald
 fi
 
 if is_off "$repo"; then
-  if [ "$verb" = inbox ]; then [ "$json" = 1 ] && echo '{"items":[]}'; exit 0; fi
+  if [ "$verb" = inbox ]; then [ "$json" = 1 ] && jq -cn --arg n "$FRAME" '{notice: $n, items: []}'; exit 0; fi
   die "mail is off for $repo (mail: off in ${FLOW_REPOS})"
 fi
 [ "$verb" = send ] && [ "$to" != ops ] && [ "$to" != donald ] && is_off "$to" \
@@ -119,15 +119,24 @@ URL="$(conf url)"
 
 board() { "$VB" "$@" --url "$URL" --as "$profile"; }
 
-# follow — the repository's channel, once per board and profile.
+# follow — the repository's channel, once per board and profile. A follow
+# delivers only what is posted after it, so the first one also puts the
+# channel's latest threads this profile did not start into its inbox.
 follow() {
-  local m
+  local m t
   [ -n "$repo" ] || return 0
   m="$FLOW_STATE/mail/follow-$(printf '%s %s' "$URL" "$profile" | cksum | cut -d' ' -f1)"
   [ -f "$m" ] && return 0
-  if board inbox follow "$repo" >/dev/null; then mkdir -p "$FLOW_STATE/mail" && : > "$m"
-  else echo "flow-mail: could not follow $repo; will try again next time" >&2; fi
+  if ! board inbox follow "$repo" >/dev/null; then
+    echo "flow-mail: could not follow $repo; will try again next time" >&2; return 0
+  fi
+  board read "$repo" -n 50 --json 2>/dev/null \
+    | jq -r --arg p "$profile" '.threads[]? | select(.message.by.profile != $p) | .message.id' 2>/dev/null \
+    | while read -r t; do valid_id "$t" && board inbox add "$t" >/dev/null 2>&1; done
+  mkdir -p "$FLOW_STATE/mail" && : > "$m"
 }
+# notice — the frame as a JSON field, for --json output.
+notice() { jq --arg n "$FRAME" '{notice: $n} + .'; }
 
 # labels — repo=, change= and bead= for send and reply, then the caller's.
 labels=()
@@ -168,14 +177,13 @@ case "$verb" in
     out="$(printf '%s' "$msg" | board reply "$id" --file - "${labels[@]}" --json)" || exit $?
     echo "replied #$(jq -r '.message.id // "?"' <<<"$out") in thread $id as $profile" ;;
   read)
-    [ "$json" = 1 ] || echo "$FRAME"
-    rflag=(); [ "$json" = 1 ] && rflag=(--json)
-    board read "$id" "${rflag[@]+"${rflag[@]}"}" || exit $?
+    if [ "$json" = 1 ]; then out="$(board read "$id" --json)" || exit $?; notice <<<"$out"
+    else echo "$FRAME"; board read "$id" || exit $?; fi
     board inbox mark "$id" >/dev/null ;;
   inbox)
     follow
     args=(inbox); [ "$all" = 1 ] || args+=(--unread)
     [ -n "$change" ] && args+=(--label "change=$change")
-    if [ "$json" = 1 ]; then board "${args[@]}" --json
+    if [ "$json" = 1 ]; then out="$(board "${args[@]}" --json)" || exit $?; notice <<<"$out"
     else echo "$FRAME"; board "${args[@]}"; fi ;;
 esac

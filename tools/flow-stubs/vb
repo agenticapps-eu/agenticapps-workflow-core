@@ -17,11 +17,16 @@ case "${1:-}" in
   post | reply)
     printf 'vb-stdin %s\n' "$(cat | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" >> "${FAKE_LOG:-/dev/null}"
     echo '{"message":{"id":"42"},"outcome":"posted"}' ;;
-  read) echo "#${2:-?}  thread text" ;;
+  read)
+    case "${2:-}" in
+      [0-9]*) case " $* " in *" --json "*) echo '{"message":{"id":"'"$2"'"},"replies":[]}' ;; *) echo "#$2  thread text" ;; esac ;;
+      *) echo '{"threads":[{"message":{"id":"5","by":{"profile":"codex-app"}}},{"message":{"id":"6","by":{"profile":"claude-core"}}}]}' ;;
+    esac ;;
   inbox)
     case "${2:-}" in
       follow) echo '{"outcome":"followed"}' ;;
       mark) echo '{"outcome":"read"}' ;;
+      add) echo '{"outcome":"added"}' ;;
       *) case " $* " in *" --json "*) echo '{"items":[]}' ;; *) echo "#7  core  someone: hello" ;; esac ;;
     esac ;;
   *) echo "vb stub: unmodelled $*" >&2; exit 9 ;;

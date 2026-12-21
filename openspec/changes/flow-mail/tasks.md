@@ -61,14 +61,23 @@ task covers every scenario of the requirement it names.
 
 ## 3. Live (stage 1 acceptance)
 
-- [ ] 3.1 `board-vps.sh` against the VPS: listings before and after, the
+- [x] 3.1 `board-vps.sh` against the VPS: listings before and after, the
       existing serve entries unchanged, the board answering over the tailnet.
+      Done 2026-12-21: one container and one serve entry added, nothing else
+      changed; `whoami` over the tailnet is Donald, 291 ms.
 - [ ] 3.2 `bind-flow.sh --host claude --host codex` and `bind-flow-mail.sh` on
-      this machine; `mail.yaml` written by hand.
+      this machine; `mail.yaml` written by hand. **Left to Donald:** the
+      session was not permitted to write his bd config or republish to
+      `~/.agenticapps/bin`.
 - [ ] 3.3 A real round trip: a Claude session in one repository sends with
       `bd mail send`, a Codex session in another reads with `bd mail inbox` and
       `bd mail read`, and answers with `bd mail reply`; the Claude session sees
-      the reply.
+      the reply. **Partly done:** the full round trip ran through `bd mail`
+      against the VPS board between `claude-mods` and `kontor` (delegate set by
+      `BEADS_MAIL_DELEGATE`, the CLI from a scratch install), with the Codex
+      side simulated by `FLOW_MAIL_PROFILE=codex-kontor`. It found the
+      follow-after-post gap, now fixed by backfill. A real Codex session waits
+      for 3.2.
 
 ## 4. Review, archive, ship
 

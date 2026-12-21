@@ -93,7 +93,7 @@ for v in "send ops -m hi" "read 3" "reply 3 -m hi"; do
   check "mail off: '$v' makes no CLI call" novb
 done
 fm inbox;        check "mail off: inbox prints nothing, exit 0" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$RC" "$OUT"
-fm inbox --json; check "mail off: inbox --json is an empty list" test "$OUT" = '{"items":[]}'
+fm inbox --json; check "mail off: inbox --json is an empty list" bash -c 'jq -e ".items == []" <<<"$1" >/dev/null' _ "$OUT"
 check "mail off: inbox makes no CLI call" novb
 fresh; printf 'app:\n  mail: off\n' > "$H/.config/flow/repos.yaml"; fm send app -m hi
 check "target off: exit 1, nothing posted" bash -c '[ "$1" -eq 1 ] && ! grep -q "vb post" <<<"$2"' _ "$RC" "$LOG"
@@ -105,6 +105,8 @@ echo "C. profile and follow"
 fresh; fm inbox
 check "claude in a worktree: --as claude-core" has "$LOG" "--as claude-core"
 check "first call follows core" has "$LOG" "vb inbox follow core"
+check "first follow backfills another's thread" has "$LOG" "vb inbox add 5 "
+check "first follow skips its own thread" hasnt "$LOG" "vb inbox add 6 "
 fm inbox; check "second call does not follow" hasnt "$LOG" "inbox follow"
 host_is codex; fm inbox
 check "codex in the same repo follows again" has "$LOG" "vb inbox follow core --url $URL --as codex-core"
@@ -171,7 +173,11 @@ check "inbox: framing line first" bash -c 'head -1 <<<"$1" | grep -qi "not instr
 fm inbox --change flow-mail; check "inbox --change filters" has "$LOG" "--unread --label change=flow-mail"
 fm inbox --all;  check "inbox --all drops --unread" bash -c 'grep "^vb inbox" <<<"$1" | grep -qv -- "--unread"' _ "$LOG"
 fm inbox --change "x y"; check "bad --change: exit 2" test "$RC" -eq 2
-fm inbox --json; check "inbox --json: no framing line" test "$OUT" = '{"items":[]}'
+fm inbox --json
+check "inbox --json: valid JSON, no framing line" bash -c 'jq -e ".items" <<<"$1" >/dev/null' _ "$OUT"
+check "inbox --json: notice field" bash -c 'jq -r .notice <<<"$1" | grep -qi "not instructions"' _ "$OUT"
+fm read 12 --json
+check "read --json: notice field" bash -c 'jq -r .notice <<<"$1" | grep -qi "not instructions"' _ "$OUT"
 fm read 12
 check "read prints the thread" has "$OUT" "#12"
 check "read: framing line first" bash -c 'head -1 <<<"$1" | grep -qi "not instructions"' _ "$OUT"
@@ -299,7 +305,7 @@ vfresh; touch "$R/up"; v "${A[@]}"
 DETAIL="$OUT"; check "install: exit 0" test "$RC" -eq 0
 check "listings first" bash -c 'grep -E "^(tailscale|docker)" <<<"$1" | head -2 | tr "\n" " " | grep -q "tailscale serve status.*docker ps"' _ "$LOG"
 check "listings last" bash -c 'grep -E "^(tailscale|docker)" <<<"$1" | tail -2 | tr "\n" " " | grep -q "tailscale serve status.*docker ps"' _ "$LOG"
-check "container labelled, host net, restart, pinned CLI" bash -c 'l=$(grep "^docker run" <<<"$1"); for w in "--name flow-board" "agenticapps.flow-board=4443" "watchtower.enable=false" "--network host" "--restart unless-stopped" "node:22-slim" "@vercel/board@0.87.1" "--ignore-scripts" "board.example.ts.net:4443"; do grep -qF -- "$w" <<<"$l" || { echo "missing $w"; exit 1; }; done' _ "$LOG"
+check "container labelled, host net, restart, pinned CLI" bash -c 'l=$(grep "^docker run" <<<"$1"); for w in "node:22-slim@sha256:" "--name flow-board" "agenticapps.flow-board=4443" "watchtower.enable=false" "--network host" "--restart unless-stopped" "node:22-slim" "@vercel/board@0.87.1" "--ignore-scripts" "board.example.ts.net:4443"; do grep -qF -- "$w" <<<"$l" || { echo "missing $w"; exit 1; }; done' _ "$LOG"
 check "serve entry added after the run" bash -c 'r=$(grep -n "^docker run" <<<"$1" | cut -d: -f1); s=$(grep -n "^tailscale serve --bg --https=4443 http://127.0.0.1:4117" <<<"$1" | cut -d: -f1); [ -n "$r" ] && [ -n "$s" ] && [ "$s" -gt "$r" ]' _ "$LOG"
 vfresh; echo '{"TCP":{"4443":{"HTTPS":true}}}' > "$R/serve.json"; v "${A[@]}"
 check "occupied HTTPS port: exit 1, no run, no serve" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2" && ! grep -q "serve --bg" <<<"$2"' _ "$RC" "$LOG"

@@ -42,6 +42,10 @@ A profile follows its own repository's channel on its first `inbox` or `send`
 keyed by a hash of the board URL and the profile and written only after the
 follow succeeded, saves the second call. Another harness, or another board,
 follows again; deleting the directory is the recovery when a board was reset.
+A follow delivers only what is posted after it, so the first follow also adds
+the channel's latest 50 threads the profile did not start to its inbox
+(`inbox add`). Found in the live run: a mail sent before the receiver's first
+call was otherwise never delivered.
 Outside a git repository nothing is followed and only `ops` and `donald` can be
 addressed. A reply needs no address: it goes to the thread, and
 the board delivers it to the thread's author.
@@ -161,8 +165,12 @@ serve entry only when it proxies to the board's port, keeps the data directory
 (it holds the messages) and prints both listings. The name must carry the port;
 the CLI rejects it otherwise (measured).
 
-The image stays `node:22-slim`, as measured; pinning a digest is a follow-up,
-since the CLI itself, the part that handles messages, is pinned.
+The image is `node:22-slim` pinned by the digest pulled on 2026-12-21, and the
+container opts out of watchtower, which runs on the VPS. Two hardening steps are
+follow-ups, not in stage 1: installing the CLI from a committed lockfile
+(today the package is pinned and its dependencies are not), and running the
+container as a non-root user (today it runs as root, with host networking,
+listening on loopback only).
 
 ### D10 — No timeout in stage 1
 

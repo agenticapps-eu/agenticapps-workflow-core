@@ -46,6 +46,8 @@ done
   printf 'PORT=%q HTTPS=%q DIR=%q NAME=%q MODE=%q WAIT=%q\n' "$port" "$https" "$dir" "$name" "$mode" "${FLOW_BOARD_WAIT:-120}"
   cat <<'REMOTE'
 set -u
+# node:22-slim as pulled 2026-12-21; the board CLI needs Node >= 22.18.
+IMAGE=node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 show() { echo "== tailscale serve status"; tailscale serve status 2>&1; echo "== docker ps"; docker ps 2>&1; }
 listeners() { ss -ltnH 2>/dev/null | awk -v p=":$PORT" 'substr($4, length($4) - length(p) + 1) == p { print $4 }'; }
 serve_has() { tailscale serve status --json 2>/dev/null | jq -e --arg k "$HTTPS" '(.TCP // {}) | has($k)' >/dev/null; }
@@ -64,7 +66,7 @@ install)
     docker run -d --name flow-board \
       --label "agenticapps.flow-board=$HTTPS" --label com.centurylinklabs.watchtower.enable=false \
       --network host --restart unless-stopped \
-      -v "$DIR/data:/data" -v "$DIR/cli:/cli" node:22-slim \
+      -v "$DIR/data:/data" -v "$DIR/cli:/cli" "$IMAGE" \
       sh -c 'test -x /cli/node_modules/.bin/vb || npm install --prefix /cli --ignore-scripts --no-audit --no-fund @vercel/board@0.87.1 || exit 1; exec /cli/node_modules/.bin/vb serve --port "$0" --no-open --dir /data --tailscale "$1"' \
       "$PORT" "$NAME:$HTTPS" >/dev/null
     up=0 i=0
