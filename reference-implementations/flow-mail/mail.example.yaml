@@ -1,0 +1,12 @@
+# ~/.config/flow/mail.yaml — where flow-mail finds the board.
+#
+# Flat "key: value". Not published: nothing installs this file, and nothing in
+# this public repository names a real board. Write it by hand.
+
+# The board's API, through tailscale serve on the board's server. Every caller
+# uses this address, the server included, so all of them are one person.
+url: https://board-host.your-tailnet.ts.net:4443/api/board
+
+# Optional. The actor id `send donald` mentions. Without it, flow-mail asks the
+# board (vb whoami) each time.
+donald: tailscale:user:you@example.com

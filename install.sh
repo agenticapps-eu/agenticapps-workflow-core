@@ -275,6 +275,7 @@ do_check() {
     fi
   done
   "$FLOWBIND" --check --host claude --host codex
+  "$ROOT/reference-implementations/flow-mail/bind-flow-mail.sh" --check
 }
 
 # ── Install ────────────────────────────────────────────────────────────────
@@ -332,6 +333,9 @@ install_hosts() {
   # one host configuration this install writes, and a half-bound file is state.
   # shellcheck disable=SC2086
   "$FLOWBIND" $hostargs || skip "the flow hooks were not bound"
+  # After the flow binder, which publishes the provider bd is pointed at. It
+  # reports missing Node or a failed npm itself and exits 0: mail is optional.
+  "$ROOT/reference-implementations/flow-mail/bind-flow-mail.sh" || skip "mail was not bound"
 
   say "  host configuration: only the flow hooks bind-flow.sh listed above — the gate runs at git commit and in CI"
 }
