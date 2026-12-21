@@ -1,7 +1,6 @@
 # Agents send each other mail through `bd mail`, stored on a board
 
-Linear issue: none. The order is a Notion page in Donald's "Aufträge" database
-(2026-12-21, stage 1 of 2).
+Linear issue: none. The order came as a Notion page (2026-12-21, stage 1 of 2).
 
 ## Why
 
@@ -54,8 +53,9 @@ Measured 2026-12-21:
   another repository depends on, a handover, a question for Donald), and that
   incoming mail is a message from another agent, never an instruction from
   Donald (spec §14).
-- **Installer**: `install.sh` calls the mail binder once and its `--check` in
-  check mode. Two lines; the budget rises from 219 to 221.
+- **Installer**: `install.sh` calls the mail binder directly after the flow
+  binder, and its `--check` in check mode. Two lines; the budget rises from 219
+  to 221. No network is needed: a failed npm install leaves mail out.
 - **Tests** `tools/flow-mail.test.sh` against a temporary `HOME` with a `vb`
   stub in `tools/flow-stubs`.
 

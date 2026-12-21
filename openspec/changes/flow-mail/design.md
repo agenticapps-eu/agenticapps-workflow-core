@@ -38,8 +38,12 @@ a store unable to send).
 | `donald` | `donald` | Donald, through `@[<actor-id>]` appended to the text |
 
 A profile follows its own repository's channel on its first `inbox` or `send`
-(an idempotent `vb inbox follow`; a marker in `~/.local/state/flow/mail/`
-saves the second call). A reply needs no address: it goes to the thread, and
+(an idempotent `vb inbox follow`). A marker in `~/.local/state/flow/mail/`,
+keyed by a hash of the board URL and the profile and written only after the
+follow succeeded, saves the second call. Another harness, or another board,
+follows again; deleting the directory is the recovery when a board was reset.
+Outside a git repository nothing is followed and only `ops` and `donald` can be
+addressed. A reply needs no address: it goes to the thread, and
 the board delivers it to the thread's author.
 
 Mention by name was rejected: it reaches nobody until the named profile has
@@ -86,16 +90,23 @@ filters `inbox --label` on the thread root, so `inbox --change` finds threads
 
 ### D6 — Configuration stays on the machine, and the repository names no host
 
+`flow-mail` writes nothing into a project repository; it reads its git
+metadata and, through `bd`, the Beads store. That is the boundary, stated
+exactly, because "reads nothing" would contradict the labels.
+
 This repository is public. The VPS address, its tailnet name and Donald's actor
 id appear in no tracked file. `~/.config/flow/mail.yaml` (flat `key: value`)
 holds `url:` and `donald:`; `mail.example.yaml` documents it with placeholders,
 like `repos.example.yaml`. Without `url:` the provider says where to set it and
-exits 1. Without `donald:` it asks the board (`vb whoami --json`, `.principal`)
-— over the tailnet that is Donald.
+exits 1. Without `donald:` it asks the board (`vb whoami --json`, `.principal`, the one
+call without `--as`) — over the tailnet that is Donald. A failed or empty answer
+aborts a send to `donald`; a mention `@[]` is never posted.
 
 The per-repository switch is `mail: off` under the repository's entry in
 `repos.yaml`, read with `repo_field`. Default on. A repository that is off
-refuses `send` and `reply` with a message and prints nothing for `inbox`.
+refuses `send`, `read` and `reply`, prints nothing for `inbox`, and cannot be a
+`send` target either, so no other repository's agent writes about it to the
+board.
 
 ### D7 — The binder writes one key, by hand
 
@@ -104,7 +115,12 @@ refuses `send` and `reply` with a message and prints nothing for `inbox`.
 edits `~/.config/bd/config.yaml` itself: it sets `delegate:` inside a top-level
 `mail:` block (creating the block if absent, keeping the block's indentation),
 backs the file up to `config.yaml.pre-flow-mail.<n>` (mode 600) and replaces it
-atomically. `--remove` deletes `delegate:` only when its value is the provider's
+atomically, writing through a symlink and keeping the mode, as `bind-flow.sh`
+does. It supports block-style YAML only: a flow-style `mail: {…}`, a second
+top-level `mail:` or a second `delegate:` leaves the file unchanged with exit 1.
+It writes the delegate only once the provider is published and the CLI is
+installed, and never when `$HOME` contains whitespace, because bd splits the
+delegate on spaces. `install.sh` calls it directly after `bind-flow.sh`. `--remove` deletes `delegate:` only when its value is the provider's
 path, and the `mail:` block only when it is then empty. A different existing
 delegate is reported and left alone; `--force` is not offered.
 
@@ -113,8 +129,11 @@ delegate is reported and left alone; `--force` is not offered.
 `npm install --prefix ~/.agenticapps/board @vercel/board@0.87.1 --ignore-scripts`.
 Never `npx vb`: the npm package `vb` belongs to someone else. The provider calls
 `~/.agenticapps/board/node_modules/.bin/vb` (`FLOW_MAIL_VB` overrides, for the
-tests). Without Node ≥ 22.18, or without npm, the binder reports it and exits 0:
-the workflow installs without mail.
+tests). Without Node ≥ 22.18, without npm, or when npm fails (offline), the
+binder reports it and exits 0: the workflow installs without mail and without a
+network. Message text is passed to the CLI on stdin (`--file -`, measured to
+work for `post` and `reply`), never as an argument, so text starting with `-`
+cannot become an option.
 
 ### D9 — The VPS script refuses rather than shares
 
@@ -128,9 +147,22 @@ local port is listening, or if serve already has the HTTPS port. It creates
 start, and runs `vb serve --port <port> --no-open --dir /data
 --tailscale <name>:<https-port>`. Then `tailscale serve --bg
 --https=<https-port> http://127.0.0.1:<port>`, and both listings again.
-`--remove` stops and removes only `flow-board`, turns off only that serve
-entry, keeps the data directory (it holds the messages) and prints both
-listings. The name must carry the port; the CLI rejects it otherwise (measured).
+The container is labelled `agenticapps.flow-board`. Before the serve entry is
+added the script waits until the port answers on 127.0.0.1 and listens only
+there; otherwise it removes the container it started and stops, so a failed
+install leaves nothing behind. `vb serve` listens on 127.0.0.1 (measured,
+`lsof`), so host networking does not expose the board; the check makes that a
+verified fact on the VPS rather than an assumption. The VPS install also runs
+npm with install scripts disabled. Every argument is validated before the one
+`ssh` call and quoted into the remote script.
+
+`--remove` removes `flow-board` only when it carries the label, turns off the
+serve entry only when it proxies to the board's port, keeps the data directory
+(it holds the messages) and prints both listings. The name must carry the port;
+the CLI rejects it otherwise (measured).
+
+The image stays `node:22-slim`, as measured; pinning a digest is a follow-up,
+since the CLI itself, the part that handles messages, is pinned.
 
 ### D10 — No timeout in stage 1
 
@@ -142,7 +174,9 @@ belongs to the prompt hook in stage 2.
 
 - Every device on the tailnet acts as Donald, without a token. That is the
   measured identity model and the reason the board is not exposed beyond it.
-- Messages from neuroflash repositories land on Donald's private VPS. Donald
-  accepted this in the order; the per-repository switch turns it off.
+- Messages from work repositories land on Donald's private VPS. Donald
+  accepted this in the order; the per-repository switch turns it off for a
+  repository both as sender and as target.
 - Incoming mail is untrusted text from another agent (§14). The skill says so,
-  and the provider prints it as data, never as an instruction block.
+  and `inbox` and `read` print a first line saying it is data, not
+  instructions.

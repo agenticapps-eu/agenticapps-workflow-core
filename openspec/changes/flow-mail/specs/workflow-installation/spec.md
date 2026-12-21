@@ -12,13 +12,14 @@ else. `install.sh --check` SHALL call the binder's `--check`, which writes
 nothing.
 
 The installer SHALL also call
-`reference-implementations/flow-mail/bind-flow-mail.sh` once per install,
-whether or not hosts were requested, and its `--check` in check mode. That
-binder writes no host configuration: it installs the board CLI under
+`reference-implementations/flow-mail/bind-flow-mail.sh` once, directly after
+the flow binder, which publishes the provider it points bd at; and its
+`--check` in check mode. That binder writes no host configuration: it installs the board CLI under
 `~/.agenticapps/board/` and sets the one key `mail.delegate` in bd's user
 configuration `~/.config/bd/config.yaml`, which no host reads (ADR-0035). A
-non-zero exit SHALL be reported as a skipped step. Missing Node is not a
-non-zero exit.
+non-zero exit SHALL be reported as a skipped step. Missing Node, a failed
+npm install and an unpublished provider are reported by the binder and are not
+a non-zero exit, so no network is needed to install the workflow.
 
 The enforcement floor is git and CI, which every host shares. A per-host hook
 was the only host-specific thing this installer did, and it was the weakest of
@@ -73,8 +74,8 @@ binders.
 
 #### Scenario: The mail binder is called
 
-- **WHEN** an install runs, with or without hosts
-- **THEN** the mail binder is called once
+- **WHEN** an install binds hosts
+- **THEN** the mail binder is called once, after the flow binder
 - **AND** when it exits non-zero the step is reported as skipped and the
   install exits non-zero
 
