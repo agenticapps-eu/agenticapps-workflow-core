@@ -3,6 +3,7 @@
 # stdin of post and reply as "vb-stdin <text>" with newlines shown as \n.
 #   FAKE_VB_FAIL=<word>        exit 1 when <word> is among the arguments
 #   FAKE_VB_PRINCIPAL=<id>     whoami's principal; EMPTY prints {}
+#   FAKE_VB_JSON=<json>        what inbox --json prints
 set -uo pipefail
 echo "vb $*" >> "${FAKE_LOG:-/dev/null}"
 for a in "$@"; do
@@ -27,7 +28,7 @@ case "${1:-}" in
       follow) echo '{"outcome":"followed"}' ;;
       mark) echo '{"outcome":"read"}' ;;
       add) echo '{"outcome":"added"}' ;;
-      *) case " $* " in *" --json "*) echo '{"items":[]}' ;; *) echo "#7  core  someone: hello" ;; esac ;;
+      *) case " $* " in *" --json "*) e='{"items":[]}'; printf '%s\n' "${FAKE_VB_JSON:-$e}" ;; *) echo "#7  core  someone: hello" ;; esac ;;
     esac ;;
   *) echo "vb stub: unmodelled $*" >&2; exit 9 ;;
 esac

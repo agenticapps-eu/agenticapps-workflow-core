@@ -116,7 +116,9 @@ A follow delivers only what is posted after it (measured live 2026-12-21: a
 mail sent before the receiver's first call never reached it). So on its first
 follow a profile SHALL also put the channel's latest threads, at most 50, that
 it did not start into its inbox (`vb read <repo> -n 50 --json`, then
-`vb inbox add <id>` for each).
+`vb inbox add <id>` for each). The marker SHALL be written only when the
+follow, the read and every add exit 0; otherwise the next call follows and
+backfills again.
 
 Outside a git repository the profile SHALL be `<host>-none`, no channel SHALL
 be followed, and only `ops` and `donald` SHALL be valid targets for `send`.
@@ -296,7 +298,10 @@ the CLI is installed, and only when `$HOME` contains no whitespace (bd splits th
 delegate on spaces); otherwise it SHALL say why and exit 0 without writing. It
 SHALL set `delegate:` inside a top-level block-style `mail:` mapping of
 `~/.config/bd/config.yaml` to the provider's absolute path, creating the
-mapping when absent and keeping the mapping's indentation and every other line.
+mapping when absent and keeping the mapping's indentation and every other line
+byte for byte, trailing blank lines included (a missing final newline is
+added). Only direct children of `mail:` count: a `delegate:` nested deeper
+belongs to another mapping and is never read, replaced or removed.
 A symlinked file SHALL be written through and keep its target's mode. Before a
 write it SHALL back the file up to `config.yaml.pre-flow-mail.<n>` with mode
 600 and replace it atomically; an unchanged file SHALL not be written or
@@ -370,22 +375,28 @@ characters; and it SHALL quote every value into the remote script.
 
 Before any change and after it, it SHALL print the output of
 `tailscale serve status` and `docker ps` on the target. It SHALL refuse,
-changing nothing, when a container `flow-board` exists, when the local port is
-listening, or when serve already has the HTTPS port. Otherwise it SHALL start
+changing nothing, when docker does not answer, when `ss` fails, when
+`tailscale serve status --json` fails or is not a JSON object, when a container
+`flow-board` exists, when the local port is listening, or when serve already
+has the HTTPS port. A failed inspection never counts as an unoccupied
+resource. Otherwise it SHALL start
 `node:22-slim`, pinned by digest, as `flow-board`, labelled `agenticapps.flow-board=<https-port>`,
 with the host network, restart unless stopped, opted out of automatic image updates, `<dir>/data` and `<dir>/cli`
 mounted, the CLI pinned to 0.87.1 installed into `<dir>/cli` with install
-scripts disabled when absent, and
+scripts disabled unless that exact version is already there, and
 `vb serve --port <port> --no-open --dir /data --tailscale <name>:<https-port>`.
 It SHALL then wait up to 120 s until the port answers on 127.0.0.1 and is
 listening on 127.0.0.1 only; if not, it SHALL remove the container it started,
 add no serve entry and exit 1. Only then SHALL it add
-`tailscale serve --bg --https=<https-port> http://127.0.0.1:<port>`.
+`tailscale serve --bg --https=<https-port> http://127.0.0.1:<port>`; if that
+fails it SHALL remove the container and exit 1.
 
 `--status` SHALL only print. `--remove` SHALL remove the container `flow-board`
 only when it carries the label, and turn off the serve entry on the HTTPS port
 only when it proxies to `127.0.0.1:<port>`; anything else is reported and left.
-It SHALL keep the data directory and print both listings.
+It SHALL keep the data directory and print both listings, and exit 1 when a
+removal or the serve inspection fails. A value option given without its value
+SHALL exit 2.
 
 #### Scenario: The plan is shown first
 

@@ -68,13 +68,15 @@ edit() {
       if (nm > 1) { print "more than one top-level mail:" > "/dev/stderr"; exit 4 }
       me = NR
       if (ms) for (i = ms + 1; i <= NR; i++) if (line[i] ~ /^[^ \t#]/) { me = i - 1; break }
-      nd = 0; ind = ""; first = ""; kids = 0
+      # Only direct children count: lines indented exactly like the first one.
+      nd = 0; first = ""; kids = 0
       for (i = ms + 1; ms && i <= me; i++) {
-        if (line[i] ~ /^[ \t]+[^ \t#]/) {
-          kids++
-          if (first == "") { first = line[i]; sub(/[^ \t].*$/, "", first) }
-          if (line[i] ~ /^[ \t]+delegate:/) { nd++; di = i }
-        }
+        if (line[i] !~ /^[ \t]+[^ \t#]/) continue
+        ind = line[i]; sub(/[^ \t].*$/, "", ind)
+        if (first == "") first = ind
+        if (ind != first) continue
+        kids++
+        if (substr(line[i], length(ind) + 1) ~ /^delegate:/) { nd++; di = i }
       }
       if (nd > 1) { print "more than one delegate: under mail:" > "/dev/stderr"; exit 4 }
       cur = nd ? val(line[di]) : ""
@@ -111,26 +113,30 @@ if [ "$mode" = check ]; then
 fi
 
 # write_cfg <bind|remove> — edit the config in place, if anything changes.
+# The edit goes file to file, so unrelated bytes, trailing blank lines
+# included, are kept; only a missing final newline is added.
 write_cfg() {
-  local target new rc tmp n=1 m=600 bk=""
+  local target rc tmp n=1 m=600 bk=""
   target="$(resolve "$CFG")"
   [ "$1" = remove ] && [ ! -e "$target" ] && return 0
-  new="$( { [ -f "$target" ] && cat "$target"; true; } | edit "$1")"; rc=$?
+  mkdir -p "$(dirname "$target")"
+  tmp="$(mktemp "$target.XXXXXX")" || { echo "mail: could not write beside $target"; return 1; }
+  if [ -f "$target" ]; then edit "$1" < "$target" > "$tmp"; else edit "$1" < /dev/null > "$tmp"; fi; rc=$?
   case $rc in
     0) ;;
-    3) echo "mail: $CFG already delegates mail to something else; left unchanged"; return 1 ;;
-    *) echo "mail: $CFG is not a file this edits; left unchanged"; return 1 ;;
+    3) rm -f "$tmp"; echo "mail: $CFG already delegates mail to something else; left unchanged"; return 1 ;;
+    *) rm -f "$tmp"; echo "mail: $CFG is not a file this edits; left unchanged"; return 1 ;;
   esac
-  [ -f "$target" ] && [ "$new" = "$(cat "$target")" ] && { echo "mail: delegate already $( [ "$1" = bind ] && echo set || echo clear )"; return 0; }
-  mkdir -p "$(dirname "$target")"
+  if [ -f "$target" ] && cmp -s "$tmp" "$target"; then
+    rm -f "$tmp"; echo "mail: delegate already $( [ "$1" = bind ] && echo set || echo clear )"; return 0
+  fi
   if [ -s "$target" ]; then
     while [ -e "$target.pre-flow-mail.$n" ]; do n=$((n + 1)); done
     bk="$target.pre-flow-mail.$n"
-    { cp "$target" "$bk" && chmod 600 "$bk"; } || { echo "mail: could not back up $target"; return 1; }
+    { cp "$target" "$bk" && chmod 600 "$bk"; } || { rm -f "$tmp"; echo "mail: could not back up $target"; return 1; }
     m="$(mode_of "$target")"
   fi
-  tmp="$(mktemp "$target.XXXXXX")" || { echo "mail: could not write beside $target"; return 1; }
-  if printf '%s\n' "$new" > "$tmp" && chmod "$m" "$tmp" && mv "$tmp" "$target"; then
+  if chmod "$m" "$tmp" && mv "$tmp" "$target"; then
     echo "mail: $( [ "$1" = bind ] && echo "bd mail now delegates to flow-mail" || echo "delegate removed") in $CFG${bk:+ (backup $bk)}"
   else
     rm -f "$tmp"; echo "mail: could not write $target"; return 1

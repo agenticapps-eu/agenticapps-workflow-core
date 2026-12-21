@@ -80,7 +80,18 @@ task covers every scenario of the requirement it names.
 
 ## 4. Review, archive, ship
 
-- [ ] 4.1 Code review of the diff (step 4) and `cso`.
+- [x] 4.1 Code review of the diff (step 4). Reviewer: codex through
+      `reviewer-cli.sh` (Donald's choice over a cleared session, 2026-12-21),
+      with the-pragmatic-programmer and refactoring (both read). Input: the
+      whole diff without `openspec/`, 62 308 bytes, plus proposal, tasks and
+      spec deltas as requirements; nothing withheld. Verdict REQUEST-CHANGES,
+      3 HIGH and 5 MEDIUM, all adopted with a test each: VPS inspections that
+      fail now refuse instead of reading as free; only direct children of
+      `mail:` count; the trusted `notice` is set last; backfill failures leave
+      no marker; missing option values exit 2; a failed `serve --bg` removes the
+      container; an installed CLI of another version is replaced; the bd config
+      is edited file to file so trailing blank lines survive. `cso` not run:
+      the plugin security review covered the commits instead.
 - [ ] 4.2 `openspec archive flow-mail`; specs folded; validate green.
 - [ ] 4.3 PR opened, not merged. Report to Donald; order status "Wartet auf
       Donald"; logbook entry linked in "Ergebnis".

@@ -127,16 +127,22 @@ follow() {
   [ -n "$repo" ] || return 0
   m="$FLOW_STATE/mail/follow-$(printf '%s %s' "$URL" "$profile" | cksum | cut -d' ' -f1)"
   [ -f "$m" ] && return 0
-  if ! board inbox follow "$repo" >/dev/null; then
-    echo "flow-mail: could not follow $repo; will try again next time" >&2; return 0
+  # A failure leaves no marker, so the next call follows and backfills again.
+  local ids
+  if board inbox follow "$repo" >/dev/null \
+    && ids="$(board read "$repo" -n 50 --json \
+      | jq -r --arg p "$profile" '.threads[]? | select(.message.by.profile != $p) | .message.id')"; then
+    for t in $ids; do
+      valid_id "$t" || continue
+      board inbox add "$t" >/dev/null || { ids=FAILED; break; }
+    done
+    if [ "$ids" != FAILED ]; then mkdir -p "$FLOW_STATE/mail" && : > "$m"; return 0; fi
   fi
-  board read "$repo" -n 50 --json 2>/dev/null \
-    | jq -r --arg p "$profile" '.threads[]? | select(.message.by.profile != $p) | .message.id' 2>/dev/null \
-    | while read -r t; do valid_id "$t" && board inbox add "$t" >/dev/null 2>&1; done
-  mkdir -p "$FLOW_STATE/mail" && : > "$m"
+  echo "flow-mail: could not follow $repo; will try again next time" >&2
 }
-# notice — the frame as a JSON field, for --json output.
-notice() { jq --arg n "$FRAME" '{notice: $n} + .'; }
+# notice — the frame as a JSON field, for --json output; set last so the
+# board's own fields cannot replace it.
+notice() { jq --arg n "$FRAME" '. + {notice: $n}'; }
 
 # labels — repo=, change= and bead= for send and reply, then the caller's.
 labels=()
