@@ -5,5 +5,5 @@
 # the real process chain of the test leads into the fake one.
 pid=""; while [ $# -gt 0 ]; do [ "$1" = -p ] && pid="$2"; shift; done
 T="${FAKE_PS:-/dev/null}"
-line="$(awk -v p="$pid" '$1 == p { print $2, $3; exit }' "$T")"
+line="$(awk -v p="$pid" '$1 == p { sub(/^[^ ]+ /, ""); print; exit }' "$T")"
 if [ -n "$line" ]; then echo "$line"; else echo "$(awk 'NR==1{print $1}' "$T") bash"; fi

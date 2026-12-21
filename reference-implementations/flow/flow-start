@@ -41,8 +41,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$arg" ] || { echo "usage: flow-start [--repo R] [--ticket ID] [--here|--new-session] <change-id | ticket-id>" >&2; exit 2; }
-[ -n "$host" ] || host="$(flow_host)"
 case "$host" in "" | claude | codex) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
+# flow-start binds and starts only claude and codex; any other host found is
+# treated as none.
+if [ -z "$host" ]; then host="$(flow_host)"; case "$host" in claude | codex) ;; *) host="" ;; esac; fi
 have_rex=0; command -v rex >/dev/null 2>&1 && have_rex=1
 if [ -z "$mode" ]; then
   mode=new; [ -n "$host" ] && [ -n "${REX_BLOCK:-}" ] && [ "$have_rex" = 1 ] && mode=here

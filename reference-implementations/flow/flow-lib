@@ -13,15 +13,19 @@ FLOW_STATE="${FLOW_STATE_DIR:-$HOME/.local/state/flow}"
 FLOW_PERSONAL="${FLOW_PERSONAL_BIN:-$HOME/.config/flow/bin}"
 FLOW_REPOS="${FLOW_REPOS_YAML:-$HOME/.config/flow/repos.yaml}"
 
-# flow_host — the nearest agent ancestor, `codex` or `claude`, else nothing.
-# The process tree decides, not the environment: CLAUDECODE reaches a Codex
-# started from a Claude pane, and CODEX_THREAD_ID a Claude started from Codex
-# (measured 2026-12-18). A caller's --host overrides this.
+# flow_host — the nearest agent ancestor, `codex`, `claude` or `raycast`, else
+# nothing. The process tree decides, not the environment: CLAUDECODE reaches a
+# Codex started from a Claude pane, and CODEX_THREAD_ID a Claude started from
+# Codex (measured 2026-12-18). Raycast Agents runs shell commands as its direct
+# children (measured 2026-12-21). A caller's --host overrides this.
 flow_host() {
   local pid=$$ n=0 ppid comm
   while [ "$pid" -gt 1 ] && [ "$n" -lt 40 ]; do
     read -r ppid comm < <(ps -o ppid=,comm= -p "$pid" 2>/dev/null) || return 0
-    case "${comm##*/}" in codex | claude) printf '%s' "${comm##*/}"; return 0 ;; esac
+    case "${comm##*/}" in
+      codex | claude) printf '%s' "${comm##*/}"; return 0 ;;
+      "Raycast Agents") printf raycast; return 0 ;;
+    esac
     [ -n "$ppid" ] || return 0
     pid="$ppid"; n=$((n + 1))
   done

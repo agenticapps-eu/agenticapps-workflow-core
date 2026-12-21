@@ -56,8 +56,12 @@ Donald.
 
 ### D3 — One profile per harness and repository: `<host>-<repo>`
 
-`<host>` is `claude` or `codex` from `flow_host` (the process tree, as the
-other flow scripts decide it), else `agent`. `FLOW_MAIL_PROFILE` overrides.
+`<host>` is `claude`, `codex` or `raycast` from `flow_host` (the process
+tree, as the other flow scripts decide it), else `agent`. Raycast Agents runs
+shell commands as direct children of its app process (measured 2026-12-21; its
+bundled `codex` engine is a sibling, not an ancestor), so it is recognised by
+that process's name. Raycast has no hooks here: it mails, but `flow-start`
+treats it as no host. `FLOW_MAIL_PROFILE` overrides.
 
 **The open question from the order, decided:** two sessions of the same harness
 in the same repository share one inbox and one read state. That is accepted for

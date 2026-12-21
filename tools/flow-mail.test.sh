@@ -122,6 +122,8 @@ fresh; host_is codex; mkdir -p "$H/Sourcecode/fam/app"; git -C "$H/Sourcecode/fa
 CWD="$H/Sourcecode/fam/app"; fm send core -m hi; DETAIL="$LOG"
 check "codex in app posts to core as codex-app" has "$LOG" "vb post core --file - --label repo=app --json --url $URL --as codex-app"
 fresh; no_host; fm inbox; check "no agent: agent-core" has "$LOG" "--as agent-core"
+fresh; host_is "/Applications/Raycast Agents.app/Contents/MacOS/Raycast Agents"; fm inbox
+check "Raycast Agents: raycast-core" has "$LOG" "--as raycast-core"
 fresh; export FLOW_MAIL_PROFILE='Bad Name'; fm inbox; check "invalid profile override: exit 2" test "$RC" -eq 2
 fresh; export FLOW_MAIL_PROFILE=reviewer-1; fm inbox; check "valid profile override used" has "$LOG" "--as reviewer-1"
 fresh; mkdir -p "$H/nowhere"; CWD="$H/nowhere"; fm send core -m hi

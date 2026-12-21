@@ -62,12 +62,17 @@ Measured 2026-12-21:
 ## Not in this change
 
 Stage 2 (inbox at session start and on every prompt, the third hook group and
-its ADR, the `flow-mail-ui` pane, phone push), waking idle sessions, hosts other
-than Claude Code and Codex, Vercel's own board skill and the board's tasks.
+its ADR, the `flow-mail-ui` pane, phone push), waking idle sessions, hooks or
+session binding for hosts other than Claude Code and Codex, Vercel's own board
+skill and the board's tasks. Raycast Agents is recognised as a sender
+(`raycast-<repo>`) and nothing more; added on Donald's request after it read
+mail live on 2026-12-21.
 
 ## Impact
 
 - New capability `flow-mail`.
+- `flow-sessions`: `flow_host` also recognises Raycast Agents; `flow-start`
+  treats it as no host.
 - `workflow-installation`: the installer's one exception for configuration
   grows by the bd user config's `mail.delegate` key; the line budget rises by
   two.

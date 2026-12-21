@@ -72,6 +72,9 @@ host_is claude; OUT="$(CODEX_THREAD_ID=x bash -c ". '$H/.agenticapps/bin/flow-li
 check "claude ancestor wins over CODEX_THREAD_ID" test "$OUT" = claude
 no_host; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
 check "no agent ancestor: none" test -z "$OUT"
+host_is "/Applications/Raycast Agents.app/Contents/MacOS/Raycast Agents"
+OUT="$(bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
+check "Raycast Agents ancestor: raycast" test "$OUT" = raycast
 
 echo "B. flow-start --here prints the host's next step"
 fresh r2; host_is codex; epic e1 panel-x; export REX_BLOCK=block:A REX_SESSION=session:A CODEX_THREAD_ID=thr-1
@@ -110,6 +113,11 @@ DETAIL="$OUT"; check "exit 0" test "$RC" -eq 0
 check "worktree created" test -d "$H/worktrees/r6/solo"
 check "lock created with empty block" test "$(lock solo | jq -r '.block')" = ""
 check "prints a start command" has "$OUT" "claude"
+fresh r6b; host_is "/Applications/Raycast Agents.app/Contents/MacOS/Raycast Agents"; epic e1 solo; rm "$H/stubs/rex"
+PATH="$H/stubs:$NOREX_PATH" run flow-start solo
+DETAIL="$OUT"; check "from Raycast: treated as no host, exit 0" test "$RC" -eq 0
+PATH="$H/stubs:$NOREX_PATH" run flow-start --host raycast solo
+check "--host raycast is still refused" test "$RC" -eq 2
 check "nothing started" test ! -e "$H/host.claude"
 
 echo "E. repos.yaml: ticket label, id_pattern, missing label, hostile id, no database"

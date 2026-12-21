@@ -100,7 +100,7 @@ tailnet name, address or actor id other than placeholders.
 
 The profile SHALL be `$FLOW_MAIL_PROFILE` when set and matching
 `[a-z0-9][a-z0-9_.-]*`, else `<host>-<repo>`, where `<host>` is `flow_host`
-(`claude` or `codex`) or `agent` when it finds neither, and `<repo>` is the
+(`claude`, `codex` or `raycast`) or `agent` when it finds none, and `<repo>` is the
 basename of the main checkout from the common git dir, so a linked worktree has
 its main checkout's profile. An invalid override SHALL exit 2. Every CLI call
 except the `whoami` above SHALL pass `--as <profile>`.
@@ -159,8 +159,13 @@ be followed, and only `ops` and `donald` SHALL be valid targets for `send`.
 
 #### Scenario: No agent in the process tree
 
-- **WHEN** neither `claude` nor `codex` is an ancestor
+- **WHEN** none of `claude`, `codex` or `Raycast Agents` is an ancestor
 - **THEN** the profile is `agent-<repo>`
+
+#### Scenario: Raycast Agents
+
+- **WHEN** the shell's parent is `Raycast Agents`
+- **THEN** the profile is `raycast-<repo>`
 
 #### Scenario: Outside a repository
 
