@@ -65,19 +65,18 @@ task covers every scenario of the requirement it names.
       existing serve entries unchanged, the board answering over the tailnet.
       Done 2026-12-21: one container and one serve entry added, nothing else
       changed; `whoami` over the tailnet is Donald, 291 ms.
-- [ ] 3.2 `bind-flow.sh --host claude --host codex` and `bind-flow-mail.sh` on
-      this machine; `mail.yaml` written by hand. **Left to Donald:** the
-      session was not permitted to write his bd config or republish to
-      `~/.agenticapps/bin`.
-- [ ] 3.3 A real round trip: a Claude session in one repository sends with
+- [x] 3.2 `bind-flow.sh --host claude --host codex` and `bind-flow-mail.sh` on
+      this machine; `mail.yaml` written by hand. Run by Donald 2026-12-21;
+      `bind-flow-mail.sh --check` green, the bd config gained only the two
+      `mail:` lines.
+- [x] 3.3 A real round trip: a Claude session in one repository sends with
       `bd mail send`, a Codex session in another reads with `bd mail inbox` and
       `bd mail read`, and answers with `bd mail reply`; the Claude session sees
-      the reply. **Partly done:** the full round trip ran through `bd mail`
-      against the VPS board between `claude-mods` and `kontor` (delegate set by
-      `BEADS_MAIL_DELEGATE`, the CLI from a scratch install), with the Codex
-      side simulated by `FLOW_MAIL_PROFILE=codex-kontor`. It found the
-      follow-after-post gap, now fixed by backfill. A real Codex session waits
-      for 3.2.
+      the reply. Done 2026-12-21 with the installed setup: Claude Code in
+      `claude-mods` sent #7 to `kontor`, Codex in `kontor` replied #8 as
+      `codex-kontor` (labels `repo=kontor`, `change=` from its branch), and the
+      reply showed in the `claude-mods` inbox. An earlier simulated run found
+      the follow-after-post gap, fixed by backfill.
 
 ## 4. Review, archive, ship
 
