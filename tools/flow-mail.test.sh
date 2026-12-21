@@ -113,8 +113,8 @@ check "a failed follow is retried" has "$LOG" "inbox follow core"
 fresh; fm inbox; printf 'url: https://other.example.ts.net:4443/api/board\n' > "$H/.config/flow/mail.yaml"; fm inbox
 check "another board follows again" has "$LOG" "inbox follow core"
 fresh; host_is codex; mkdir -p "$H/Sourcecode/fam/app"; git -C "$H/Sourcecode/fam/app" init -q -b main
-CWD="$H/Sourcecode/fam/app"; fm send core -m hi
-check "codex in app posts to core as codex-app" has "$LOG" "vb post core --file - --label repo=app --url $URL --as codex-app"
+CWD="$H/Sourcecode/fam/app"; fm send core -m hi; DETAIL="$LOG"
+check "codex in app posts to core as codex-app" has "$LOG" "vb post core --file - --label repo=app --json --url $URL --as codex-app"
 fresh; no_host; fm inbox; check "no agent: agent-core" has "$LOG" "--as agent-core"
 fresh; export FLOW_MAIL_PROFILE='Bad Name'; fm inbox; check "invalid profile override: exit 2" test "$RC" -eq 2
 fresh; export FLOW_MAIL_PROFILE=reviewer-1; fm inbox; check "valid profile override used" has "$LOG" "--as reviewer-1"
@@ -209,7 +209,6 @@ EOF
   chmod 755 "$H/stubs/node" "$H/stubs/npm"; unset FAKE_NODE FAKE_NPM_FAIL
 }
 b() { OUT="$("$BIND" "$@" 2>&1)"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
-P='$HOME/.agenticapps/bin/flow-mail'
 bfresh; b
 DETAIL="$OUT"; check "fresh: exit 0" test "$RC" -eq 0
 check "fresh: CLI installed pinned, scripts off" bash -c 'grep -q "npm install" <<<"$1" && grep -q "@vercel/board@0.87.1" <<<"$1" && grep -q -- "--ignore-scripts" <<<"$1"' _ "$LOG"
@@ -276,7 +275,7 @@ case "$1 $2" in
   "ps "*|"ps") echo "docker-ps-listing" ;;
   "container inspect") [ -f "$HOME/remote/exists" ] || exit 1
      case "$*" in *Labels*) cat "$HOME/remote/label" 2>/dev/null ;; esac ;;
-  "run "*) touch "$HOME/remote/exists"; echo cid ;;
+  "run "*) touch "$HOME/remote/exists"; cp "$HOME/remote/ss.after" "$HOME/remote/ss.out" 2>/dev/null; echo cid ;;
   "rm "*) rm -f "$HOME/remote/exists" ;;
 esac
 EOF
@@ -288,9 +287,10 @@ case "$*" in
   "serve status") echo "serve-listing" ;;
 esac
 EOF
-  printf '#!/bin/sh\ncat "$HOME/remote/ss" 2>/dev/null\n' > "$R/ss"
+  printf '#!/bin/sh\ncat "$HOME/remote/ss.out" 2>/dev/null\n' > "$R/ss"
   printf '#!/bin/sh\nif [ -f "$HOME/remote/up" ]; then printf 404; else printf 000; exit 7; fi\n' > "$R/curl"
-  printf '#!/bin/sh\n[ -f "$HOME/remote/up" ] && printf "LISTEN 0 511 127.0.0.1:4117 0.0.0.0:*\\n" > "$HOME/remote/ss"; exit 0\n' > "$R/sleep"
+  printf '#!/bin/sh\nexit 0\n' > "$R/sleep"
+  printf 'LISTEN 0 511 127.0.0.1:4117 0.0.0.0:*\n' > "$R/ss.after"
   chmod 755 "$H/stubs/ssh" "$R"/*; export FLOW_BOARD_WAIT=2
 }
 v() { OUT="$("$VPS" "$@" 2>&1)"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
@@ -305,16 +305,12 @@ vfresh; echo '{"TCP":{"4443":{"HTTPS":true}}}' > "$R/serve.json"; v "${A[@]}"
 check "occupied HTTPS port: exit 1, no run, no serve" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2" && ! grep -q "serve --bg" <<<"$2"' _ "$RC" "$LOG"
 vfresh; touch "$R/exists"; v "${A[@]}"
 check "existing container: refused" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2"' _ "$RC" "$LOG"
-vfresh; printf 'LISTEN 0 511 127.0.0.1:4117 0.0.0.0:*\n' > "$R/ss"; v "${A[@]}"
+vfresh; printf 'LISTEN 0 511 127.0.0.1:4117 0.0.0.0:*\n' > "$R/ss.out"; v "${A[@]}"
 check "listening port: refused" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2"' _ "$RC" "$LOG"
 vfresh; v "${A[@]}"
 check "never answers: exit 1" test "$RC" -eq 1
 check "never answers: container removed, no serve" bash -c 'grep -q "^docker rm -f flow-board" <<<"$1" && ! grep -q "serve --bg" <<<"$1"' _ "$LOG"
-vfresh; touch "$R/up"; cat > "$R/sleep" <<'EOF'
-#!/bin/sh
-printf "LISTEN 0 511 0.0.0.0:4117 0.0.0.0:*\n" > "$HOME/remote/ss"
-EOF
-chmod 755 "$R/sleep"; v "${A[@]}"
+vfresh; touch "$R/up"; printf 'LISTEN 0 511 0.0.0.0:4117 0.0.0.0:*\n' > "$R/ss.after"; v "${A[@]}"
 check "listens beyond loopback: removed, no serve, exit 1" bash -c '[ "$1" -eq 1 ] && grep -q "^docker rm -f flow-board" <<<"$2" && ! grep -q "serve --bg" <<<"$2"' _ "$RC" "$LOG"
 for bad in "--tailnet-name x;reboot" "--dir relative" "--port 80" "--ssh a;b"; do vfresh
   # shellcheck disable=SC2086
