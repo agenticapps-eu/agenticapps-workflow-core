@@ -1,0 +1,346 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ strings are intended
+# flow-mail.test.sh — the mail provider, the mail binder and the VPS script,
+# test-first (flow-mail tasks 1.2-1.5).
+#
+# Each case gets a scratch HOME with a main checkout `core` and a worktree of
+# it, the provider and flow-lib as the binder publishes them, and stubs for
+# vb, bd, ps, node, npm, ssh, docker, tailscale, ss and curl
+# (tools/flow-stubs). Nothing touches the real machine, the network or a VPS.
+#
+# Usage: tools/flow-mail.test.sh     Exit 0 = all pass, 1 = a failure.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/reference-implementations/flow"
+MAILSRC="$ROOT/reference-implementations/flow-mail"
+STUBS="$ROOT/tools/flow-stubs"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+pass=0 fail=0
+ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
+bad() { echo "  FAIL  $1"; shift; for l in "$@"; do echo "        $l"; done; fail=$((fail + 1)); }
+check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name" "${DETAIL:-}"; fi; DETAIL=""; }
+has() { grep -qF -- "$2" <<<"$1"; }
+hasnt() { ! grep -qF -- "$2" <<<"$1"; }
+
+for f in "$SRC/flow-mail" "$MAILSRC/bind-flow-mail.sh" "$MAILSRC/board-vps.sh" "$ROOT/skills/flow-mail/SKILL.md"; do
+  [ -f "$f" ] || { echo "  FAIL  precondition: $f does not exist"; echo "        Expected RED while flow-mail is not written."; exit 1; }
+done
+
+BASEPATH="$PATH"
+URL="https://board.example.ts.net:4443/api/board"
+N=0
+fresh() {
+  N=$((N + 1)); H="$TMP/h$N"
+  MAIN="$H/Sourcecode/fam/core"; WT="$H/worktrees/core/flow-mail"
+  mkdir -p "$H/.agenticapps/bin" "$H/stubs" "$H/.config/flow" "$MAIN" "$H/tmp"
+  git -C "$MAIN" init -q -b main && git -C "$MAIN" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$MAIN" worktree add -q -b feature/flow-mail "$WT" 2>/dev/null
+  for s in flow-mail flow-lib; do cp "$SRC/$s" "$H/.agenticapps/bin/$s"; chmod 755 "$H/.agenticapps/bin/$s"; done
+  for s in vb bd ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
+  printf 'url: %s\ndonald: tailscale:user:configured\n' "$URL" > "$H/.config/flow/mail.yaml"
+  export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" FAKE_PS="$H/ps" \
+         FLOW_MAIL_VB="$H/stubs/vb" TMPDIR="$H/tmp"
+  : > "$FAKE_LOG"; echo '[]' > "$FAKE_BD_DB"
+  unset FLOW_CHANGE FLOW_MAIL_PROFILE FLOW_MAIL_YAML FLOW_STATE_DIR BEADS_DIR FAKE_VB_FAIL FAKE_VB_PRINCIPAL CLAUDECODE CODEX_THREAD_ID
+  host_is claude; CWD="$WT"
+}
+host_is() { printf '9000 9001 bash\n9001 9002 %s\n9002 1 launchd\n' "$1" > "$FAKE_PS"; }
+no_host() { printf '9000 9002 zsh\n9002 1 launchd\n' > "$FAKE_PS"; }
+bead() { jq --arg id "$1" '. + [{id:$id, title:"x", type:"task", status:"in_progress", labels:[], parent:""}]' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"; }
+fm() { OUT="$( (cd "$CWD" && "$H/.agenticapps/bin/flow-mail" "$@") 2>&1 )"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
+fm_in() { local input="$1"; shift; OUT="$( (cd "$CWD" && printf '%s' "$input" | "$H/.agenticapps/bin/flow-mail" "$@") 2>&1 )"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
+novb() { ! grep -q '^vb ' <<<"$LOG"; }
+
+echo "A. verbs, help, missing tools"
+fresh
+fm help;              check "help exits 0" test "$RC" -eq 0
+check "help lists the verbs" has "$OUT" "reply"
+check "help calls no CLI" novb
+fm help send;         DETAIL="$OUT"; check "help send shows send's usage" has "$OUT" "send <to>"
+fm frobnicate;        check "unknown verb exits 2" test "$RC" -eq 2
+check "unknown verb calls no CLI" novb
+fm;                   check "no verb exits 2" test "$RC" -eq 2
+rm "$H/stubs/vb";     fm inbox
+DETAIL="$OUT"; check "CLI missing: exit 1" test "$RC" -eq 1
+check "CLI missing: names the binder" has "$OUT" "bind-flow-mail.sh"
+fresh; NOJQ="$H/nojq"; mkdir -p "$NOJQ"
+for t in bash env git awk sed grep cat tr wc mkdir cksum cut dirname basename head touch; do
+  p="$(command -v "$t")" && ln -s "$p" "$NOJQ/$t"; done
+OUT="$( (cd "$CWD" && PATH="$H/stubs:$NOJQ" "$H/.agenticapps/bin/flow-mail" inbox) 2>&1 )"; RC=$?
+DETAIL="$OUT"; check "jq missing: exit 1 naming jq" bash -c '[ "$1" -eq 1 ] && grep -q jq <<<"$2"' _ "$RC" "$OUT"
+
+echo "B. configuration"
+fresh; rm "$H/.config/flow/mail.yaml"; fm inbox
+DETAIL="$OUT"; check "no mail.yaml: exit 1" test "$RC" -eq 1
+check "no mail.yaml: names file and key" bash -c 'grep -q "mail.yaml" <<<"$1" && grep -q "url" <<<"$1"' _ "$OUT"
+check "no mail.yaml: no CLI call" novb
+fresh; printf 'url: %s\n' "$URL" > "$H/.config/flow/mail.yaml"; fm send donald -m "need a decision"
+DETAIL="$LOG"; check "donald from whoami" has "$LOG" "@[tailscale:user:owner]"
+check "whoami runs without --as" bash -c 'grep "^vb whoami" <<<"$1" | grep -qv -- "--as"' _ "$LOG"
+fresh; printf 'url: %s\n' "$URL" > "$H/.config/flow/mail.yaml"; export FAKE_VB_PRINCIPAL=EMPTY; fm send donald -m hi
+check "empty principal: exit 1" test "$RC" -eq 1
+check "empty principal: nothing posted" hasnt "$LOG" "vb post"
+fresh; printf 'url: %s\n' "$URL" > "$H/.config/flow/mail.yaml"; export FAKE_VB_FAIL=whoami; fm send donald -m hi
+check "failed whoami: exit 1, nothing posted" bash -c '[ "$1" -eq 1 ] && ! grep -q "vb post" <<<"$2"' _ "$RC" "$LOG"
+fresh; fm send donald -m hi
+check "configured donald used, no whoami" bash -c 'grep -qF "@[tailscale:user:configured]" <<<"$1" && ! grep -q "vb whoami" <<<"$1"' _ "$LOG"
+check "every call carries --url" bash -c '! grep "^vb " <<<"$1" | grep -qv -- "--url '"$URL"'"' _ "$LOG"
+fresh; printf 'core:\n  mail: off\n' > "$H/.config/flow/repos.yaml"
+for v in "send ops -m hi" "read 3" "reply 3 -m hi"; do
+  # shellcheck disable=SC2086
+  fm $v; check "mail off: '$v' exits 1 naming the switch" bash -c '[ "$1" -eq 1 ] && grep -q "mail: off" <<<"$2"' _ "$RC" "$OUT"
+  check "mail off: '$v' makes no CLI call" novb
+done
+fm inbox;        check "mail off: inbox prints nothing, exit 0" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$RC" "$OUT"
+fm inbox --json; check "mail off: inbox --json is an empty list" test "$OUT" = '{"items":[]}'
+check "mail off: inbox makes no CLI call" novb
+fresh; printf 'app:\n  mail: off\n' > "$H/.config/flow/repos.yaml"; fm send app -m hi
+check "target off: exit 1, nothing posted" bash -c '[ "$1" -eq 1 ] && ! grep -q "vb post" <<<"$2"' _ "$RC" "$LOG"
+fresh; touch "$WT/untracked"; before="$(git -C "$WT" status --porcelain --ignored)"
+fm send app -m hi; fm inbox; fm read 3; fm reply 3 -m ok
+check "project untouched" test "$(git -C "$WT" status --porcelain --ignored)" = "$before"
+
+echo "C. profile and follow"
+fresh; fm inbox
+check "claude in a worktree: --as claude-core" has "$LOG" "--as claude-core"
+check "first call follows core" has "$LOG" "vb inbox follow core"
+fm inbox; check "second call does not follow" hasnt "$LOG" "inbox follow"
+host_is codex; fm inbox
+check "codex in the same repo follows again" has "$LOG" "vb inbox follow core --url $URL --as codex-core"
+fresh; export FAKE_VB_FAIL=follow; fm inbox; unset FAKE_VB_FAIL; fm inbox
+check "a failed follow is retried" has "$LOG" "inbox follow core"
+fresh; fm inbox; printf 'url: https://other.example.ts.net:4443/api/board\n' > "$H/.config/flow/mail.yaml"; fm inbox
+check "another board follows again" has "$LOG" "inbox follow core"
+fresh; host_is codex; mkdir -p "$H/Sourcecode/fam/app"; git -C "$H/Sourcecode/fam/app" init -q -b main
+CWD="$H/Sourcecode/fam/app"; fm send core -m hi
+check "codex in app posts to core as codex-app" has "$LOG" "vb post core --file - --label repo=app --url $URL --as codex-app"
+fresh; no_host; fm inbox; check "no agent: agent-core" has "$LOG" "--as agent-core"
+fresh; export FLOW_MAIL_PROFILE='Bad Name'; fm inbox; check "invalid profile override: exit 2" test "$RC" -eq 2
+fresh; export FLOW_MAIL_PROFILE=reviewer-1; fm inbox; check "valid profile override used" has "$LOG" "--as reviewer-1"
+fresh; mkdir -p "$H/nowhere"; CWD="$H/nowhere"; fm send core -m hi
+check "outside a repo: a repo target exits 2" bash -c '[ "$1" -eq 2 ] && ! grep -q "^vb " <<<"$2"' _ "$RC" "$LOG"
+fm send ops -m hi
+check "outside a repo: ops posts as claude-none" has "$LOG" "vb post ops"
+check "outside a repo: no follow" hasnt "$LOG" "inbox follow"
+check "outside a repo: profile claude-none" has "$LOG" "--as claude-none"
+
+echo "D. send"
+fresh; fm send app -s "API v2" -m "field renamed"
+check "subject and body, joined by a blank line, on stdin" has "$LOG" 'vb-stdin API v2\n\nfield renamed'
+check "posted to channel app from stdin" has "$LOG" "vb post app --file -"
+check "prints the thread id" has "$OUT" "42"
+fm send ops -m "--help"
+check "text like an option goes to stdin" has "$LOG" 'vb-stdin --help'
+check "and is not an argument" bash -c '! grep "^vb post" <<<"$1" | grep -q -- "--help"' _ "$LOG"
+fm send donald -m "need a decision"
+check "donald: channel donald" has "$LOG" "vb post donald"
+check "donald: mention appended" has "$LOG" 'vb-stdin need a decision @[tailscale:user:configured]'
+for t in "../x" "--help" "a b" "-x"; do fm send "$t" -m hi
+  check "hostile target '$t': exit 2, no CLI" bash -c '[ "$1" -eq 2 ] && ! grep -q "^vb " <<<"$2"' _ "$RC" "$LOG"; done
+fm send app;                  check "nothing to say: exit 2" test "$RC" -eq 2
+fm send app -m hi extra words; check "-m with text: exit 2" test "$RC" -eq 2
+fm send app hello there;      check "positional text" has "$LOG" "vb-stdin hello there"
+fm_in "from stdin" send app -m -; check "-m - reads stdin" has "$LOG" "vb-stdin from stdin"
+fm send app -m hi --label "bad label"; check "bad caller label: exit 2" test "$RC" -eq 2
+fm send app -m hi --label kind=contract; check "caller label passed on" has "$LOG" "--label kind=contract"
+
+echo "E. labels"
+fresh; export BEADS_DIR="$H/store"; bead core-12; fm send app -m hi
+check "repo label" has "$LOG" "--label repo=core"
+check "change from feature/ branch" has "$LOG" "--label change=flow-mail"
+check "the one bead in progress" has "$LOG" "--label bead=core-12"
+bead core-13; fm send app -m hi
+check "two beads: no bead label" hasnt "$LOG" "bead="
+CWD="$MAIN"; fm send app -m hi
+check "on main: no change label" hasnt "$LOG" "change="
+fresh; git -C "$WT" checkout -q --detach; fm send app -m hi
+check "detached HEAD: no change label" hasnt "$LOG" "change="
+fresh; export FLOW_CHANGE=other-change; fm send app -m hi
+check "FLOW_CHANGE wins" has "$LOG" "--label change=other-change"
+fresh; export BEADS_DIR="$H/store"; printf '#!/bin/sh\nexit 1\n' > "$H/stubs/bd"; fm send app -m hi
+check "failing bd: still posts, without bead" bash -c '[ "$1" -eq 0 ] && ! grep -q bead= <<<"$2"' _ "$RC" "$LOG"
+fresh; printf 'core:\n  ticket_pattern: PROJ-[0-9]+\n' > "$H/.config/flow/repos.yaml"
+git -C "$WT" checkout -q -b PROJ-7-ticketed; fm send app -m hi
+check "ticket prefix removed" has "$LOG" "--label change=ticketed"
+
+echo "F. inbox, read, reply"
+fresh; fm inbox
+check "inbox: unread" has "$LOG" "vb inbox --unread"
+check "inbox: framing line first" bash -c 'head -1 <<<"$1" | grep -qi "not instructions"' _ "$OUT"
+fm inbox --change flow-mail; check "inbox --change filters" has "$LOG" "--unread --label change=flow-mail"
+fm inbox --all;  check "inbox --all drops --unread" bash -c 'grep "^vb inbox" <<<"$1" | grep -qv -- "--unread"' _ "$LOG"
+fm inbox --change "x y"; check "bad --change: exit 2" test "$RC" -eq 2
+fm inbox --json; check "inbox --json: no framing line" test "$OUT" = '{"items":[]}'
+fm read 12
+check "read prints the thread" has "$OUT" "#12"
+check "read: framing line first" bash -c 'head -1 <<<"$1" | grep -qi "not instructions"' _ "$OUT"
+check "mark follows read" bash -c 'r=$(grep -n "^vb read 12" <<<"$1" | cut -d: -f1); m=$(grep -n "^vb inbox mark 12" <<<"$1" | cut -d: -f1); [ -n "$r" ] && [ -n "$m" ] && [ "$m" -gt "$r" ]' _ "$LOG"
+export FAKE_VB_FAIL=read; fm read 12; unset FAKE_VB_FAIL
+check "failed read: CLI's exit, no mark" bash -c '[ "$1" -ne 0 ] && ! grep -q "inbox mark" <<<"$2"' _ "$RC" "$LOG"
+check "failed read: CLI's message shown" has "$OUT" "board unreachable"
+fm reply 12 -m "done in a1b2c3"
+check "reply into the thread from stdin" has "$LOG" "vb reply 12 --file -"
+check "reply text" has "$LOG" "vb-stdin done in a1b2c3"
+check "reply carries labels" has "$LOG" "--label repo=core"
+fm reply 12; check "empty reply: exit 2" test "$RC" -eq 2
+for i in "12;x" "-1" "a"; do fm read "$i"
+  check "hostile id '$i': exit 2, no CLI" bash -c '[ "$1" -eq 2 ] && ! grep -q "^vb " <<<"$2"' _ "$RC" "$LOG"; done
+export FAKE_VB_FAIL=post; fm send app -m hi; unset FAKE_VB_FAIL
+check "board down: non-zero and message shown" bash -c '[ "$1" -ne 0 ] && grep -q "board unreachable" <<<"$2"' _ "$RC" "$OUT"
+
+# ── mail binder ───────────────────────────────────────────────────────────
+echo "G. mail binder"
+BIND="$MAILSRC/bind-flow-mail.sh"
+bfresh() {
+  fresh; CFG="$H/.config/bd/config.yaml"; mkdir -p "$H/.config/bd"
+  # stub node: version from $FAKE_NODE (absent: fails like a missing node)
+  printf '#!/bin/sh\n[ "${FAKE_NODE:-}" = absent ] && exit 127\necho "v${FAKE_NODE:-24.16.0}"\n' > "$H/stubs/node"
+  # stub npm: logs, fails with FAKE_NPM_FAIL, else lays out the package
+  cat > "$H/stubs/npm" <<'EOF'
+#!/bin/sh
+echo "npm $*" >> "$FAKE_LOG"
+[ -n "${FAKE_NPM_FAIL:-}" ] && { echo "npm ERR! network" >&2; exit 1; }
+p=""; while [ $# -gt 0 ]; do [ "$1" = --prefix ] && p="$2"; shift; done
+mkdir -p "$p/node_modules/@vercel/board" "$p/node_modules/.bin"
+printf '{"name":"@vercel/board","version":"0.87.1"}\n' > "$p/node_modules/@vercel/board/package.json"
+printf '#!/bin/sh\n' > "$p/node_modules/.bin/vb"; chmod 755 "$p/node_modules/.bin/vb"
+EOF
+  chmod 755 "$H/stubs/node" "$H/stubs/npm"; unset FAKE_NODE FAKE_NPM_FAIL
+}
+b() { OUT="$("$BIND" "$@" 2>&1)"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
+P='$HOME/.agenticapps/bin/flow-mail'
+bfresh; b
+DETAIL="$OUT"; check "fresh: exit 0" test "$RC" -eq 0
+check "fresh: CLI installed pinned, scripts off" bash -c 'grep -q "npm install" <<<"$1" && grep -q "@vercel/board@0.87.1" <<<"$1" && grep -q -- "--ignore-scripts" <<<"$1"' _ "$LOG"
+DETAIL="$(cat "$CFG" 2>/dev/null)"; check "fresh: mail.delegate set" bash -c 'printf "%s\n" "$1" | grep -qx "mail:" && printf "%s\n" "$1" | grep -qE "^[[:space:]]+delegate: $2/.agenticapps/bin/flow-mail$"' _ "$(cat "$CFG" 2>/dev/null)" "$H"
+check "fresh: no backup for a new file" bash -c '! ls "$1".pre-flow-mail.* >/dev/null 2>&1' _ "$CFG"
+b; check "twice: no reinstall" hasnt "$LOG" "npm install"
+check "twice: no backup" bash -c '! ls "$1".pre-flow-mail.* >/dev/null 2>&1' _ "$CFG"
+bfresh; rm "$H/.agenticapps/bin/flow-mail"; b
+check "provider not published: exit 0, no config" bash -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$RC" "$CFG"
+check "provider not published: says so" has "$OUT" "flow-mail"
+bfresh; printf 'metrics:\n    disabled: false\n    endpoint: "x"\nno-git-ops: true\n' > "$CFG"; orig="$(cat "$CFG")"; b
+check "other keys kept, mapping appended" bash -c 'head -4 "$1" | cmp -s - <(printf "%s\n" "$2")' _ "$CFG" "$orig"
+check "backup made, mode 600" bash -c 'f=$(ls "$1".pre-flow-mail.* 2>/dev/null | head -1); [ -n "$f" ] && [ "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" = 600 ]' _ "$CFG"
+b --remove
+check "remove: byte-identical to before" test "$(cat "$CFG")" = "$orig"
+check "remove: CLI directory gone" test ! -e "$H/.agenticapps/board"
+bfresh; printf 'mail:\n  other: 1\n' > "$CFG"; b
+check "existing mapping: delegate inserted at its indent" bash -c 'grep -qE "^  delegate: " "$1" && grep -qE "^  other: 1" "$1"' _ "$CFG"
+b --remove; check "remove keeps a non-empty mapping" test "$(cat "$CFG")" = "$(printf 'mail:\n  other: 1')"
+bfresh; printf 'mail:\n    delegate: gt mail\n' > "$CFG"; orig="$(cat "$CFG")"; b
+check "foreign delegate: exit 1" test "$RC" -eq 1
+check "foreign delegate: named" has "$OUT" "gt mail"
+check "foreign delegate: unchanged" test "$(cat "$CFG")" = "$orig"
+b --remove; check "remove leaves a foreign delegate, exit 0" bash -c '[ "$1" -eq 0 ] && [ "$(cat "$2")" = "$3" ]' _ "$RC" "$CFG" "$orig"
+bfresh; printf "mail:\n    delegate: \"%s/.agenticapps/bin/flow-mail\"  # ours\n" "$H" > "$CFG"; orig="$(cat "$CFG")"; b
+check "quoted value with comment recognised: unchanged, exit 0" bash -c '[ "$1" -eq 0 ] && [ "$(cat "$2")" = "$3" ]' _ "$RC" "$CFG" "$orig"
+for y in 'mail: {delegate: x}' $'mail:\n  a: 1\nmail:\n  b: 2' $'mail:\n  delegate: a\n  delegate: b'; do
+  bfresh; printf '%s\n' "$y" > "$CFG"; orig="$(cat "$CFG")"; b
+  check "unsafe file refused unchanged: $(head -1 <<<"$y")…" bash -c '[ "$1" -eq 1 ] && [ "$(cat "$2")" = "$3" ]' _ "$RC" "$CFG" "$orig"
+done
+bfresh; mkdir -p "$H/dotfiles"; printf 'x: 1\n' > "$H/dotfiles/bd.yaml"; chmod 640 "$H/dotfiles/bd.yaml"; ln -s "$H/dotfiles/bd.yaml" "$CFG"; b
+check "symlink kept" test -L "$CFG"
+check "written through" grep -q delegate "$H/dotfiles/bd.yaml"
+check "target keeps its mode" bash -c '[ "$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")" = 640 ]' _ "$H/dotfiles/bd.yaml"
+for nv in 22.17.0 absent; do bfresh; export FAKE_NODE=$nv; b
+  check "node $nv: exit 0, mail left out, nothing installed" bash -c '[ "$1" -eq 0 ] && [ ! -e "$2" ] && ! grep -q "npm install" <<<"$3"' _ "$RC" "$CFG" "$LOG"; done
+bfresh; export FAKE_NODE=22.18.0; b; check "node 22.18.0 is enough" test -e "$CFG"
+bfresh; export FAKE_NPM_FAIL=1; b
+check "npm fails: exit 0, no config" bash -c '[ "$1" -eq 0 ] && [ ! -e "$2" ]' _ "$RC" "$CFG"
+check "npm fails: says mail is left out" has "$OUT" "left out"
+bfresh; b; before="$(cd "$H" && find . -type f -exec cksum {} + | sort)"; b --check
+DETAIL="$OUT"; check "check: reports delegate and CLI" bash -c 'grep -q "0.87.1" <<<"$1" && grep -q delegate <<<"$1"' _ "$OUT"
+check "check: writes nothing" test "$(cd "$H" && find . -type f -exec cksum {} + | sort)" = "$before"
+bfresh; SPACEHOME="$TMP/with space"; mkdir -p "$SPACEHOME/.agenticapps/bin" "$SPACEHOME/.config/bd"; cp "$SRC/flow-mail" "$SPACEHOME/.agenticapps/bin/"
+OUT="$(HOME="$SPACEHOME" "$BIND" 2>&1)"; RC=$?
+check "HOME with a space: exit 0, no delegate" bash -c '[ "$1" -eq 0 ] && ! grep -q delegate "$2/.config/bd/config.yaml" 2>/dev/null' _ "$RC" "$SPACEHOME"
+
+# ── VPS script ────────────────────────────────────────────────────────────
+echo "H. VPS script"
+VPS="$MAILSRC/board-vps.sh"
+vfresh() {
+  fresh; R="$H/remote"; mkdir -p "$R"
+  # ssh: log the target, then run the remote script here with remote stubs.
+  cat > "$H/stubs/ssh" <<'EOF'
+#!/bin/sh
+t=""; for a in "$@"; do case "$a" in -*) ;; *) [ -z "$t" ] && t="$a" ;; esac; done
+echo "ssh $t" >> "$FAKE_LOG"
+PATH="$HOME/remote:$PATH" exec bash -s
+EOF
+  cat > "$R/docker" <<'EOF'
+#!/bin/sh
+echo "docker $*" >> "$FAKE_LOG"
+case "$1 $2" in
+  "ps "*|"ps") echo "docker-ps-listing" ;;
+  "container inspect") [ -f "$HOME/remote/exists" ] || exit 1
+     case "$*" in *Labels*) cat "$HOME/remote/label" 2>/dev/null ;; esac ;;
+  "run "*) touch "$HOME/remote/exists"; echo cid ;;
+  "rm "*) rm -f "$HOME/remote/exists" ;;
+esac
+EOF
+  cat > "$R/tailscale" <<'EOF'
+#!/bin/sh
+echo "tailscale $*" >> "$FAKE_LOG"
+case "$*" in
+  "serve status --json") cat "$HOME/remote/serve.json" 2>/dev/null || echo '{}' ;;
+  "serve status") echo "serve-listing" ;;
+esac
+EOF
+  printf '#!/bin/sh\ncat "$HOME/remote/ss" 2>/dev/null\n' > "$R/ss"
+  printf '#!/bin/sh\nif [ -f "$HOME/remote/up" ]; then printf 404; else printf 000; exit 7; fi\n' > "$R/curl"
+  printf '#!/bin/sh\n[ -f "$HOME/remote/up" ] && printf "LISTEN 0 511 127.0.0.1:4117 0.0.0.0:*\\n" > "$HOME/remote/ss"; exit 0\n' > "$R/sleep"
+  chmod 755 "$H/stubs/ssh" "$R"/*; export FLOW_BOARD_WAIT=2
+}
+v() { OUT="$("$VPS" "$@" 2>&1)"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
+A=(--ssh root@vps.example --tailnet-name board.example.ts.net)
+vfresh; touch "$R/up"; v "${A[@]}"
+DETAIL="$OUT"; check "install: exit 0" test "$RC" -eq 0
+check "listings first" bash -c 'grep -E "^(tailscale|docker)" <<<"$1" | head -2 | tr "\n" " " | grep -q "tailscale serve status.*docker ps"' _ "$LOG"
+check "listings last" bash -c 'grep -E "^(tailscale|docker)" <<<"$1" | tail -2 | tr "\n" " " | grep -q "tailscale serve status.*docker ps"' _ "$LOG"
+check "container labelled, host net, restart, pinned CLI" bash -c 'l=$(grep "^docker run" <<<"$1"); for w in "--name flow-board" "agenticapps.flow-board=4443" "watchtower.enable=false" "--network host" "--restart unless-stopped" "node:22-slim" "@vercel/board@0.87.1" "--ignore-scripts" "board.example.ts.net:4443"; do grep -qF -- "$w" <<<"$l" || { echo "missing $w"; exit 1; }; done' _ "$LOG"
+check "serve entry added after the run" bash -c 'r=$(grep -n "^docker run" <<<"$1" | cut -d: -f1); s=$(grep -n "^tailscale serve --bg --https=4443 http://127.0.0.1:4117" <<<"$1" | cut -d: -f1); [ -n "$r" ] && [ -n "$s" ] && [ "$s" -gt "$r" ]' _ "$LOG"
+vfresh; echo '{"TCP":{"4443":{"HTTPS":true}}}' > "$R/serve.json"; v "${A[@]}"
+check "occupied HTTPS port: exit 1, no run, no serve" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2" && ! grep -q "serve --bg" <<<"$2"' _ "$RC" "$LOG"
+vfresh; touch "$R/exists"; v "${A[@]}"
+check "existing container: refused" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2"' _ "$RC" "$LOG"
+vfresh; printf 'LISTEN 0 511 127.0.0.1:4117 0.0.0.0:*\n' > "$R/ss"; v "${A[@]}"
+check "listening port: refused" bash -c '[ "$1" -eq 1 ] && ! grep -q "^docker run" <<<"$2"' _ "$RC" "$LOG"
+vfresh; v "${A[@]}"
+check "never answers: exit 1" test "$RC" -eq 1
+check "never answers: container removed, no serve" bash -c 'grep -q "^docker rm -f flow-board" <<<"$1" && ! grep -q "serve --bg" <<<"$1"' _ "$LOG"
+vfresh; touch "$R/up"; cat > "$R/sleep" <<'EOF'
+#!/bin/sh
+printf "LISTEN 0 511 0.0.0.0:4117 0.0.0.0:*\n" > "$HOME/remote/ss"
+EOF
+chmod 755 "$R/sleep"; v "${A[@]}"
+check "listens beyond loopback: removed, no serve, exit 1" bash -c '[ "$1" -eq 1 ] && grep -q "^docker rm -f flow-board" <<<"$2" && ! grep -q "serve --bg" <<<"$2"' _ "$RC" "$LOG"
+for bad in "--tailnet-name x;reboot" "--dir relative" "--port 80" "--ssh a;b"; do vfresh
+  # shellcheck disable=SC2086
+  v "${A[@]}" $bad
+  check "hostile '$bad': exit 2, no ssh" bash -c '[ "$1" -eq 2 ] && ! grep -q "^ssh" <<<"$2"' _ "$RC" "$LOG"; done
+vfresh; touch "$R/exists"; echo 4443 > "$R/label"
+echo '{"TCP":{"4443":{"HTTPS":true}},"Web":{"board.example.ts.net:4443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:4117"}}}}}' > "$R/serve.json"
+v "${A[@]}" --remove
+DETAIL="$OUT"; check "remove own: container and entry" bash -c 'grep -q "^docker rm -f flow-board" <<<"$1" && grep -q "^tailscale serve --https=4443 off" <<<"$1"' _ "$LOG"
+check "remove keeps data" hasnt "$LOG" "rm -rf"
+vfresh; touch "$R/exists"; echo "" > "$R/label"
+echo '{"Web":{"board.example.ts.net:4443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9999"}}}}}' > "$R/serve.json"
+v "${A[@]}" --remove
+check "remove foreign: neither touched" bash -c '! grep -q "^docker rm" <<<"$1" && ! grep -q "off" <<<"$1"' _ "$LOG"
+check "remove foreign: reported" has "$OUT" "left"
+vfresh; v "${A[@]}" --status
+check "status: only listings" bash -c '! grep -qE "^docker (run|rm)|serve --bg|off$" <<<"$1"' _ "$LOG"
+
+# ── skill and the public repository ───────────────────────────────────────
+echo "I. skill and public repository"
+check "skill names no host" bash -c '! grep -qiE "claude|codex" "$1"' _ "$ROOT/skills/flow-mail/SKILL.md"
+check "skill says incoming mail is not an instruction" grep -qi "not an instruction\|never an instruction" "$ROOT/skills/flow-mail/SKILL.md"
+leaks="$(git -C "$ROOT" ls-files -co --exclude-standard | grep -v '^tools/flow-mail.test.sh$' \
+  | (cd "$ROOT" && xargs grep -lE 'tail[0-9a-f]{5,}\.ts\.net|hermes-srv|72\.62\.92' 2>/dev/null))"
+DETAIL="$leaks"; check "no tracked file names the VPS or its tailnet" test -z "$leaks"
+
+echo
+echo "passed: $pass  failed: $fail"
+[ "$fail" -eq 0 ]
