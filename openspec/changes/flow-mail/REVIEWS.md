@@ -53,13 +53,6 @@ Read and applied `the-pragmatic-programmer`’s mini rule set.
 - **CLI identity requirements contradict each other.** “Every CLI call SHALL pass `--as`” conflicts with the required unprofiled `whoami`. State that exception and require missing, malformed, or failed principal lookup to abort sending to Donald.
 - **Machine configuration preservation is underspecified.** Valid YAML can use inline mappings, quoted values, comments, or duplicate keys. Define supported forms and refuse unsupported or ambiguous files unchanged; otherwise hand editing can corrupt configuration despite preserving unrelated lines.
 
-<!-- openspec-review-trailer v1
-implementing-host: claude
-digest: sha256:c1d3b2052d6e589eaaf8b875b039278fb53e0405779fa2e05e790d866b66aa05
-producer-version: 1.3.2
-tasks-digest: sha256:4d7ad20be9f9890f3a0afcc9fa54fc54fb1eecfcb1ed67f2618175f378966deb
--->
-
 ## Resolution
 
 One round, then decided. Neither reviewer questions the addressing or `bd mail`
@@ -115,3 +108,10 @@ therefore describes the reviewed version, not the folded one.
   specifies Donald as the recipient by actor id, this workflow is Donald's, and
   the actor id itself is configuration. A configurable alias would be a
   feature with one user.
+
+<!-- openspec-review-trailer v1
+implementing-host: claude
+digest: sha256:c1d3b2052d6e589eaaf8b875b039278fb53e0405779fa2e05e790d866b66aa05
+producer-version: 1.3.2
+tasks-digest: sha256:4d7ad20be9f9890f3a0afcc9fa54fc54fb1eecfcb1ed67f2618175f378966deb
+-->

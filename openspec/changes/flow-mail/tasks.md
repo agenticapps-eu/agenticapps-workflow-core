@@ -6,10 +6,10 @@ task covers every scenario of the requirement it names.
 
 ## 1. Tests first (RED)
 
-- [ ] 1.1 `tools/flow-stubs/vb`: logs every call to `$FAKE_LOG`, answers
+- [x] 1.1 `tools/flow-stubs/vb`: logs every call to `$FAKE_LOG`, answers
       `whoami --json`, `post`, `reply`, `read`, `inbox`, `inbox follow` and
       `inbox mark` from canned output, and fails with `$FAKE_VB_FAIL`.
-- [ ] 1.2 `tools/flow-mail.test.sh`, provider: the provider is called with
+- [x] 1.2 `tools/flow-mail.test.sh`, provider: the provider is called with
       bd's argv; help; CLI missing; jq missing; unknown verb; text starting
       with `-` goes to stdin; no URL; Donald from whoami, and a failed or empty
       whoami aborting; `mail: off` for the repo (send, read, reply, inbox,
@@ -23,7 +23,7 @@ task covers every scenario of the requirement it names.
       caller labels kept; inbox, `--change`, `--all`; framing line; read then
       mark, failed read not marked; reply; hostile ids; CLI failure passed
       through.
-- [ ] 1.3 Same file, mail binder (stub `node` and `npm`): fresh machine;
+- [x] 1.3 Same file, mail binder (stub `node` and `npm`): fresh machine;
       provider not published; `$HOME` with a space; other keys byte-identical
       after bind and remove; twice is once (no backup, no reinstall); foreign
       delegate exit 1 unchanged, and left by `--remove`; flow-style and
@@ -31,7 +31,7 @@ task covers every scenario of the requirement it names.
       recognised; symlinked file written through with its mode; old Node,
       missing Node and failing npm exit 0 unchanged; `--check` writes nothing;
       backup mode 600; `--remove` round-trip.
-- [ ] 1.4 Same file, VPS script against a stub `ssh` that runs the remote
+- [x] 1.4 Same file, VPS script against a stub `ssh` that runs the remote
       script with stub `docker`, `tailscale`, `ss` and `curl`: listings first
       and last; occupied HTTPS port, existing container and listening port
       refuse without `docker run`; a board that never answers is removed and
@@ -39,23 +39,25 @@ task covers every scenario of the requirement it names.
       `--remove` touches only a labelled `flow-board` and a serve entry that
       proxies to the port, and keeps the data directory; `--status` changes
       nothing.
-- [ ] 1.5 Same file: the skill scan; no tracked file names a `ts.net` host
+- [x] 1.5 Same file: the skill scan; no tracked file names a `ts.net` host
       other than a placeholder, or an IPv4 address in the new files.
-- [ ] 1.6 `tools/install.test.sh`: the mail binder is called right after
+- [x] 1.6 `tools/install.test.sh`: the mail binder is called right after
       the flow binder; a failing mail binder makes the install exit
       1; `--check` calls its `--check`; the budget is 221.
-- [ ] 1.7 Run all of them and see each new case fail for the right reason.
+- [x] 1.7 Run all of them and see each new case fail for the right reason.
 
 ## 2. Implementation (GREEN)
 
-- [ ] 2.1 `reference-implementations/flow/flow-mail`.
-- [ ] 2.2 `reference-implementations/flow-mail/bind-flow-mail.sh` and
+- [x] 2.1 `reference-implementations/flow/flow-mail`.
+- [x] 2.2 `reference-implementations/flow-mail/bind-flow-mail.sh` and
       `mail.example.yaml`.
-- [ ] 2.3 `reference-implementations/flow-mail/board-vps.sh`.
-- [ ] 2.4 `install.sh`: two lines.
-- [ ] 2.5 `skills/flow-mail/SKILL.md`.
-- [ ] 2.6 ADR-0035; `CHANGELOG.md`; `reference-implementations/README.md`.
-- [ ] 2.7 All tests green, `shellcheck` clean on every new script.
+- [x] 2.3 `reference-implementations/flow-mail/board-vps.sh`.
+- [x] 2.4 `install.sh`: two lines.
+- [x] 2.5 `skills/flow-mail/SKILL.md`.
+- [x] 2.6 ADR-0035; `CHANGELOG.md`; `tools/flow-mail.test.sh` in CI.
+      `reference-implementations/README.md` has no flow section, so it is
+      unchanged.
+- [x] 2.7 All tests green, `shellcheck` clean on every new script.
 
 ## 3. Live (stage 1 acceptance)
 

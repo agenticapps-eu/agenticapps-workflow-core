@@ -191,6 +191,7 @@ jobs:
         run: |
           bash tools/flow-bind.test.sh
           bash tools/flow-scripts.test.sh
+          bash tools/flow-mail.test.sh
 
       - name: Test the AGENTS.md conformance harness, both directions
         # This harness scores a host repo's shared instruction file. Core has
