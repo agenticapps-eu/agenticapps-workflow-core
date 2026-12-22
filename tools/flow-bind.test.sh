@@ -141,6 +141,7 @@ fresh; mkdir -p "$H/.codex"; echo '{"hooks":{"SessionStart":{"a":1}}}' > "$(CX)"
 check "incompatible: exit 1" test "$RC" -eq 1
 check "incompatible: untouched" test "$(cat "$(CX)")" = "$b"
 fresh; mkdir -p "$H/.claude"; echo '{"hooks":{"UserPromptSubmit":{"a":1}}}' > "$(CS)"; b="$(cat "$(CS)")"; bind --host claude
+# shellcheck disable=SC2016  # $1-$3 are the inner shell's
 check "non-array UserPromptSubmit: exit 1, untouched" bash -c '[ "$1" -eq 1 ] && [ "$(cat "$2")" = "$3" ]' _ "$RC" "$(CS)" "$b"
 
 echo "G. --check reports, writes nothing"

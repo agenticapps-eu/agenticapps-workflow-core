@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-mail-ui — Donald's pane on his inbox: his own mentions and threads, as
+# himself (no profile).
+#
+#   flow-mail-ui                      the list in fzf: enter reads and marks read,
+#                                     ctrl-r replies, ctrl-a all, ctrl-u unread
+#   flow-mail-ui --list [--all]       the lines fzf shows
+#   flow-mail-ui --preview <id> | --open <id> | --reply <id>
+#
+# fzf runs the last three with the selected thread id; each checks the id again
+# before any CLI call. A reply is written in $EDITOR (else vi), in a file only
+# Donald can read, and nothing is sent when it is empty. Started from Rex
+# without a login shell, PATH may lack Homebrew, so its directories are added.
+set -uo pipefail
+. "$(dirname "$0")/flow-lib"
+
+IFS=: read -ra extra <<<"${FLOW_MAIL_UI_PATH-/opt/homebrew/bin:/usr/local/bin}"
+for d in "${extra[@]+"${extra[@]}"}"; do
+  [ -d "$d" ] && case ":$PATH:" in *":$d:"*) ;; *) PATH="$PATH:$d" ;; esac
+done
+
+die() { echo "flow-mail-ui: $1" >&2; exit "${2:-1}"; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required and is not on PATH"; }
+id_arg() { valid_id "${1:-}" || die "bad thread id '${1:-}'" 2; }
+ready() {
+  need jq
+  [ -x "$MAIL_VB" ] || die "the board CLI is not installed at $MAIL_VB"
+  URL="$(mail_conf url)"; [ -n "$URL" ] || die "no board configured: set url: in $MAIL_CONF"
+}
+board() { "$MAIL_VB" "$@" --url "$URL"; }
+
+list() {
+  local args=(inbox --json); [ "${1:-}" = --all ] || args+=(--unread)
+  board "${args[@]}" | jq -r '
+    (.items // [])[]? | select(type == "object")
+    | (.thread | tostring) as $t | select($t | test("^[0-9]{1,12}$"))
+    | (.last.by.profile? // "?" | tostring | gsub("[^A-Za-z0-9_.-]"; "") | .[0:40]) as $p
+    | (.first.text? // "" | tostring | split("\n")[0] | gsub("[[:cntrl:]]"; "") | .[0:60]) as $s
+    | "\($t)\t#\($t)\t\(if (.unread // 0) > 0 then "*" else " " end) \($p)\t\($s)"'
+}
+
+case "${1:-}" in
+  --list) ready; list "${2:-}"; exit ;;
+  --preview) id_arg "${2:-}"; ready; board read "$2"; exit ;;
+  --open)
+    id_arg "${2:-}"; ready
+    out="$(board read "$2")" || { echo "$out"; die "could not read thread $2"; }
+    printf '%s\n' "$out" | "${PAGER:-less}"
+    board inbox mark "$2" >/dev/null; exit ;;
+  --reply)
+    id_arg "${2:-}"; ready
+    tmp="$(mktemp)" || die "could not create a temporary file"
+    trap 'rm -f "$tmp"' EXIT; trap 'exit 1' INT TERM HUP
+    chmod 600 "$tmp"
+    "${EDITOR:-vi}" "$tmp" || die "the editor failed; nothing sent"
+    [ -n "$(tr -d '[:space:]' < "$tmp")" ] || { echo "empty reply; nothing sent"; exit 0; }
+    board reply "$2" --file "$tmp"; exit ;;
+  "") ;;
+  *) die "unknown argument $1" 2 ;;
+esac
+
+need fzf; ready
+self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"; q="$(printf '%q' "$self")"
+list | fzf --delimiter='\t' --with-nth=2.. --no-sort --reverse \
+  --header 'enter read | ctrl-r reply | ctrl-a all | ctrl-u unread | esc quit' \
+  --preview "$q --preview {1}" \
+  --bind "enter:execute($q --open {1})+reload($q --list)" \
+  --bind "ctrl-r:execute($q --reply {1})+reload($q --list)" \
+  --bind "ctrl-a:reload($q --list --all)" \
+  --bind "ctrl-u:reload($q --list)"

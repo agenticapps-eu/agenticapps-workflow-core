@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016  # literal $ strings are intended
+# shellcheck disable=SC2016,SC2155  # literal $ strings are intended; an export of a $(...) fails its own check
 # flow-mail.test.sh — the mail provider, the mail binder and the VPS script,
 # test-first (flow-mail tasks 1.2-1.5).
 #
@@ -315,13 +315,14 @@ for j in 'not json' '[1]' '{"items":"x"}'; do fresh; export FAKE_VB_JSON="$j"; f
   check "odd output '$j': silent" silent; done
 
 echo "N. notify: deadlines cover the process tree"
-alive() { local p; for p in $(cat "$1" 2>/dev/null); do kill -0 "$p" 2>/dev/null && return 0; done; return 1; }
+alive() { local p; while read -r p; do kill -0 "$p" 2>/dev/null && return 0; done < "$1"; return 1; }
 fresh; export FAKE_VB_HANG=--unread FAKE_PIDS="$H/pids"; t0="$(now)"; fm notify --new; t1="$(now)"
 DETAIL="$(awk -v a="$t0" -v b="$t1" 'BEGIN{print b-a " s"}')"
 check "hanging CLI, --new: back within 1.5 s (+0.25 s start-up)" awk -v a="$t0" -v b="$t1" 'BEGIN{exit !(b-a <= 1.75)}'
 check "hanging CLI: silent" silent
 for _ in 1 2 3 4 5 6 7 8 9 10; do alive "$FAKE_PIDS" || break; sleep 0.1; done
-check "hanging CLI: CLI and its child are gone" bash -c '! { for p in $(cat "$1"); do kill -0 "$p" 2>/dev/null && exit 0; done; exit 1; }' _ "$FAKE_PIDS"
+gone() { ! alive "$1"; }
+check "hanging CLI: CLI and its child are gone" gone "$FAKE_PIDS"
 check "hanging CLI: both pids were recorded" test "$(wc -l < "$FAKE_PIDS")" -ge 2
 fresh; export FAKE_VB_HANG=follow FAKE_PIDS="$H/pids"; t0="$(now)"; fm notify; t1="$(now)"
 DETAIL="$(awk -v a="$t0" -v b="$t1" 'BEGIN{print b-a " s"}')"
