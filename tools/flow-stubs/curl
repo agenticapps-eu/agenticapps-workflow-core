@@ -1,0 +1,6 @@
+#!/bin/sh
+# Test stub for curl, the board probe. Logs "curl <args>" to $FAKE_LOG; exits 7
+# (could not connect) when $FAKE_CURL_FAIL is set, else 0 (any HTTP answer).
+echo "curl $*" >> "${FAKE_LOG:-/dev/null}"
+[ -z "${FAKE_CURL_FAIL:-}" ] || exit 7
+exit 0

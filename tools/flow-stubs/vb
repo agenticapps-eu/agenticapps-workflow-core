@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
 # Test stub for the board CLI `vb`. Logs "vb <args>" to $FAKE_LOG, and the
-# stdin of post and reply as "vb-stdin <text>" with newlines shown as \n.
+# text of post and reply (stdin for --file -, else the file) as
+# "vb-stdin <text>" with newlines shown as \n.
 #   FAKE_VB_FAIL=<word>        exit 1 when <word> is among the arguments
 #   FAKE_VB_PRINCIPAL=<id>     whoami's principal; EMPTY prints {}
 #   FAKE_VB_JSON=<json>        what inbox --json prints
+#   FAKE_VB_HANG=<word>        when <word> is among the arguments, start a child
+#                              that holds stdout, write both pids to
+#                              $FAKE_PIDS, and never return
 set -uo pipefail
 echo "vb $*" >> "${FAKE_LOG:-/dev/null}"
 for a in "$@"; do
   if [ -n "${FAKE_VB_FAIL:-}" ] && [ "$a" = "$FAKE_VB_FAIL" ]; then
     echo "error: board unreachable" >&2; exit 1
   fi
+  if [ -n "${FAKE_VB_HANG:-}" ] && [ "$a" = "$FAKE_VB_HANG" ]; then
+    sleep 30 & echo "$!" >> "${FAKE_PIDS:-/dev/null}"
+    echo "$$" >> "${FAKE_PIDS:-/dev/null}"
+    sleep 30; exit 0
+  fi
 done
+file=-; prev=""; for a in "$@"; do [ "$prev" = --file ] && file="$a"; prev="$a"; done
 case "${1:-}" in
   whoami)
     if [ "${FAKE_VB_PRINCIPAL:-}" = EMPTY ]; then echo '{}'
     else printf '{"principal":"%s"}\n' "${FAKE_VB_PRINCIPAL:-tailscale:user:owner}"; fi ;;
   post | reply)
-    printf 'vb-stdin %s\n' "$(cat | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" >> "${FAKE_LOG:-/dev/null}"
+    if [ "$file" = - ]; then text="$(cat)"; else text="$(cat "$file")"; fi
+    printf 'vb-stdin %s\n' "$(printf '%s' "$text" | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" >> "${FAKE_LOG:-/dev/null}"
     echo '{"message":{"id":"42"},"outcome":"posted"}' ;;
   read)
     case "${2:-}" in
