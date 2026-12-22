@@ -51,8 +51,22 @@ repo_field() {
 # ticket_pattern <repo> — `ticket_pattern`, falling back to the older `id_pattern`.
 ticket_pattern() { local p; p="$(repo_field "$1" ticket_pattern)"; [ -n "$p" ] || p="$(repo_field "$1" id_pattern)"; printf '%s' "$p"; }
 
-valid_change() { printf '%s' "$1" | grep -Eqx '[a-z0-9][a-z0-9._-]{0,62}'; }
-valid_word()   { printf '%s' "$1" | grep -Eqx '[A-Za-z0-9_.-]+'; }
+# Whole-string checks: grep -x matches line by line, so "7<newline>rm" would pass it.
+valid_change() { [[ "$1" =~ ^[a-z0-9][a-z0-9._-]{0,62}$ ]]; }
+valid_id()     { [[ "$1" =~ ^[0-9]{1,12}$ ]]; }
+
+# Mail: the board CLI, ~/.config/flow/mail.yaml (url:, donald:), and one key
+# of it. Read by flow-mail and flow-mail-ui.
+MAIL_VB="${FLOW_MAIL_VB:-$HOME/.agenticapps/board/node_modules/.bin/vb}"
+MAIL_CONF="${FLOW_MAIL_YAML:-$HOME/.config/flow/mail.yaml}"
+mail_conf() {
+  [ -f "$MAIL_CONF" ] || return 0
+  awk -v k="$1:" '$1 == k {
+    sub(/^[^:]*:[ \t]*/, ""); sub(/[ \t]+#.*$/, ""); sub(/[ \t]+$/, "")
+    if ($0 ~ /^".*"$/ || $0 ~ /^'"'"'.*'"'"'$/) $0 = substr($0, 2, length($0) - 2)
+    print; exit }' "$MAIL_CONF"
+}
+valid_word()   { [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]]; }
 # valid_ticket <id> <pattern> — against the repo's pattern when it has one.
 valid_ticket() { if [ -n "$2" ]; then printf '%s' "$1" | grep -Eqx -- "$2"; else printf '%s' "$1" | grep -Eqx '[A-Za-z0-9_-]+'; fi; }
 

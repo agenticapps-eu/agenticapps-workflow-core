@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-session-prompt --host <claude|codex> — UserPromptSubmit hook for flow.
+#
+# Reads cwd and session_id from the hook payload on stdin. In a repository with
+# a store under ~/.beads-stores/<repo>, prints `flow-mail notify --new` for the
+# profile <host>-<repo>: new unread mail, named once per session, never its
+# text. Prints nothing anywhere else or on any failure, never a decision, never
+# a line that starts like JSON, and always exits 0.
+set -u
+. "$(dirname "$0")/flow-lib"
+host=""
+while [ $# -gt 0 ]; do
+  case "$1" in --host) host="${2:-}"; shift; [ $# -gt 0 ] && shift ;; *) shift ;; esac
+done
+case "$host" in claude | codex) ;; *) exit 0 ;; esac
+command -v jq >/dev/null 2>&1 || exit 0
+input="$(cat 2>/dev/null || true)"
+field() { printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty | strings' 2>/dev/null; }
+cwd="$(field cwd)"; [ -n "$cwd" ] || exit 0
+sid="$(field session_id)"
+main="$(repo_main "$cwd")" || exit 0
+repo="${main##*/}"
+[ -d "$FLOW_STORES/$repo" ] || exit 0
+
+args=(notify --new); [[ "$sid" =~ ^[A-Za-z0-9_-]{1,80}$ ]] && args+=(--session "$sid")
+out="$(cd "$cwd" && FLOW_MAIL_PROFILE="$host-$repo" "$FLOW_BIN/flow-mail" "${args[@]}" 2>/dev/null)"
+case "$out" in flow-mail:*) printf '%s\n' "$out" ;; esac
+exit 0

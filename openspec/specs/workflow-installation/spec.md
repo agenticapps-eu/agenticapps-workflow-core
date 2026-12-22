@@ -357,9 +357,9 @@ failure on a machine that is in exactly the intended state.
 The installer SHALL NOT create or modify any file a host reads as
 configuration, with one exception: it SHALL call
 `reference-implementations/flow/bind-flow.sh` once with the requested hosts.
-That binder may write the flow SessionStart and SessionEnd groups into
-`~/.claude/settings.json` and `~/.codex/hooks.json`, and nothing else
-(ADR-0034). Apart from that call, a host receives skill bindings and nothing
+That binder may write the flow SessionStart, SessionEnd and UserPromptSubmit
+groups into `~/.claude/settings.json` and `~/.codex/hooks.json`, and nothing
+else (ADR-0034, ADR-0036). Apart from that call, a host receives skill bindings and nothing
 else. `install.sh --check` SHALL call the binder's `--check`, which writes
 nothing.
 
@@ -383,8 +383,8 @@ flag, and a Tier 2 dependency.
 
 The flow hooks bring back two of those costs, a JSON merge and `jq`, and they
 are accepted for a reason the gate hook never had. The flow hooks enforce
-nothing. They carry a change's state into a session and release its lock when
-the session ends, and no git or CI surface runs at those moments. The merge is
+nothing. They carry a change's state and new mail into a session and release
+its lock when the session ends, and no git or CI surface runs at those moments. The merge is
 bounded: the binder owns exact entries, appends, backs up, writes atomically,
 and can be removed. `jq` is still not a Tier 1 dependency: without it, the flow
 hooks are reported as not bound and the install succeeds.

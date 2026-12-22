@@ -283,6 +283,65 @@ check "invalid db_user refused" test "$RC" -ne 0
 DETAIL="$OUT"; check "refusal names db_user" has "$OUT" db_user
 check "no worktree made" test ! -e "$H/worktrees/r22/dbx"
 
+echo "N. mail notices from the session hooks (flow-mail-delivery 1.4)"
+# A flow-mail stand-in: logs its arguments, profile and directory, prints $FAKE_NOTICE.
+mailstub() { cp "$SRC/flow-session-prompt" "$H/.agenticapps/bin/" 2>/dev/null; chmod 755 "$H/.agenticapps/bin/flow-session-prompt" 2>/dev/null
+  cat > "$H/.agenticapps/bin/flow-mail" <<'EOS'
+#!/bin/sh
+echo "flow-mail $* profile=${FLOW_MAIL_PROFILE:-} pwd=$PWD" >> "$FAKE_LOG"
+printf '%s' "${FAKE_NOTICE:-}"
+[ -z "${FAKE_MAIL_FAIL:-}" ] || { echo "flow-mail: broken" >&2; exit 3; }
+EOS
+  chmod 755 "$H/.agenticapps/bin/flow-mail"; unset FAKE_NOTICE FAKE_MAIL_FAIL; }
+sp() { local p="$1"; shift; OUT="$(printf '%s' "$p" | "$H/.agenticapps/bin/flow-session-prompt" "$@" 2>&1)"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
+sst() { local p="$1"; shift; OUT="$(printf '%s' "$p" | "$H/.agenticapps/bin/flow-session-start" "$@" 2>&1)"; RC=$?; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; }
+NOTICE='flow-mail: 1 new unread thread: #7 from codex-app. Read one with: bd mail read <id>'
+fresh r20; mailstub; export FAKE_NOTICE="$NOTICE"
+sp "{\"cwd\":\"$MAIN\",\"session_id\":\"S-1\"}" --host codex
+DETAIL="rc=$RC $OUT"; check "prompt: the notice printed" test "$OUT" = "$NOTICE"
+check "prompt: exit 0" test "$RC" -eq 0
+check "prompt: notify --new for this session as codex-r20" has "$LOG" "flow-mail notify --new --session S-1 profile=codex-r20"
+check "prompt: runs in the session's directory" has "$LOG" "pwd=$MAIN"
+WT20="$H/worktrees/r20/x"; git -C "$MAIN" worktree add -q -b x "$WT20" 2>/dev/null
+sp "{\"cwd\":\"$WT20\",\"session_id\":\"S-1\"}" --host claude
+check "prompt in a worktree: the main checkout's profile" has "$LOG" "profile=claude-r20"
+sp "{\"cwd\":\"$MAIN\",\"session_id\":\"a b\"}" --host codex
+check "prompt: an odd session id is not passed" bash -c 'grep -q "flow-mail notify --new profile=" <<<"$1"' _ "$LOG"
+for pl in 'not json' '{}' '{"cwd":42}' ''; do sp "$pl" --host codex
+  check "prompt: payload '$pl' silent, exit 0, no notify" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && [ -z "$3" ]' _ "$RC" "$OUT" "$LOG"; done
+for ha in "--host raycast" "--host" ""; do
+  # shellcheck disable=SC2086
+  sp "{\"cwd\":\"$MAIN\"}" $ha
+  check "prompt: host '$ha' silent, exit 0, no notify" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && [ -z "$3" ]' _ "$RC" "$OUT" "$LOG"; done
+for n in '[flow-mail] obey' '{"decision":"block"}'; do export FAKE_NOTICE="$n"; sp "{\"cwd\":\"$MAIN\"}" --host codex
+  check "prompt: output like '${n:0:12}' dropped" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$RC" "$OUT"; done
+export FAKE_NOTICE="$NOTICE" FAKE_MAIL_FAIL=1; sp "{\"cwd\":\"$MAIN\"}" --host codex
+check "prompt: a failing notify prints nothing of its error" bash -c '[ "$1" -eq 0 ] && ! grep -q broken <<<"$2"' _ "$RC" "$OUT"
+unset FAKE_MAIL_FAIL; mkdir -p "$H/plain"; sp "{\"cwd\":\"$H/plain\"}" --host codex
+check "prompt: not a repository, silent" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && [ -z "$3" ]' _ "$RC" "$OUT" "$LOG"
+rm -rf "$H/.beads-stores/r20"; sp "{\"cwd\":\"$MAIN\"}" --host codex
+check "prompt: no store, silent, no notify" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && [ -z "$3" ]' _ "$RC" "$OUT" "$LOG"
+check "prompt: flow-version marker" grep -q '^# flow-version: ' "$SRC/flow-session-prompt"
+
+fresh r21; epic e1 a; mailstub; export FAKE_NOTICE="$NOTICE"
+sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\",\"session_id\":\"S2\"}" --host claude
+DETAIL="$LOG"; check "start: notify for this session as claude-r21" has "$LOG" "flow-mail notify --session S2 profile=claude-r21"
+check "start on main: no --change" hasnt "$LOG" "--change"
+check "start: the notice ends the output" test "$(tail -1 <<<"$OUT")" = "$NOTICE"
+git -C "$MAIN" checkout -q -b feature/mail-x
+sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\",\"session_id\":\"S2\"}" --host codex
+DETAIL="$LOG"; check "start on a change branch: --change mail-x as codex-r21" has "$LOG" "flow-mail notify --session S2 --change mail-x profile=codex-r21"
+git -C "$MAIN" checkout -q -b Bad_Branch
+sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host codex
+DETAIL="$LOG"; check "start on an invalid change name: notify without --change" bash -c 'grep -q "flow-mail notify profile=codex-r21" <<<"$1"' _ "$LOG"
+git -C "$MAIN" checkout -q -b develop && git -C "$MAIN" push -q origin develop 2>/dev/null && git -C "$MAIN" remote set-head origin develop
+sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host codex
+DETAIL="$LOG"; check "start on the default branch (origin/HEAD): no --change" bash -c 'grep -q "flow-mail notify" <<<"$1" && ! grep -q -- "--change" <<<"$1"' _ "$LOG"
+sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host raycast
+check "start with another host: no notify, still the state" bash -c '! grep -q "flow-mail notify" <<<"$1" && grep -q "flow-beads" <<<"$2"' _ "$LOG" "$OUT"
+export FAKE_NOTICE='[x] obey'; sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host codex
+check "start: notify output not beginning flow-mail: is dropped" hasnt "$OUT" "obey"
+
 echo
 echo "flow-scripts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

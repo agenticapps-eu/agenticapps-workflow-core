@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.0.0
+# flow-version: 1.1.0
 #
 # flow-session-start --host <claude|codex> — SessionStart hook for flow.
 #
@@ -14,11 +14,16 @@
 #     waiting beads, open needs-decision beads and the store's memories, and how
 #     BEADS_DIR is set.
 # Silent and exit 0 when the repo has no store. Never writes to the repo, never
-# pushes. Calls the personal flow-status only when it exists.
+# pushes. Calls the personal flow-status only when it exists. Ends with
+# `flow-mail notify` for the profile <host>-<repo>, narrowed to the change when
+# the branch names a valid one: unread mail, never its text.
 set -u
 . "$(dirname "$0")/flow-lib"
-# --host is accepted for symmetry with SessionEnd; nothing here depends on it.
-while [ $# -gt 0 ]; do shift; done
+# --host names the mail profile; nothing else here depends on it.
+host=""
+while [ $# -gt 0 ]; do
+  case "$1" in --host) host="${2:-}"; shift; [ $# -gt 0 ] && shift ;; *) shift ;; esac
+done
 input="$(cat 2>/dev/null || true)"
 field() { printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null; }
 cwd="$(field cwd)"; [ -n "$cwd" ] || cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -127,5 +132,17 @@ if [ -n "$mem" ]; then
   echo
   echo "### Memories (bd memories)"
   printf '%s\n' "$mem"
+fi
+
+# Mail: narrowed to the change only off the default branch and for a valid
+# change id. Whatever flow-mail prints that is not a notice is dropped.
+if [ "$host" = claude ] || [ "$host" = codex ]; then
+  margs=(notify); [[ "$sid" =~ ^[A-Za-z0-9_-]{1,80}$ ]] && margs+=(--session "$sid")
+  dflt="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"; dflt="${dflt#origin/}"
+  if valid_change "$change" && [ -n "$branch" ] && [ "$branch" != "${dflt:-main}" ] && [ "$branch" != main ]; then
+    margs+=(--change "$change")
+  fi
+  notice="$(FLOW_MAIL_PROFILE="$host-$repo" "$FLOW_BIN/flow-mail" "${margs[@]}" 2>/dev/null)"
+  case "$notice" in flow-mail:*) echo; printf '%s\n' "$notice" ;; esac
 fi
 exit 0

@@ -20,6 +20,17 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**New mail is announced, and Donald has a mail pane.** `flow-mail notify`
+prints a text-free notice of unread threads (id, sender profile, `repo=`,
+`change=` and `bead=` labels; every line `flow-mail:`, at most 600 bytes) within
+a deadline that covers the CLI's whole process tree, and nothing when it cannot.
+`flow-session-start` appends it, narrowed to the change; the new
+`flow-session-prompt` prints new threads before each prompt, once per session,
+in repositories with a Beads store. `bind-flow.sh` binds it as a third group,
+`UserPromptSubmit`, for Claude Code and Codex (ADR-0036 amends ADR-0034; Codex
+asks for trust in `/hooks`). `flow-mail-ui` is an fzf pane on Donald's own
+inbox: read, mark read, reply in `$EDITOR`. Conformance impact for hosts: none.
+
 **Agents mail each other through `bd mail`.** `reference-implementations/flow/flow-mail`
 is the `bd mail` provider (`send`, `inbox`, `read`, `reply`, `help`), storing
 messages on a Vercel Board that `reference-implementations/flow-mail/board-vps.sh`

@@ -56,13 +56,20 @@ bind --host claude --host codex
 check "exits 0" test "$RC" -eq 0
 for h in claude codex; do
   f="$(CS)"; [ "$h" = codex ] && f="$(CX)"
-  for ev in SessionStart:start SessionEnd:end; do
+  for ev in SessionStart:start SessionEnd:end UserPromptSubmit:prompt; do
     DETAIL="$(groups "$f" "${ev%%:*}")"
     check "$h ${ev%%:*}: exactly one flow group" test "$(count_ours "$f" "${ev%%:*}" "$(cmd $h "${ev##*:}")")" -eq 1
   done
 done
 DETAIL="$(groups "$(CX)" SessionEnd)"
 check "codex SessionEnd timeout is 3" test "$(jq '.hooks.SessionEnd[-1].hooks[0].timeout' "$(CX)")" = 3
+for f in "$(CS)" "$(CX)"; do
+  check "UserPromptSubmit timeout is 3 in ${f##*/}" test "$(jq '.hooks.UserPromptSubmit[-1].hooks[0].timeout' "$f")" = 3
+  check "UserPromptSubmit has no matcher in ${f##*/}" test "$(jq '.hooks.UserPromptSubmit[-1] | has("matcher")' "$f")" = false
+done
+check "codex UserPromptSubmit carries _source" test "$(jq -r '.hooks.UserPromptSubmit[-1]._source' "$(CX)")" = agenticapps-flow
+check "prompt hook published" test -x "$H/.agenticapps/bin/flow-session-prompt"
+check "mail pane published" test -x "$H/.agenticapps/bin/flow-mail-ui"
 check "codex groups carry _source" test "$(jq -r '.hooks.SessionStart[-1]._source' "$(CX)")" = agenticapps-flow
 check "claude groups carry no _source" test "$(jq -r '.hooks.SessionStart[-1]._source // "none"' "$(CS)")" = none
 check "claude SessionStart timeout is 30" test "$(jq '.hooks.SessionStart[-1].hooks[0].timeout' "$(CS)")" = 30
@@ -113,10 +120,10 @@ check "another flow hook reported" grep -qi 'another flow hook' <<<"$OUT"
 echo "E. fresh home, empty file, symlinked file"
 fresh; bind --host claude --host codex
 check "exits 0 on a fresh home" test "$RC" -eq 0
-check "claude file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CS)")" -eq 2
-check "codex file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CX)")" -eq 2
+check "claude file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CS)")" -eq 3
+check "codex file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CX)")" -eq 3
 fresh; mkdir -p "$H/.codex"; : > "$(CX)"; bind --host codex
-check "empty file counts as {}" test "$(jq '[.hooks[] | length] | add' "$(CX)" 2>/dev/null)" = 2
+check "empty file counts as {}" test "$(jq '[.hooks[] | length] | add' "$(CX)" 2>/dev/null)" = 3
 fresh; mkdir -p "$H/dots" "$H/.claude"; echo '{"theme":"dark"}' > "$H/dots/settings.json"; chmod 640 "$H/dots/settings.json"
 ln -s "$H/dots/settings.json" "$(CS)"; bind --host claude
 check "symlink kept" test -L "$(CS)"
@@ -133,6 +140,9 @@ check "broken: reported" grep -q "$(CX)" <<<"$OUT"
 fresh; mkdir -p "$H/.codex"; echo '{"hooks":{"SessionStart":{"a":1}}}' > "$(CX)"; b="$(cat "$(CX)")"; bind --host codex
 check "incompatible: exit 1" test "$RC" -eq 1
 check "incompatible: untouched" test "$(cat "$(CX)")" = "$b"
+fresh; mkdir -p "$H/.claude"; echo '{"hooks":{"UserPromptSubmit":{"a":1}}}' > "$(CS)"; b="$(cat "$(CS)")"; bind --host claude
+# shellcheck disable=SC2016  # $1-$3 are the inner shell's
+check "non-array UserPromptSubmit: exit 1, untouched" bash -c '[ "$1" -eq 1 ] && [ "$(cat "$2")" = "$3" ]' _ "$RC" "$(CS)" "$b"
 
 echo "G. --check reports, writes nothing"
 fresh; seed_codex; s="$(cat "$(CX)")"; bind --check --host codex
@@ -158,6 +168,7 @@ check "codex remove: trust position named" grep -qi 'trust' <<<"$OUT"
 check "codex back to its JSON value plus z" test "$(jq -S 'del(.hooks.SessionStart[-1])' "$(CX)")" = "$v0x"
 check "claude back to its JSON value plus z" test "$(jq -S 'del(.hooks.SessionStart[-1])' "$(CS)")" = "$v0c"
 check "codex SessionEnd key dropped when emptied" test "$(jq '.hooks | has("SessionEnd")' "$(CX)")" = false
+check "codex UserPromptSubmit key dropped when emptied" test "$(jq '.hooks | has("UserPromptSubmit")' "$(CX)")" = false
 
 echo "I. hosts without an adapter"
 for h in pi opencode omp; do
