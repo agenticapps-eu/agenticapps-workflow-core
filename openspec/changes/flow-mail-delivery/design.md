@@ -108,17 +108,56 @@ threads he is in.
 - a key: reply, written in `$EDITOR` on a temporary file and sent with
   `vb reply <thread> --file`.
 
-It needs `fzf` and says so when missing. Opening it in a pane is verified for
-the Rex CLI: `rex split --split=below -- ~/.agenticapps/bin/flow-mail-ui`.
-Donald's `init.lua` binds keys with `rex.bind(keys, action, args)` and defines
-actions with `rex.action{…}`; whether an action can start a command in a split
-is not yet measured. The report proposes a binding once it is, and nothing is
-written into `init.lua`.
+It needs `fzf` and says so when missing. From a shell it opens with
+`rex split --split=below -- ~/.agenticapps/bin/flow-mail-ui`.
+
+The key binding uses the Lua API Donald's rex-browser plugin already uses
+(`rex.layout.block` with a shell command, `rex.session.new_split`): a server
+action that opens the UI in a split beside the focused pane, bound to
+`ctrl+b>i` (inbox; `ctrl+b>m` is taken by move mode). The lines go into
+`~/.config/rex/init.lua` between `-- flow-mail-ui begin` and `-- flow-mail-ui
+end` markers, the same way rex-browser's lines sit there, so they can be found
+and removed. Donald adds them, or approves writing them, in the live step:
+
+```lua
+-- flow-mail-ui begin
+rex.action{
+  name  = "flow_mail_ui",
+  title = "flow-mail: inbox",
+  run   = function(ctx)
+    rex.session.new_split{
+      anchor_id  = ctx and ctx.block_id,
+      session_id = (ctx and ctx.session_id) or rex.session_id,
+      direction  = "horizontal", side = "after", ratio = 0.4, focus = true,
+      layout     = rex.layout.block{
+        flavor  = "com.superlogical.terminal.shell",
+        label   = "Mail",
+        options = { command = os.getenv("HOME") .. "/.agenticapps/bin/flow-mail-ui", shell = "none" },
+      },
+    }
+  end,
+}
+rex.bind("ctrl+b>i", "flow_mail_ui")
+-- flow-mail-ui end
+```
+
+Whether Rex's Lua has `os.getenv` is checked when the lines are tried; if not,
+the absolute path is written instead.
 
 ## D7 — Raycast and other hosts
 
-No hook. The order names Claude Code and Codex. Raycast Agents keeps what stage 1
-gives it.
+No hook, because Raycast Agents offers none and does not run Codex's (measured
+2026-12-22). It runs the Codex bundled with ChatGPT.app only as its model
+engine, started as `codex app-server --disable hooks --disable shell_tool …`
+with its own `CODEX_HOME` under `~/Library/Application Support/`, so
+`~/.codex/hooks.json` is never read. Raycast runs shell commands itself, as
+children of the app. Its settings folder holds no hook configuration, and its
+binaries name `UserPromptSubmit` only beside Codex protocol strings.
+
+So a Raycast session sees mail only when it asks (`bd mail inbox`), as in stage
+1. An instruction in Raycast's own settings ("at the start of a task in a
+repository with a Beads store, run `flow-mail notify`") would make that
+likelier but not certain. That is Donald's setting, not this change's.
 
 ## Risks
 
