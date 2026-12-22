@@ -365,9 +365,10 @@ OWNER='{"principal":"tailscale:user:owner"}'
 pfresh; export BEADS_DIR="$H/store"; bead core-12
 fp send donald -s "decide X" -m "details" --label repo=other --label k=v
 check "send donald: exit 0, one push" bash -c '[ "$1" -eq 0 ] && [ "$(grep -c "^curl " <<<"$2")" -eq 1 ]' _ "$RC" "$LOG"
-DETAIL="$LOG"; check "send donald: to the topic, bounded to 3 s" bash -c 'grep "^curl " <<<"$1" | grep -F -- "--max-time 3 " | grep -qF -- "$2"' _ "$LOG" "$NTFY"
+DETAIL="$LOG"; check "send donald: to the topic, bounded to 3 s" bash -c 'grep -q "^curl .*--max-time 3 " <<<"$1" && grep -qxF "curl-stdin url = \"$2\"" <<<"$1"' _ "$LOG" "$NTFY"
+DETAIL="$LOG"; check "send donald: the topic is not in curl's arguments" bash -c 'grep -q "^curl " <<<"$1" && ! grep "^curl " <<<"$1" | grep -qF -- "$2"' _ "$LOG" "$TOPIC"
 DETAIL="$LOG"; check "send donald: titled with the thread id" has "$(request)" "Title: flow-mail #42"
-DETAIL="$LOG"; check "send donald: body is profile and generated labels" grep -qxF "curl-stdin claude-core repo=core change=flow-mail bead=core-12" <<<"$LOG"
+DETAIL="$LOG"; check "send donald: body is profile and generated labels" has "$(request)" " --data-raw claude-core repo=core change=flow-mail bead=core-12 -K -"
 for w in "decide X" details repo=other k=v '@[' tailscale:; do
   DETAIL="$LOG"; check "send donald: '$w' not in the request" bash -c '[ -n "$1" ] && ! grep -qF -- "$2" <<<"$1"' _ "$(request)" "$w"; done
 check "send donald: posted before the push" bash -c 'p=$(grep -n "^vb post" <<<"$1" | cut -d: -f1); c=$(grep -n "^curl " <<<"$1" | cut -d: -f1); [ -n "$c" ] && [ "$p" -lt "$c" ]' _ "$LOG"
@@ -392,6 +393,9 @@ for t in '{}' 'not json' '[]' '"x"' "$(th "$OWNER" donald | sed 's/"12"/"99"/')"
   check "lookup prints '${t:0:40}': replied, one line, no push" no_push; done
 export FAKE_VB_THREAD="$(th '{}' app '{"principal":""}' '{"profile":"x"}' '"x"' null)"; fp reply 12 -m hi
 check "no principal: not Donald's" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && ! grep -q "^curl " <<<"$3"' _ "$RC" "$ERR" "$LOG"
+for by in '{"principal":123}' '{"principal":["o"]}' '{"principal":"o","profile":false}' '{"principal":"o","profile":0}'; do
+  export FAKE_VB_THREAD="$(th "$by" app "$by")"; fp reply 12 -m hi
+  check "malformed author $by: not Donald's" bash -c '[ "$1" -eq 0 ] && grep -q "^vb read 12" <<<"$2" && ! grep -q "^curl " <<<"$2"' _ "$RC" "$LOG"; done
 unset FAKE_VB_THREAD
 export FAKE_VB_FAIL=read; fp reply 12 -m hi; unset FAKE_VB_FAIL
 check "lookup fails: replied, one line, no push" no_push
@@ -413,6 +417,8 @@ for u in "http://ntfy.example/$TOPIC" https://ntfy.example/short "$NTFY?x=1" "$N
   pfresh "$u"; fp send donald -m hi; check "bad ntfy '$u': send warns once without the value" warned "$u"
   fp reply 12 -m hi;               check "bad ntfy '$u': reply warns once, no lookup" warned "$u"
   fp send app -m hi;               check "bad ntfy '$u': send app says nothing" quiet_none; done
+pfresh; printf 'write-out = "%%{url_effective}"\n' > "$H/.curlrc"; fp send donald -m hi
+check "a ~/.curlrc cannot print the topic" bash -c '[ "$1" -eq 0 ] && grep -q "^curl " <<<"$2" && ! grep -qF "$3" <<<"$4"' _ "$RC" "$LOG" "$TOPIC" "$OUT$ERR"
 pfresh; export FAKE_CURL_FAIL=1; fp send donald -m hi
 failed_push() { [ "$RC" -eq 0 ] && has "$OUT" "sent #42" && one_line && secret && hasnt "$ERR" "curl:"; }
 check "push fails: sent, one line, no topic" failed_push

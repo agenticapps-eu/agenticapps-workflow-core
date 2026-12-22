@@ -25,8 +25,9 @@ directly) is never pushed. A failed post pushes nothing.
 ## D3 — What the push carries
 
 ```
-curl -fs -o /dev/null --max-time 3 -H "Title: flow-mail #<thread-id>" \
-     -H "Tags: incoming_envelope" --data-binary @- "$ntfy" 2>/dev/null
+curl -q -fs -o /dev/null --max-time 3 -H "Title: flow-mail #<thread-id>" \
+     -H "Tags: incoming_envelope" --data-raw "<body>" -K - 2>/dev/null
+stdin: url = "<ntfy>"
 body: <profile> repo=<r> change=<c> bead=<b>
 ```
 
@@ -38,7 +39,9 @@ body: <profile> repo=<r> change=<c> bead=<b>
 - No subject, text, caller label or actor id. Public `ntfy.sh` sees the topic,
   the sender profile, repository and change names, and the time.
 - The response body (it repeats the topic) goes to `/dev/null`, curl's own
-  errors too. A failure prints only `flow-mail: push failed`.
+  errors too. `-q` keeps a `~/.curlrc` from printing the URL. The URL
+  goes in on stdin, so the process list doesn't show the topic. A failure
+  prints only `flow-mail: push failed`.
 
 ## D4 — Configuration and failure
 

@@ -33,6 +33,6 @@
 
 ## 4. Review, archive, ship
 
-- [ ] 4.1 Code review of the diff by codex (reviewer-cli.sh).
+- [x] 4.1 Code review of the diff by codex (reviewer-cli.sh).
 - [ ] 4.2 Archive; validate green.
 - [ ] 4.3 PR; logbook entry; order status.

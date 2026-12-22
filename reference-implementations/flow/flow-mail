@@ -226,7 +226,7 @@ donalds_thread() {
   deadline="$(perl -MTime::HiRes=time -e 'printf "%.3f", time + 1.5' 2>/dev/null)" && [ -n "$deadline" ] || return 2
   out="$(board read "$1" --json 2>/dev/null)" || return 2
   out="$(jq -rs --arg id "$1" '
-    def donald: (.by? // null) | type == "object" and ((.principal // "") != "") and ((.profile // "") == "");
+    def donald: (.by? // null) | type == "object" and (.principal | type == "string" and . != "") and (.profile == null or .profile == "");
     if length == 1 and (.[0].message.id | tostring) == $id and (.[0].message.by | type) == "object"
     then .[0] | .message.channel == "donald" or ([.message, .replies[]?] | any(donald))
     else error("not one thread") end' <<<"$out" 2>/dev/null)" || return 2
@@ -234,7 +234,8 @@ donalds_thread() {
 }
 
 # push <thread-id> — tell Donald's phone, after the mail is posted. The topic
-# is a secret: neither it nor curl's words are printed. Never fails the mail.
+# is a secret: it goes to curl on stdin, not as an argument, and neither it nor
+# curl's words are printed. Never fails the mail.
 push() {
   local ntfy l note="$profile"
   local re='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_.-]+)*/[A-Za-z0-9_-]{16,64}$'
@@ -245,8 +246,8 @@ push() {
     case $? in 1) return 0 ;; 2) echo "flow-mail: no push (thread lookup failed)" >&2; return 0 ;; esac
   fi
   for l in "${own[@]}"; do [ "$l" != --label ] && valid_word "${l#*=}" && note+=" $l"; done
-  valid_id "$1" && printf '%s' "$note" | curl -fs -o /dev/null --max-time 3 -H "Title: flow-mail #$1" \
-    -H "Tags: incoming_envelope" --data-binary @- "$ntfy" 2>/dev/null \
+  valid_id "$1" && printf 'url = "%s"\n' "$ntfy" | curl -q -fs -o /dev/null --max-time 3 -H "Title: flow-mail #$1" \
+    -H "Tags: incoming_envelope" --data-raw "$note" -K - 2>/dev/null \
     || echo "flow-mail: push failed" >&2
 }
 
