@@ -92,6 +92,6 @@ task covers every scenario of the requirement it names.
       container; an installed CLI of another version is replaced; the bd config
       is edited file to file so trailing blank lines survive. `cso` not run:
       the plugin security review covered the commits instead.
-- [ ] 4.2 `openspec archive flow-mail`; specs folded; validate green.
+- [x] 4.2 `openspec archive flow-mail`; specs folded; validate green.
 - [ ] 4.3 PR opened, not merged. Report to Donald; order status "Wartet auf
       Donald"; logbook entry linked in "Ergebnis".

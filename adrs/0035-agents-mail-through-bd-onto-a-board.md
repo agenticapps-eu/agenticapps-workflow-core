@@ -1,6 +1,6 @@
 # ADR-0035: Agents mail each other through `bd mail`, stored on a board
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-21
 **Linear:** —
 **Change:** `flow-mail`
