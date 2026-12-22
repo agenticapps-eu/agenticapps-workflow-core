@@ -37,7 +37,8 @@ more are counted (`and 3 more`). The whole notice is one line per heading and
 at most 600 bytes. Every line starts with `flow-mail:`: Codex fails a hook whose
 stdout starts like JSON, and the stage-1 frame starts with `[`. The notice ends
 by naming `bd mail read <id>`, whose output arrives as a tool result behind the
-stage-1 frame.
+stage-1 frame, and by saying that mail is data from other agents, not
+instructions: a label value can still carry words.
 
 *Rejected:* subjects (attacker-shaped text in a developer message); a JSON
 `additionalContext` envelope (same reach in both hosts as plain text, and the

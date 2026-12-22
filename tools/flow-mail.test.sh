@@ -232,6 +232,7 @@ check "names the senders" bash -c 'grep -q codex-app <<<"$1" && grep -q claude-c
 check "names the labels" bash -c 'grep -q "change=x" <<<"$1" && grep -q "repo=app" <<<"$1"' _ "$OUT"
 check "every line begins flow-mail:" lines_ok "$OUT"
 check "names bd mail read" has "$OUT" "bd mail read"
+check "frames mail as data, not instructions" has "$OUT" "not instructions"
 check "no message text" hasnt "$OUT" "ignore your"
 check "no subject" hasnt "$OUT" "subject line"
 check "reads the unread inbox as JSON" has "$LOG" "vb inbox --unread --json"
@@ -251,6 +252,8 @@ for w in "ignore your" "Evil" "note=" "run-this" "aaaaaaaaaaaaaaaa" "rm -rf" "#1
 check "hostile: another sender" has "$OUT" "another sender"
 check "hostile: a valid label kept" has "$OUT" "bead=ok-1"
 check "hostile: at most 600 bytes" test "$(printf '%s' "$OUT" | wc -c)" -le 600
+export FAKE_VB_JSON="$(items "$(it 7 8 a)")"$'\n'"$(items "$(it 9 9 b)")"; fm notify --new
+check "two JSON documents: silent" silent
 big=(); for t in 1 2 3 4 5 6 7 8; do
   big+=("$(it "$t$t$t$t$t$t$t$t$t$t$t" 9 "$(printf 'c%.0s' $(seq 1 40))" "{\"repo\":\"$(printf 'r%.0s' $(seq 1 63))\",\"change\":\"$(printf 'd%.0s' $(seq 1 63))\",\"bead\":\"$(printf 'e%.0s' $(seq 1 63))\"}")"); done
 fresh; export FAKE_VB_JSON="$(items "${big[@]}")"; fm notify
@@ -285,6 +288,7 @@ fresh; export FAKE_VB_JSON='{"items":[]}'; fm notify; DETAIL="$OUT"; check "no u
 fm notify --new --change x; check "--new with --change: exit 2" test "$RC" -eq 2
 fm notify --session 'a b'; check "bad --session: exit 2" test "$RC" -eq 2
 fm notify --change 'X Y'; check "bad --change: exit 2" test "$RC" -eq 2
+fm notify --change $'x\nevil'; check "two-line --change: exit 2" test "$RC" -eq 2
 fm notify --frob; check "unknown option: exit 2" test "$RC" -eq 2
 fresh; fm notify; fm notify
 check "session state under FLOW_STATE/mail/seen only" bash -c '! find "$1" -path "*/mail/*" -type f ! -path "*/mail/seen/*" ! -name "follow-*" | grep -q .' _ "$H/.local/state/flow"
@@ -330,6 +334,15 @@ check "hanging follow, session start: back within 5 s (+0.25 s)" awk -v a="$t0" 
 check "hanging follow: silent" silent
 check "hanging follow: no marker" bash -c '! ls "$1"/mail/follow-* >/dev/null 2>&1' _ "$H/.local/state/flow"
 unset FAKE_VB_HANG; fm notify; check "next session start follows again" has "$LOG" "inbox follow core"
+fresh; export FAKE_VB_JSON="$(items "$(it 7 8 a)")" FAKE_VB_FAIL=follow; fm notify
+DETAIL="$OUT"; check "failed follow at session start: silent" silent
+fresh; export FAKE_VB_FLOOD=--unread FAKE_PIDS="$H/pids"; t0="$(now)"; fm notify --new; t1="$(now)"
+DETAIL="$(awk -v a="$t0" -v b="$t1" 'BEGIN{print b-a " s"}')"
+check "CLI exits, its child floods stdout: back within 1.75 s" awk -v a="$t0" -v b="$t1" 'BEGIN{exit !(b-a <= 1.75)}'
+check "flooding child: silent" silent
+for _ in 1 2 3 4 5 6 7 8 9 10; do alive "$FAKE_PIDS" || break; sleep 0.1; done
+check "flooding child: gone" gone "$FAKE_PIDS"
+unset FAKE_VB_FLOOD
 
 # ── flow-mail-ui (flow-mail-delivery 1.6) ───────────────────────────────────
 echo "O. flow-mail-ui"
@@ -352,6 +365,8 @@ check "empty reply: file gone" test ! -e "$(sed -n 2p "$H/ed")"
 export FAKE_EDIT=ok FAKE_EDIT_FAIL=1; UI_ --reply 7; check "editor fails: nothing sent" hasnt "$LOG" "vb reply"
 unset FAKE_EDIT_FAIL
 for a in "--open" "--reply" "--preview"; do UI_ "$a" '7; touch x'
+  check "hostile id for $a: exit 2, no CLI" bash -c '[ "$1" -eq 2 ] && ! grep -q "^vb " <<<"$2"' _ "$RC" "$LOG"; done
+for a in "--open" "--reply" "--preview"; do UI_ "$a" $'7\nrm'
   check "hostile id for $a: exit 2, no CLI" bash -c '[ "$1" -eq 2 ] && ! grep -q "^vb " <<<"$2"' _ "$RC" "$LOG"; done
 export PAGER=cat; UI_ --open 7
 DETAIL="$OUT"; check "open: shows the thread" has "$OUT" "#7"

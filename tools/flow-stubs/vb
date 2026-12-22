@@ -8,11 +8,18 @@
 #   FAKE_VB_HANG=<word>        when <word> is among the arguments, start a child
 #                              that holds stdout, write both pids to
 #                              $FAKE_PIDS, and never return
+#   FAKE_VB_FLOOD=<word>       when <word> is among the arguments, start a child
+#                              that floods stdout, write its pid to $FAKE_PIDS,
+#                              and return at once
 set -uo pipefail
 echo "vb $*" >> "${FAKE_LOG:-/dev/null}"
 for a in "$@"; do
   if [ -n "${FAKE_VB_FAIL:-}" ] && [ "$a" = "$FAKE_VB_FAIL" ]; then
     echo "error: board unreachable" >&2; exit 1
+  fi
+  if [ -n "${FAKE_VB_FLOOD:-}" ] && [ "$a" = "$FAKE_VB_FLOOD" ]; then
+    yes '{"items":[]}' & echo "$!" >> "${FAKE_PIDS:-/dev/null}"
+    exit 0
   fi
   if [ -n "${FAKE_VB_HANG:-}" ] && [ "$a" = "$FAKE_VB_HANG" ]; then
     sleep 30 & echo "$!" >> "${FAKE_PIDS:-/dev/null}"

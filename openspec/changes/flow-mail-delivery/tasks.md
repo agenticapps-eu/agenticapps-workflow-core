@@ -51,6 +51,20 @@
 
 ## 4. Review, archive, ship
 
-- [ ] 4.1 Code review of the diff.
+- [x] 4.1 Code review of the diff (step 4). Reviewer: codex through
+      `reviewer-cli.sh`, as for stage 1, with the-pragmatic-programmer and
+      refactoring (both read). Input: the whole diff without `openspec/`,
+      57 905 bytes, plus proposal, design, tasks and spec deltas as
+      requirements; nothing withheld. Verdict REQUEST-CHANGES, 1 HIGH and 4
+      MEDIUM, all adopted with a test each: the deadline wrapper now bounds the
+      drain after the CLI exits and caps output at 1 MiB (which also bounds
+      jq's work); `notify` reads exactly one JSON document; a failed follow at
+      session start silences it; ids and change ids are checked as whole
+      strings, not line by line (`valid_id`, `valid_change`, `valid_word`). The
+      automated commit security review's MEDIUM (a label value can carry
+      words) is answered by the stage-1 frame at the end of the notice, with
+      the per-thread budget cut from 360 to 300 bytes. Not changed:
+      `valid_ticket` still applies a repository's own pattern with `grep -x`
+      (a follow-up; ticket ids never reach a hook's output).
 - [ ] 4.2 Archive; validate green.
 - [ ] 4.3 PR; logbook entry; order status.
