@@ -2,7 +2,8 @@
 
 ## Purpose
 Governs the binder that publishes the flow scripts and writes the flow
-SessionStart and SessionEnd hooks for hosts that have an adapter. It owns only
+SessionStart, SessionEnd and UserPromptSubmit hooks for hosts that have an
+adapter. It owns only
 its exact entries, appends them, and moves no other. It backs up, writes
 atomically, is idempotent, and leaves a file it cannot parse untouched. Its
 check mode writes nothing, its remove mode deletes only its own entries, and
@@ -13,10 +14,12 @@ required.
 
 `bind-flow.sh --host <h>…` SHALL publish the flow scripts on every run,
 whatever the hosts. For `claude` it SHALL write into `~/.claude/settings.json`,
-and for `codex` into `~/.codex/hooks.json`, exactly one SessionStart group and
-one SessionEnd group, of the form stated in the design. Each command SHALL be
-`$HOME/.agenticapps/bin/flow-session-<start|end> --host <h>`. The Codex
-SessionEnd handler SHALL carry `"timeout": 3`. For `opencode`, `pi` and `omp`
+and for `codex` into `~/.codex/hooks.json`, exactly one SessionStart group, one
+SessionEnd group and one UserPromptSubmit group (ADR-0036), of the form stated in
+the design, without a `matcher`. Each command SHALL be
+`$HOME/.agenticapps/bin/flow-session-<start|end|prompt> --host <h>`. The Codex
+SessionEnd handler and both UserPromptSubmit handlers SHALL carry
+`"timeout": 3`. For `opencode`, `pi` and `omp`
 it SHALL report "no flow adapter", SHALL write no host configuration, and SHALL
 NOT fail. It SHALL print every file it wrote, or "no host configuration
 written".
@@ -24,8 +27,8 @@ written".
 #### Scenario: Both hosts are bound
 
 - **WHEN** `bind-flow.sh --host claude --host codex` runs
-- **THEN** each file SHALL hold exactly one flow SessionStart group and one
-  flow SessionEnd group
+- **THEN** each file SHALL hold exactly one flow SessionStart group, one flow
+  SessionEnd group and one flow UserPromptSubmit group
 - **AND** the output SHALL name both files
 
 #### Scenario: A host without an adapter

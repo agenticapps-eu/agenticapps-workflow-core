@@ -1,6 +1,6 @@
 # ADR-0036: A prompt hook announces new mail
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-22
 **Linear:** —
 **Change:** `flow-mail-delivery`

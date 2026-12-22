@@ -189,7 +189,7 @@ rex.action{
       layout     = rex.layout.block{
         flavor  = "com.superlogical.terminal.shell",
         label   = "Mail",
-        options = { command = "/Users/donald/.agenticapps/bin/flow-mail-ui", shell = "none" },
+        options = { command = { "/Users/donald/.agenticapps/bin/flow-mail-ui" }, shell = "none" },
       },
     }
   end,
@@ -198,8 +198,12 @@ rex.bind("ctrl+b>i", "flow_mail_ui")
 -- flow-mail-ui end
 ```
 
-The absolute path is written there, not built from the environment, because
-whether Rex's Lua has `os.getenv` is not measured.
+Measured 2026-12-22 by running the `new_split` call from a `rex do` script: the
+command must be an argv list (a string leaves no block), and the pane opens
+beside the anchor showing Donald's inbox with the thread preview. Rex's Lua has
+`os.getenv`; the absolute path stays because it is Donald's own file. The key
+binding itself takes effect only from `init.lua`, which this change does not
+write.
 
 ## D7 — Raycast and other hosts
 
