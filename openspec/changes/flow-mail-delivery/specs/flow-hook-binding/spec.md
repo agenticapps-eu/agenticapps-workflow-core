@@ -6,7 +6,7 @@
 whatever the hosts. For `claude` it SHALL write into `~/.claude/settings.json`,
 and for `codex` into `~/.codex/hooks.json`, exactly one SessionStart group, one
 SessionEnd group and one UserPromptSubmit group (ADR-0036), of the form stated in
-the design. Each command SHALL be
+the design, without a `matcher`. Each command SHALL be
 `$HOME/.agenticapps/bin/flow-session-<start|end|prompt> --host <h>`. The Codex
 SessionEnd handler and both UserPromptSubmit handlers SHALL carry
 `"timeout": 3`. For `opencode`, `pi` and `omp`
