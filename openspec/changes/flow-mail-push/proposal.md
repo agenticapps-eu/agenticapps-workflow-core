@@ -23,13 +23,14 @@ Measured 2026-12-22, after stage 2 (`flow-mail-delivery`, PR #130):
 - **A push after mail to Donald.** When `mail.yaml` has `ntfy:` (a full topic
   URL), `flow-mail` publishes one push after a successful `send donald`, and
   after a successful `reply` in a thread on channel `donald` or one Donald
-  started. The push carries the thread id, the sender profile and the
-  `repo=`/`change=`/`bead=` labels. **Never the subject or text**: those go to
-  a third-party server, and the topic URL is its only secret.
+  started or answered (a bounded lookup, 1.5 s). The push carries the thread
+  id, the sender profile and the `repo=`/`change=`/`bead=` labels `flow-mail`
+  generated, never a caller's. **Never the subject or text**: those go to a
+  third-party server, and the topic URL is its only secret.
 - A push never fails the mail: it waits at most 3 s, and on failure prints one
   line to stderr and the exit code stays 0. Without `ntfy:` nothing changes.
-- **Setup is Donald's.** He adds `ntfy:` with a random topic to `mail.yaml` and
-  subscribes in the app. The topic is in no tracked file.
+- **Setup.** `ntfy:` with a random topic in `mail.yaml` (mode 0600), and a
+  subscription in the app. The topic is in no tracked file.
 
 ## Not in this change
 

@@ -2,25 +2,34 @@
 
 ## 1. Tests first (RED)
 
-- [ ] 1.1 `tools/flow-mail.test.sh` with the curl stub logging its arguments and
-  stdin: `send donald` pushes once with title, profile and labels and no
-  subject or text; `send app` does not push; a reply in a thread on channel
-  `donald` and one Donald started pushes; one in an agent's repository
-  channel does not; no `ntfy:` sends nothing; a bad `ntfy:` warns and sends
-  nothing; a failing or hanging curl leaves exit 0 and the post done; the topic
-  never appears in stdout or stderr.
+- [ ] 1.1 Curl stub: logs arguments and stdin; on success prints a JSON body
+  containing the topic, on failure an error line containing the URL; can hang.
+  `vb` stub: `read <id> --json` shape settable (channel, root and reply
+  authors, `{}`, garbage, hang).
+- [ ] 1.2 `tools/flow-mail.test.sh`: `send donald` pushes once with title,
+  profile and generated labels, and no subject, text, caller label (also one
+  with key `repo=`) or `@[...]`; `send app` and a failed send push nothing.
+  Replies: channel `donald`, a root by Donald, a reply by Donald each push,
+  titled `#<id>`; an agent's thread, `{}`, garbage, a lookup failure and a
+  hanging lookup do not, print one stderr line and exit 0. No `ntfy:`: no curl
+  call and no output. Bad `ntfy:` (http, short topic, `?`, `#`, `@`, `//`):
+  one warning without the value, no curl call, no lookup. A failing or hanging
+  curl: one stderr line, exit 0, within 3 s. The topic is never in stdout or
+  stderr.
 
 ## 2. Implementation (GREEN)
 
-- [ ] 2.1 `flow-mail`: `push` after `send` and `reply`; the stub's `read --json`
-  gains channel and author.
-- [ ] 2.2 `CHANGELOG.md`; skill `flow-mail` names the push in one line.
+- [ ] 2.1 `flow-mail`: generated labels kept apart from caller labels; `push`
+  after `send` and `reply`; the thread lookup under `by_deadline`.
+- [ ] 2.2 `CHANGELOG.md`.
 - [ ] 2.3 All suites green, shellcheck clean.
 
 ## 3. Live
 
-- [ ] 3.1 Donald adds `ntfy:` and subscribes; `send donald` from a session
-  arrives on the phone with no text, and a send to a repository doesn't.
+- [x] 3.1 `ntfy:` added to Donald's `mail.yaml` with a random topic, mode 0600
+  (2026-12-22, on Donald's word).
+- [ ] 3.2 Donald subscribes; `send donald` from a session arrives on the phone
+  with no text, and a send to a repository doesn't.
 
 ## 4. Review, archive, ship
 
