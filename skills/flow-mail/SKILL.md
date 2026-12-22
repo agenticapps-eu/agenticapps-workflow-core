@@ -77,5 +77,5 @@ is a later stage.
 
 `install.sh` binds this: the CLI under `~/.agenticapps/board/` and `bd mail`
 pointed at the script. The board URL goes in `~/.config/flow/mail.yaml`
-(`url:`; optional `donald:` actor id). `mail: off` under a repository in
+(`url:`; optional `donald:` actor id and `ntfy:` push topic URL). `mail: off` under a repository in
 `~/.config/flow/repos.yaml` turns mail off for it, as sender and as target.

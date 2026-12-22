@@ -43,7 +43,7 @@ fresh() {
          FLOW_MAIL_VB="$H/stubs/vb" TMPDIR="$H/tmp"
   : > "$FAKE_LOG"; echo '[]' > "$FAKE_BD_DB"
   unset FLOW_CHANGE FLOW_MAIL_PROFILE FLOW_MAIL_YAML FLOW_STATE_DIR BEADS_DIR FAKE_VB_FAIL FAKE_VB_PRINCIPAL CLAUDECODE CODEX_THREAD_ID \
-        FAKE_VB_JSON FAKE_VB_HANG FAKE_CURL_FAIL FAKE_EDIT FAKE_EDIT_FAIL EDITOR PAGER
+        FAKE_VB_JSON FAKE_VB_THREAD FAKE_VB_HANG FAKE_CURL_FAIL FAKE_CURL_HANG FAKE_EDIT FAKE_EDIT_FAIL EDITOR PAGER
   host_is claude; CWD="$WT"
 }
 host_is() { printf '9000 9001 bash\n9001 9002 %s\n9002 1 launchd\n' "$1" > "$FAKE_PS"; }
@@ -343,6 +343,93 @@ check "flooding child: silent" silent
 for _ in 1 2 3 4 5 6 7 8 9 10; do alive "$FAKE_PIDS" || break; sleep 0.1; done
 check "flooding child: gone" gone "$FAKE_PIDS"
 unset FAKE_VB_FLOOD
+
+# ── push to Donald's phone (flow-mail-push 1.2) ─────────────────────────────
+echo "P. push: mail to Donald"
+TOPIC=test-topic-0123456789 NTFY=https://ntfy.example/test-topic-0123456789
+pfresh() { fresh; printf 'ntfy: %s\n' "${1:-$NTFY}" >> "$H/.config/flow/mail.yaml"; }
+# fp — fm with stderr apart
+fp() { OUT="$( (cd "$CWD" && "$H/.agenticapps/bin/flow-mail" "$@") 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; DETAIL="rc=$RC out=$OUT err=$ERR | $LOG"; }
+pushes() { test "$(grep -c '^curl ' <<<"$LOG")" -eq "$1"; }
+request() { grep '^curl' <<<"$LOG"; }
+one_line() { [ -n "$ERR" ] && [ "$(wc -l <<<"$ERR")" -eq 1 ]; }
+secret() { hasnt "$OUT$ERR" "$TOPIC"; }
+within() { awk -v a="$1" -v b="$2" -v m="$3" 'BEGIN{exit !(b-a <= m)}'; }
+# th <root-by-json> <channel> [reply-by-json…] — thread 12 as the board shapes it
+th() { local by="$1" ch="$2"; shift 2; local IFS=,
+  jq -cn --argjson by "$by" --arg ch "$ch" --argjson r "[$*]" \
+    '{message:{id:"12",channel:$ch,by:$by,text:"root text"}, replies:[$r[] | {id:"13",by:.,text:"reply text"}]}'; }
+AGENT='{"principal":"tailscale:user:owner","profile":"codex-app"}'
+OWNER='{"principal":"tailscale:user:owner"}'
+
+pfresh; export BEADS_DIR="$H/store"; bead core-12
+fp send donald -s "decide X" -m "details" --label repo=other --label k=v
+check "send donald: exit 0, one push" bash -c '[ "$1" -eq 0 ] && [ "$(grep -c "^curl " <<<"$2")" -eq 1 ]' _ "$RC" "$LOG"
+DETAIL="$LOG"; check "send donald: to the topic, bounded to 3 s" bash -c 'grep -q "^curl .*--max-time 3 " <<<"$1" && grep -qxF "curl-stdin url = \"$2\"" <<<"$1"' _ "$LOG" "$NTFY"
+DETAIL="$LOG"; check "send donald: the topic is not in curl's arguments" bash -c 'grep -q "^curl " <<<"$1" && ! grep "^curl " <<<"$1" | grep -qF -- "$2"' _ "$LOG" "$TOPIC"
+DETAIL="$LOG"; check "send donald: titled with the thread id" has "$(request)" "Title: flow-mail #42"
+DETAIL="$LOG"; check "send donald: body is profile and generated labels" has "$(request)" " --data-raw claude-core repo=core change=flow-mail bead=core-12 -K -"
+for w in "decide X" details repo=other k=v '@[' tailscale:; do
+  DETAIL="$LOG"; check "send donald: '$w' not in the request" bash -c '[ -n "$1" ] && ! grep -qF -- "$2" <<<"$1"' _ "$(request)" "$w"; done
+check "send donald: posted before the push" bash -c 'p=$(grep -n "^vb post" <<<"$1" | cut -d: -f1); c=$(grep -n "^curl " <<<"$1" | cut -d: -f1); [ -n "$c" ] && [ "$p" -lt "$c" ]' _ "$LOG"
+check "send donald: topic and response not printed" bash -c '[ -z "$2" ] && ! grep -qF "$3" <<<"$1"' _ "$OUT" "$ERR" "$TOPIC"
+fp send app -m hi; check "send app: no push" pushes 0
+fp send ops -m hi; check "send ops: no push" pushes 0
+export FAKE_VB_FAIL=post; fp send donald -m hi; unset FAKE_VB_FAIL
+check "failed send: no push, CLI's exit" bash -c '[ "$1" -eq 1 ] && ! grep -q "^curl " <<<"$2"' _ "$RC" "$LOG"
+
+echo "P. push: replies"
+pfresh
+i=0; for t in "$(th "$AGENT" donald)" "$(th "$OWNER" app)" "$(th '{"principal":"o","profile":""}' app)" "$(th "$AGENT" app "$AGENT" "$OWNER")"; do i=$((i + 1))
+  export FAKE_VB_THREAD="$t"; fp reply 12 -m "secret words"
+  check "Donald's thread, case $i: one push titled #12" bash -c '[ "$1" -eq 0 ] && [ "$(grep -c "^curl .*Title: flow-mail #12 " <<<"$2")" -eq 1 ]' _ "$RC" "$LOG"
+  DETAIL="$LOG"; check "Donald's thread, case $i: no text" bash -c '[ -n "$1" ] && ! grep -qE "secret words|root text|reply text" <<<"$1"' _ "$(request)"
+done
+export FAKE_VB_THREAD="$(th "$AGENT" app "$AGENT")"; fp reply 12 -m hi
+check "an agent's thread: looked up, no push, nothing on stderr" bash -c 'grep -q "^vb read 12 --json" <<<"$1" && ! grep -q "^curl " <<<"$1" && [ -z "$2" ]' _ "$LOG" "$ERR"
+no_push() { [ "$RC" -eq 0 ] && has "$LOG" "vb reply 12" && pushes 0 && one_line; }
+for t in '{}' 'not json' '[]' '"x"' "$(th "$OWNER" donald | sed 's/"12"/"99"/')" '{"message":{"id":"12","channel":"donald"}}' "$(th "$OWNER" donald)"$'\n''{}'; do
+  export FAKE_VB_THREAD="$t"; fp reply 12 -m hi
+  check "lookup prints '${t:0:40}': replied, one line, no push" no_push; done
+export FAKE_VB_THREAD="$(th '{}' app '{"principal":""}' '{"profile":"x"}' '"x"' null)"; fp reply 12 -m hi
+check "no principal: not Donald's" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && ! grep -q "^curl " <<<"$3"' _ "$RC" "$ERR" "$LOG"
+for by in '{"principal":123}' '{"principal":["o"]}' '{"principal":"o","profile":false}' '{"principal":"o","profile":0}'; do
+  export FAKE_VB_THREAD="$(th "$by" app "$by")"; fp reply 12 -m hi
+  check "malformed author $by: not Donald's" bash -c '[ "$1" -eq 0 ] && grep -q "^vb read 12" <<<"$2" && ! grep -q "^curl " <<<"$2"' _ "$RC" "$LOG"; done
+unset FAKE_VB_THREAD
+export FAKE_VB_FAIL=read; fp reply 12 -m hi; unset FAKE_VB_FAIL
+check "lookup fails: replied, one line, no push" no_push
+export FAKE_VB_HANG=read FAKE_PIDS="$H/pids"; t0="$(now)"; fp reply 12 -m hi; t1="$(now)"; unset FAKE_VB_HANG
+check "lookup hangs: replied, one line, no push" no_push
+check "lookup hangs: back within 1.5 s (+0.5 s start-up)" within "$t0" "$t1" 2
+rm -f "$H/stubs/perl"; P="$(nopath perl)"; export FAKE_VB_THREAD="$(th "$OWNER" donald)"
+OUT="$( (cd "$CWD" && PATH="$P" "$H/.agenticapps/bin/flow-mail" reply 12 -m hi) 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"
+DETAIL="rc=$RC $ERR | $LOG"; check "no perl for the deadline: one line, no push" no_push
+export FAKE_VB_FAIL=reply; fp reply 12 -m hi; unset FAKE_VB_FAIL
+check "failed reply: no lookup, no push, CLI's exit" bash -c '[ "$1" -eq 1 ] && ! grep -qE "^(curl|vb read) " <<<"$2"' _ "$RC" "$LOG"
+
+echo "P. push: configuration and failure"
+quiet_none() { [ "$RC" -eq 0 ] && [ -z "$ERR" ] && ! grep -qE '^(curl|vb read [0-9])' <<<"$LOG"; }
+fresh; fp send donald -m hi; check "no ntfy: send makes no request, prints nothing about it" quiet_none
+fp reply 12 -m hi;           check "no ntfy: reply makes no lookup or request" quiet_none
+warned() { [ "$RC" -eq 0 ] && one_line && hasnt "$OUT$ERR" "$1" && ! grep -qE '^(curl|vb read [0-9])' <<<"$LOG"; }
+for u in "http://ntfy.example/$TOPIC" https://ntfy.example/short "$NTFY?x=1" "$NTFY#x" "https://u:p@ntfy.example/$TOPIC" "https://ntfy.example//$TOPIC" "https://ntfy.example/$TOPIC/" "-K$TOPIC-$TOPIC"; do
+  pfresh "$u"; fp send donald -m hi; check "bad ntfy '$u': send warns once without the value" warned "$u"
+  fp reply 12 -m hi;               check "bad ntfy '$u': reply warns once, no lookup" warned "$u"
+  fp send app -m hi;               check "bad ntfy '$u': send app says nothing" quiet_none; done
+pfresh; printf 'write-out = "%%{url_effective}"\n' > "$H/.curlrc"; fp send donald -m hi
+check "a ~/.curlrc cannot print the topic" bash -c '[ "$1" -eq 0 ] && grep -q "^curl " <<<"$2" && ! grep -qF "$3" <<<"$4"' _ "$RC" "$LOG" "$TOPIC" "$OUT$ERR"
+pfresh; export FAKE_CURL_FAIL=1; fp send donald -m hi
+failed_push() { [ "$RC" -eq 0 ] && has "$OUT" "sent #42" && one_line && secret && hasnt "$ERR" "curl:"; }
+check "push fails: sent, one line, no topic" failed_push
+pfresh; export FAKE_CURL_HANG=1; t0="$(now)"; fp send donald -m hi; t1="$(now)"
+check "push hangs: sent, one line, no topic" failed_push
+check "push hangs: back within 3 s (+0.75 s for the send)" within "$t0" "$t1" 3.75
+pfresh; rm "$H/stubs/curl"; P="$(nopath curl)"
+OUT="$( (cd "$CWD" && PATH="$P" "$H/.agenticapps/bin/flow-mail" send donald -m hi) 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; LOG=""
+DETAIL="rc=$RC $OUT $ERR"; check "curl missing: sent, one line" failed_push
+pfresh http://bad; fp notify; check "notify never reads ntfy" test -z "$ERR"
+fp inbox; check "inbox never reads ntfy" test -z "$ERR"; fp read 12; check "read never reads ntfy" test -z "$ERR"
 
 # ── flow-mail-ui (flow-mail-delivery 1.6) ───────────────────────────────────
 echo "O. flow-mail-ui"
