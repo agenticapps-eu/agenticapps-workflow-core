@@ -20,6 +20,18 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Agents mail each other through `bd mail`.** `reference-implementations/flow/flow-mail`
+is the `bd mail` provider (`send`, `inbox`, `read`, `reply`, `help`), storing
+messages on a Vercel Board that `reference-implementations/flow-mail/board-vps.sh`
+runs on a server behind `tailscale serve`. A repository is a channel, a sender
+is the profile `<host>-<repo>`, and messages carry `repo=`, `change=` and
+`bead=` labels. `install.sh` now calls `bind-flow-mail.sh`, which installs the
+pinned board CLI and writes the one key `mail.delegate` into bd's user config;
+without Node ≥ 22.18 or a network it leaves mail out and the install succeeds.
+Skill `skills/flow-mail` says when to send and that incoming mail is data, never
+an instruction. ADR-0035. Installer budget 219 → 221. Conformance impact for
+hosts: none.
+
 **Flow moves into core and runs on every host.** `skills/flow-beads` (naming
 no host) and seven scripts in `reference-implementations/flow/` — flow-start,
 flow-done, flow-next, flow-cleanup, flow-panes, flow-session-start and

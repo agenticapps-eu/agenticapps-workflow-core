@@ -363,6 +363,16 @@ That binder may write the flow SessionStart and SessionEnd groups into
 else. `install.sh --check` SHALL call the binder's `--check`, which writes
 nothing.
 
+The installer SHALL also call
+`reference-implementations/flow-mail/bind-flow-mail.sh` once, directly after
+the flow binder, which publishes the provider it points bd at; and its
+`--check` in check mode. That binder writes no host configuration: it installs the board CLI under
+`~/.agenticapps/board/` and sets the one key `mail.delegate` in bd's user
+configuration `~/.config/bd/config.yaml`, which no host reads (ADR-0035). A
+non-zero exit SHALL be reported as a skipped step. Missing Node, a failed
+npm install and an unpublished provider are reported by the binder and are not
+a non-zero exit, so no network is needed to install the workflow.
+
 The enforcement floor is git and CI, which every host shares. A per-host hook
 was the only host-specific thing this installer did, and it was the weakest of
 the three surfaces the gate fires at: with no active change the gate returns
@@ -414,10 +424,18 @@ binders.
 - **THEN** the step SHALL be reported as skipped and the install SHALL exit
   non-zero
 
+#### Scenario: The mail binder is called
+
+- **WHEN** an install binds hosts
+- **THEN** the mail binder is called once, after the flow binder
+- **AND** when it exits non-zero the step is reported as skipped and the
+  install exits non-zero
+
 #### Scenario: Check mode
 
 - **WHEN** `install.sh --check` runs
 - **THEN** it SHALL report the flow entries for `claude` and `codex`
+- **AND** it SHALL call the mail binder's `--check`
 - **AND** no file SHALL change
 
 ### Requirement: A host is detected by evidence that it is installed
@@ -636,21 +654,29 @@ explicit opt-in with a stated reason for an operator who means it.
 
 ### Requirement: The installer is short enough to be read before it is trusted
 
-The installer SHALL NOT exceed 219 executable lines, counting neither comments
+The installer SHALL NOT exceed 221 executable lines, counting neither comments
 nor blank lines.
 
+> **Raised from 219 to 221 by `flow-mail`, with the overage itemised.**
+> Measured 2026-12-21 with the canonical counter
+> `grep -cvE '^[[:space:]]*(#|$)'`: 219 before the change. The change adds
+> two lines: the mail binder's call in the install path and its `--check`
+> call in check mode. The path is written inline, so no variable is added. The
+> provider is published by the flow binder, so `ARTIFACTS` does not grow.
+> That gives 221, which is the new budget.
+>
 > **Raised from 217 to 219 by `flow-beads-in-core`, with the overage itemised.**
 > Measured 2026-12-18 with the canonical counter
 > `grep -cvE '^[[:space:]]*(#|$)'`: 216 before the change. The change adds
 > three lines: the `FLOWBIND` variable, its call beside the opsx binder call,
 > and its `--check` call in check mode. The closing line is replaced, not
 > added. The scripts are published by the binder, so `ARTIFACTS` does not grow.
-> That gives 219, which is the new budget.
+> That gives 219.
 
 Mandatory: every mode named in this specification, publishing, skill binding,
-the global floor binding, the flow binder call, the foreign-binding refusal, the
-legacy manifest, and every acceptance and preservation rule. None may be
-omitted to fit.
+the global floor binding, the flow binder call, the mail binder call, the
+foreign-binding refusal, the legacy manifest, and every acceptance and
+preservation rule. None may be omitted to fit.
 
 Deferrable, in order: reporting distinctions within check mode that collapse
 into a coarser but still correct state; then the archived-binding sweep's
@@ -662,7 +688,7 @@ and why.
 #### Scenario: The budget is measured
 
 - **WHEN** the installer's executable lines are counted
-- **THEN** the count is at most 219, or the budget has been raised in this
+- **THEN** the count is at most 221, or the budget has been raised in this
   document with the overage itemised
 
 #### Scenario: The budget cannot be met

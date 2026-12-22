@@ -206,6 +206,9 @@ new_core() {
   [ -d "$ROOT/hosts" ] && cp -R "$ROOT/hosts" "$CASE_CORE/hosts"
   cp    "$ROOT/tools/install-core-git-hooks.sh" "$CASE_CORE/tools/" 2>/dev/null
   if [ -f "$INSTALL" ]; then cp "$INSTALL" "$CASE_CORE/install.sh"; fi
+  # The real mail binder runs npm against the network; it has its own suite
+  # (tools/flow-mail.test.sh), so every case gets a recording stub.
+  stub_helper reference-implementations/flow-mail/bind-flow-mail.sh MAILBIND 0
 }
 
 # Replace a script inside the case's core copy with one that records how it was
@@ -499,11 +502,11 @@ if [ ! -f "$INSTALL" ]; then
   bad "install.sh is at most 219 executable lines" "install.sh does not exist yet"
 else
   n="$(grep -cvE '^[[:space:]]*(#|$)' "$INSTALL")"
-  if [ "$n" -le 219 ]; then
-    ok "install.sh is at most 219 executable lines ($n)"
+  if [ "$n" -le 221 ]; then
+    ok "install.sh is at most 221 executable lines ($n)"
   else
-    bad "install.sh is at most 219 executable lines" \
-        "counted $n, budget is 219, overage $((n - 219))" \
+    bad "install.sh is at most 221 executable lines" \
+        "counted $n, budget is 221, overage $((n - 221))" \
         "the spec fixes what may be deferred and in what order — do not drop a mode"
   fi
 fi
@@ -1675,6 +1678,58 @@ elif ! grep -q -- '--host claude' <<<"$fb" || ! grep -q -- '--host codex' <<<"$f
   bad "$CASE_NAME" "check did not name both hosts" "$fb"
 elif [ -e "$CASE_HOME/.claude/settings.json" ] || [ -e "$CASE_HOME/.codex/hooks.json" ]; then
   bad "$CASE_NAME" "check mode created a host file"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+echo
+echo "install.sh — flow-mail 1.6: the mail binder follows the flow binder"
+new_case "the mail binder is called once, after the flow binder"
+new_core
+stub_helper reference-implementations/shared-install/install-shared-artifact.sh SHARED 0
+stub_helper reference-implementations/global-floor/bind-global-floor.sh FLOORBIND 0
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh     OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh                         FLOWBIND 0
+run_install --host claude
+order="$(calls | grep -nE '^(FLOWBIND|MAILBIND)' | cut -d' ' -f1 | tr '\n' ' ')"
+if ! require_ran; then :
+elif [ "$RUN_RC" -ne 0 ]; then
+  bad "$CASE_NAME" "expected exit 0, got $RUN_RC" "$(printf '%s' "$RUN_OUT" | tail -3)"
+elif [ "$(calls | grep -c '^MAILBIND')" -ne 1 ]; then
+  bad "$CASE_NAME" "expected one mail binder call" "calls: $(calls | tr '\n' ';')"
+elif ! grep -qE '^[0-9]+:FLOWBIND [0-9]+:MAILBIND $' <<<"$order"; then
+  bad "$CASE_NAME" "the mail binder did not follow the flow binder" "order: $order"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "a failing mail binder is a skipped step: the install exits non-zero"
+new_core
+stub_helper reference-implementations/shared-install/install-shared-artifact.sh SHARED 0
+stub_helper reference-implementations/global-floor/bind-global-floor.sh FLOORBIND 0
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh     OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh                         FLOWBIND 0
+stub_helper reference-implementations/flow-mail/bind-flow-mail.sh               MAILBIND 1
+run_install --host claude
+if ! require_ran; then :
+elif [ "$RUN_RC" -eq 0 ]; then
+  bad "$CASE_NAME" "a mail binder failure still exited 0"
+elif ! printf '%s' "$RUN_OUT" | grep -qi 'mail was not bound'; then
+  bad "$CASE_NAME" "the failure was not reported as a skipped step" "$(printf '%s' "$RUN_OUT" | tail -4)"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "--check asks the mail binder to check"
+new_core
+stub_helper reference-implementations/flow/bind-flow.sh FLOWBIND 0
+run_install --check
+if ! require_ran; then :
+elif ! calls | grep -q '^MAILBIND --check'; then
+  bad "$CASE_NAME" "check mode did not call the mail binder's --check" "calls: $(calls | tr '\n' ';')"
 else
   ok "$CASE_NAME"
 fi
