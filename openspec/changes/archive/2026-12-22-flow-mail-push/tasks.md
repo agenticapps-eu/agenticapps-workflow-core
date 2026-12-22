@@ -28,11 +28,14 @@
 
 - [x] 3.1 `ntfy:` added to Donald's `mail.yaml` with a random topic, mode 0600
   (2026-12-22, on Donald's word).
-- [ ] 3.2 Donald subscribes; `send donald` from a session arrives on the phone
-  with no text, and a send to a repository doesn't.
+- [x] 3.2 Donald subscribes; `send donald` from a session arrives on the phone
+  with no text, and a send to a repository doesn't. (2026-12-22: #16
+  and #17 arrived in the ntfy app with profile and labels only, #15 to a
+  repository did not. The phone shows no alert for any ntfy topic at the
+  moment, so that is the app or the phone, not this change.)
 
 ## 4. Review, archive, ship
 
 - [x] 4.1 Code review of the diff by codex (reviewer-cli.sh).
-- [ ] 4.2 Archive; validate green.
+- [x] 4.2 Archive; validate green.
 - [ ] 4.3 PR; logbook entry; order status.
