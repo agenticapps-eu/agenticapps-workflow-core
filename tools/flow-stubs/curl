@@ -1,6 +1,18 @@
-#!/bin/sh
-# Test stub for curl, the board probe. Logs "curl <args>" to $FAKE_LOG; exits 7
-# (could not connect) when $FAKE_CURL_FAIL is set, else 0 (any HTTP answer).
+#!/usr/bin/env bash
+# Test stub for curl: the board probe and the ntfy push. Logs "curl <args>" to
+# $FAKE_LOG and, with --data-binary @-, stdin as "curl-stdin <text>" (newlines
+# as \n). Like ntfy it answers with a body that repeats the URL, to -o's file
+# or stdout.
+#   FAKE_CURL_FAIL=1   an error naming the URL, exit 7 (could not connect)
+#   FAKE_CURL_HANG=1   sleep for --max-time (30 s without it), then exit 28
 echo "curl $*" >> "${FAKE_LOG:-/dev/null}"
-[ -z "${FAKE_CURL_FAIL:-}" ] || exit 7
-exit 0
+out=/dev/stdout max=30 url="" stdin=0 prev=""
+for a in "$@"; do
+  case "$prev" in -o) out="$a" ;; --max-time) max="$a" ;; --data-binary) [ "$a" = @- ] && stdin=1 ;; esac
+  case "$a" in http*) url="$a" ;; esac
+  prev="$a"
+done
+[ "$stdin" = 0 ] || printf 'curl-stdin %s\n' "$(awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" >> "${FAKE_LOG:-/dev/null}"
+if [ -n "${FAKE_CURL_HANG:-}" ]; then sleep "$max"; echo "curl: (28) timed out: $url" >&2; exit 28; fi
+if [ -n "${FAKE_CURL_FAIL:-}" ]; then echo "curl: (7) could not connect: $url" >&2; exit 7; fi
+printf '{"topic":"%s"}\n' "$url" > "$out"

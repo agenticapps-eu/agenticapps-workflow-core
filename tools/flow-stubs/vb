@@ -5,6 +5,7 @@
 #   FAKE_VB_FAIL=<word>        exit 1 when <word> is among the arguments
 #   FAKE_VB_PRINCIPAL=<id>     whoami's principal; EMPTY prints {}
 #   FAKE_VB_JSON=<json>        what inbox --json prints
+#   FAKE_VB_THREAD=<text>      what read <id> --json prints
 #   FAKE_VB_HANG=<word>        when <word> is among the arguments, start a child
 #                              that holds stdout, write both pids to
 #                              $FAKE_PIDS, and never return
@@ -38,7 +39,7 @@ case "${1:-}" in
     echo '{"message":{"id":"42"},"outcome":"posted"}' ;;
   read)
     case "${2:-}" in
-      [0-9]*) case " $* " in *" --json "*) echo '{"message":{"id":"'"$2"'"},"replies":[]}' ;; *) echo "#$2  thread text" ;; esac ;;
+      [0-9]*) case " $* " in *" --json "*) t='{"message":{"id":"'"$2"'"},"replies":[]}'; printf '%s\n' "${FAKE_VB_THREAD:-$t}" ;; *) echo "#$2  thread text" ;; esac ;;
       *) echo '{"threads":[{"message":{"id":"5","by":{"profile":"codex-app"}}},{"message":{"id":"6","by":{"profile":"claude-core"}}}]}' ;;
     esac ;;
   inbox)
