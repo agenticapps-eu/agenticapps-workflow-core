@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Mail to Donald reaches his phone.** With an `ntfy:` topic URL in `mail.yaml`,
+`flow-mail` sends one push after a `send donald` and after a reply in a thread
+he started, answered or that is on his channel. It carries the thread id, the
+sender profile and the generated `repo=`, `change=` and `bead=` labels, never
+the subject or text. A failed push never fails the mail. Without `ntfy:` nothing
+changes. Conformance impact for hosts: none.
+
 **New mail is announced, and Donald has a mail pane.** `flow-mail notify`
 prints a text-free notice of unread threads (id, sender profile, `repo=`,
 `change=` and `bead=` labels; every line `flow-mail:`, at most 600 bytes) within

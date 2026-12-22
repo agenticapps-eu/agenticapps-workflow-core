@@ -10,3 +10,9 @@ url: https://board-host.your-tailnet.ts.net:4443/api/board
 # Optional. The actor id `send donald` mentions. Without it, flow-mail asks the
 # board (vb whoami) each time.
 donald: tailscale:user:you@example.com
+
+# Optional. An ntfy topic URL. A message to donald, or a reply in his thread,
+# is then announced there with id, sender and labels, never its text. Whoever
+# knows the topic can read it: make it random (16-64 characters), and keep this
+# file at mode 0600.
+# ntfy: https://ntfy.sh/your-random-topic-name

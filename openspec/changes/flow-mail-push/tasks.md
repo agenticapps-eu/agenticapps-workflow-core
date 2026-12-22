@@ -2,11 +2,11 @@
 
 ## 1. Tests first (RED)
 
-- [ ] 1.1 Curl stub: logs arguments and stdin; on success prints a JSON body
+- [x] 1.1 Curl stub: logs arguments and stdin; on success prints a JSON body
   containing the topic, on failure an error line containing the URL; can hang.
   `vb` stub: `read <id> --json` shape settable (channel, root and reply
   authors, `{}`, garbage, hang).
-- [ ] 1.2 `tools/flow-mail.test.sh`: `send donald` pushes once with title,
+- [x] 1.2 `tools/flow-mail.test.sh`: `send donald` pushes once with title,
   profile and generated labels, and no subject, text, caller label (also one
   with key `repo=`) or `@[...]`; `send app` and a failed send push nothing.
   Replies: channel `donald`, a root by Donald, a reply by Donald each push,
@@ -19,10 +19,10 @@
 
 ## 2. Implementation (GREEN)
 
-- [ ] 2.1 `flow-mail`: generated labels kept apart from caller labels; `push`
+- [x] 2.1 `flow-mail`: generated labels kept apart from caller labels; `push`
   after `send` and `reply`; the thread lookup under `by_deadline`.
-- [ ] 2.2 `CHANGELOG.md`.
-- [ ] 2.3 All suites green, shellcheck clean.
+- [x] 2.2 `CHANGELOG.md`.
+- [x] 2.3 All suites green, shellcheck clean.
 
 ## 3. Live
 
