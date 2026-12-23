@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2086  # jq programs; word-split label lists on purpose
 # Test stub for `bd`, backed by a JSON array in $FAKE_BD_DB:
-#   [{id,title,type,status,labels:[],parent,notes}]
+#   [{id,title,type,status,labels:[],parent,notes,updated_at,close_reason}]
+# `list` leaves closed beads out without --status or --all, as bd does, and
+# prints the type as issue_type.
 # Every call is logged to $FAKE_LOG. Only what the flow scripts use is modelled.
 set -uo pipefail
 echo "bd $*" >> "${FAKE_LOG:-/dev/null}"
@@ -10,7 +12,7 @@ DB="${FAKE_BD_DB:?}"
 save() { local t; t="$(mktemp)"; jq "$@" "$DB" > "$t" && mv "$t" "$DB"; }
 
 sub="${1:-}"; shift || true
-type="" label="" status="" parent="" excl="" json=0 labels="" pos=()
+type="" label="" status="" parent="" excl="" all=0 json=0 labels="" pos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --type|-t) type="$2"; shift 2 ;;
@@ -22,7 +24,8 @@ while [ $# -gt 0 ]; do
     --external-ref|-r|-d) shift 2 ;;
     --json) json=1; shift ;;
     --claim) status=in_progress; shift ;;
-    --all) shift ;;
+    --all) all=1; shift ;;
+    --limit) shift 2 ;;
     *) pos+=("$1"); shift ;;
   esac
 done
@@ -33,7 +36,8 @@ filter='.[] | select(($type == "" or .type == $type)
   and ($excl == "" or ([(.labels // [])[] | select(. as $l | $excl | split(",") | index($l))] | length == 0)))'
 args=(--arg type "$type" --arg label "$label" --arg status "$status" --arg parent "$parent" --arg excl "$excl")
 case "$sub" in
-  list)   jq -c "${args[@]}" "[$filter]" "$DB" ;;
+  list)   jq -c "${args[@]}" --arg all "$all" "[$filter | select(\$all == \"1\" or \$status != \"\" or .status != \"closed\") | .issue_type = .type]" "$DB" ;;
+  count)  jq "${args[@]}" "[$filter] | length" "$DB" ;;
   ready)  status=open; args[8]=open; jq -c "${args[@]}" "[$filter]" "$DB" ;;
   show)   jq -c --arg id "${pos[0]}" '[.[] | select(.id == $id)]' "$DB" ;;
   update) save --arg id "${pos[0]}" --arg s "$status" 'map(if .id == $id and $s != "" then .status = $s else . end)' ;;

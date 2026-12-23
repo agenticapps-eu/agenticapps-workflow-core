@@ -43,12 +43,16 @@ a merged record is append-only here.
 
 ## D5 - bd in one bounded step
 
-All bd calls move into one child process with its own, earlier deadline (5 of the
+All bd calls move into one child process with its own, earlier deadline (6 of the
 worker's 8 s), through the existing `by_deadline`. When it hangs, the panel gets
 everything else, without beads. For a change with an epic, one call with `--all` lists
 all children and gives the count of closed ones, the notes and the decision beads,
 in place of the call that only counted. The epic's own notes come with the epic list
-that is read anyway. Measured on the real store: `--all` is needed for closed beads,
+that is read anyway. The two calls after the epic list run at
+the same time: with 774 beads and other agents at work each takes about a second, and
+one after the other they came close to the deadline. Without an epic, `bd count` counts
+the closed ones. When the deadline still passes, the beads line is empty until the next
+prompt. Checked on the real store: `--all` is needed for closed beads,
 the fields are `issue_type`, `updated_at` and `close_reason`. The test stub gets them.
 
 ## D6 - Archived changes
