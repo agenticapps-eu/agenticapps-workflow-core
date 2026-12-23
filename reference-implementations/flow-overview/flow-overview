@@ -126,9 +126,9 @@ beads_json() {
         | capture("(?:^|[^\\p{L}\\p{N}_])Decisions?(?: ?\\([^)]*\\))?:(?<t>.*)").t | select(test("\\S"))] as $n
       | if ($n | length) > 0 then $n[]
         elif .issue_type == "decision" and .status == "closed"
-        then .title + (if (.close_reason // "") | test("\\S") then ": " + .close_reason else "" end)
+        then [.title, .close_reason | strings | select(test("\\S"))] | join(": ")
         else empty end
-      | gsub("\\s+"; " ") | ltrimstr(" ") | .[0:200];
+      | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | select(. != "") | .[0:200];
     {epic: ($e != ""), others: ([.[0][] | (.labels // [])[] | select(startswith("change:") and . != $c)] | length),
      beads: (if $r == "" or $d == "" then "" else "\($r) ready, \($d) done" end),
      decisions: (if $e == "" then "" else
@@ -144,13 +144,14 @@ plain_file() {
 # headings <design|record> <path under $top>
 headings() {
   plain_file "$2" || return 0
-  head -c 262144 "$top/$2" | perl -CSD -ne '
+  head -c 262144 "$top/$2" | perl -MEncode=decode -CO -ne '
     BEGIN { $m = shift @ARGV }
+    $_ = decode("UTF-8", $_);
     if ($. == 1 && /^---\s*$/) { $front = 1; next }
     if ($front) { $front = 0 if /^---\s*$/; next }
-    if (/^ {0,3}(```|~~~)/) { $fence = !$fence; next }
-    next if $fence;
-    if ($m eq "design") { $x = /^#{2,4} +(?:D|Decision )(\d+)(?:\s*[.:\x{2013}\x{2014}-]\s*|\s+)(\S.*)/ ? "D$1 $2" : next }
+    if ($fence) { $fence = "" if /^ {0,3}$fence+\s*$/; next }
+    if (/^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/) { $fence = $1; next }
+    if ($m eq "design") { $x = /^#{2,4} +(?:D|Decision )(\d+)(?>\s*[.:\x{2013}\x{2014}-]\s*|\s+)(\S.*)/ ? "D$1 $2" : next }
     else { $x = /^# +(\S.*)/ ? $1 : next }
     $x =~ s/\s+/ /g; $x =~ s/ $//; print substr($x, 0, 200), "\n";
     last if $m eq "record"' "$1"
@@ -170,7 +171,7 @@ repo_fields() {
   local top="$1" repo="$2" branch="$3" change="" epic="" others dirs plan="" flow="" beads="" decisions="" store="" tasks
   [ -z "$branch" ] || change="$(change_of_branch "$repo" "$branch")"
   dirs="$(cd "$top/openspec/changes" && for d in */; do [ -d "$d" ] && [ "$d" != archive/ ] && echo "${d%/}"; done)"
-  if [ -d "$FLOW_STORES/$repo" ] && command -v bd >/dev/null; then
+  if [ -d "$FLOW_STORES/$repo" ] && command -v bd >/dev/null && [ "$(date +%s)" -lt "$OV_BEADS_DEADLINE" ]; then
     store="$(deadline="$OV_BEADS_DEADLINE" by_deadline "$0" --beads "$repo" "$change")"
   fi
   if [ -n "$store" ]; then
@@ -275,7 +276,7 @@ toggle() {
 verb="${1:-}" host=claude
 case "$verb" in
   --worker) worker; exit 0 ;;
-  --beads) beads_json "$2" "$3"; exit 0 ;;
+  --beads) beads_json "${2:-}" "${3:-}"; exit 0 ;;
   toggle) toggle; exit 0 ;;
   statusline) ;;
   hook)

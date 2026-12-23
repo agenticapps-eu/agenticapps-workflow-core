@@ -284,6 +284,11 @@ decs; note e1 $'Decision: from the epic\nPath x. Decisions (Ann, 4 Dec): use (a)
 hook start; check "notes: epic, mid-line, case, whole word, empty" is "$(dec)" "from the epic|use (a): not b|"
 decs; printf '## D1. One\n### D2: Two\n### Decision 3: Three\n```\n## D4 - Four\n```\n#### D5 \xe2\x80\x94 F\xc3\xbcnf\n## Risks\n##### D6 deep\n## D7\n## Data\n' > "$DES"
 hook start; check "headings: forms, fence, level, empty" is "$(dec)" "D1 One|D2 Two|D3 Three|D5 Fünf|"
+decs; printf -- '---\n## D9 - front\n---\n````md\n```bash\n## D1 - in\n```\n````\n~~~\n```\n## D2 - in\n~~~\n```x``` is code\n## D3 - out\n## D4 -\n## D5 \xe2\x80\x94 \n## D6 - bad \377\n## D7 - last\n' > "$DES"
+hook start; check "headings: nested fences, front matter, bad UTF-8" is "$(dec | LC_ALL=C tr -d '\200-\377')" "D3 out|D6 bad |D7 last|"
+decs; note e1 $'Decision: one queue  \r\nDecision: two'; bead d1 decision closed e1 ""; bead d2 decision closed e1 ""; jq 'map(if .id == "d1" then .title = null | .close_reason = "why" elif .id == "d2" then .title = "  " else . end)' "$FAKE_BD_DB" > "$H/b"; mv "$H/b" "$FAKE_BD_DB"
+hook start; check "beads: trailing space, no title" is "$(dec)" "why|one queue|two|"
+OV --beads; check "--beads without arguments: exit 0" is "$?" 0
 decs; for i in 1 2 3 4 5 6; do echo "## D$i - d"; done > "$DES"; for i in b a; do echo "# R$i" > "$R/adrs/0003-$i.md"; done
 for i in 2 1 0; do bead "t$i" task closed e1 ""; done; note t2 'Decision: n2' 2026-01-02; note t1 'Decision: n1' 2026-01-02; note t0 'Decision: n0' 2026-01-03
 hook start; check "last eight; records by path, beads by time and id" is "$(dec)$(val beads)" "D4 d|D5 d|D6 d|Ra|Rb|n1|n2|n0|0 ready, 3 done"

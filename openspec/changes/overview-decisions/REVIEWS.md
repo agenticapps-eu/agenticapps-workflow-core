@@ -66,3 +66,13 @@ text. Both asked for changes. Taken into spec and design:
 Not changed: a record merged from the default branch needs no special rule, because
 the merge base moves with the merge (codex); a scenario now holds it. A later note on
 an old bead moves its decision to the end (gemini); accepted in D2.
+
+## Code review
+
+Diff against `origin/main` without `openspec/`, 18 859 bytes, read whole by codex and
+gemini. Both: REQUEST-CHANGES. All findings fixed with a failing test first, except the
+deadline guard, which has none: nested and mixed code fences, a separator without text,
+trailing spaces and missing titles, `--beads` after its deadline and without arguments.
+Security check (own, hostile text, file names and git settings in a scratch repository):
+nothing ran, no control characters came through; broken UTF-8 swallowed a line break,
+fixed. No second round.
