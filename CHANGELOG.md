@@ -29,6 +29,11 @@ the script and installs the Rex plugin, and removes both; `install.sh` calls it.
 for trust in `/hooks`). Claude Code's context and limit need one custom command
 in the status line. Conformance impact for hosts: none.
 
+**The panel shows the real context use, and its key works.** Claude Code's
+percentage counts against its compaction window, so the panel named 62 % of 1M
+where 25 % were used. The key did nothing, because the Rex server runs it without
+`rex` and `jq` on PATH. Conformance impact for hosts: none.
+
 **Mail to Donald reaches his phone.** With an `ntfy:` topic URL in `mail.yaml`,
 `flow-mail` sends one push after a `send donald` and after a reply in a thread
 he started, answered or that is on his channel. It carries the thread id, the
