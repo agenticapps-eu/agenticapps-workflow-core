@@ -20,6 +20,15 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**A panel beside each agent pane.** `flow-overview` fills a Rex block with the
+session's repository, change, beads, plan, state, context and weekly limit, for
+Claude Code and Codex. It opens at session start; a key can close and reopen it.
+The flow hooks call it and never wait for it. `bind-flow-overview.sh` publishes
+the script and installs the Rex plugin, and removes both; `install.sh` calls it.
+`bind-flow.sh` binds a fourth group, `Stop` (ADR-0037 amends ADR-0034; Codex asks
+for trust in `/hooks`). Claude Code's context and limit need one custom command
+in the status line. Conformance impact for hosts: none.
+
 **Mail to Donald reaches his phone.** With an `ntfy:` topic URL in `mail.yaml`,
 `flow-mail` sends one push after a `send donald` and after a reply in a thread
 he started, answered or that is on his channel. It carries the thread id, the

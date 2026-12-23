@@ -357,9 +357,9 @@ failure on a machine that is in exactly the intended state.
 The installer SHALL NOT create or modify any file a host reads as
 configuration, with one exception: it SHALL call
 `reference-implementations/flow/bind-flow.sh` once with the requested hosts.
-That binder may write the flow SessionStart, SessionEnd and UserPromptSubmit
-groups into `~/.claude/settings.json` and `~/.codex/hooks.json`, and nothing
-else (ADR-0034, ADR-0036). Apart from that call, a host receives skill bindings and nothing
+That binder may write the flow SessionStart, SessionEnd, UserPromptSubmit and
+Stop groups into `~/.claude/settings.json` and `~/.codex/hooks.json`, and nothing
+else (ADR-0034, ADR-0036, ADR-0037). Apart from that call, a host receives skill bindings and nothing
 else. `install.sh --check` SHALL call the binder's `--check`, which writes
 nothing.
 
@@ -372,6 +372,12 @@ configuration `~/.config/bd/config.yaml`, which no host reads (ADR-0035). A
 non-zero exit SHALL be reported as a skipped step. Missing Node, a failed
 npm install and an unpublished provider are reported by the binder and are not
 a non-zero exit, so no network is needed to install the workflow.
+
+After the mail binder the installer SHALL call
+`reference-implementations/flow-overview/bind-flow-overview.sh` once, and its
+`--check` in check mode. It publishes `flow-overview`, writes the Rex plugin
+file and no host configuration.
+A non-zero exit SHALL be reported as a skipped step; a missing Rex is not one.
 
 The enforcement floor is git and CI, which every host shares. A per-host hook
 was the only host-specific thing this installer did, and it was the weakest of
@@ -431,11 +437,18 @@ binders.
 - **AND** when it exits non-zero the step is reported as skipped and the
   install exits non-zero
 
+#### Scenario: The overview binder is called
+
+- **WHEN** an install binds hosts
+- **THEN** the overview binder is called once, after the mail binder
+- **AND** when it exits non-zero the step is reported as skipped and the
+  install exits non-zero
+
 #### Scenario: Check mode
 
 - **WHEN** `install.sh --check` runs
 - **THEN** it SHALL report the flow entries for `claude` and `codex`
-- **AND** it SHALL call the mail binder's `--check`
+- **AND** it SHALL call the mail binder's and the overview binder's `--check`
 - **AND** no file SHALL change
 
 ### Requirement: A host is detected by evidence that it is installed
@@ -654,9 +667,14 @@ explicit opt-in with a stated reason for an operator who means it.
 
 ### Requirement: The installer is short enough to be read before it is trusted
 
-The installer SHALL NOT exceed 221 executable lines, counting neither comments
+The installer SHALL NOT exceed 223 executable lines, counting neither comments
 nor blank lines.
 
+> **Raised from 221 to 223 by `flow-agent-overview`, with the overage itemised.**
+> The change adds two lines: the overview binder's call in the install path and
+> its `--check` call in check mode. `flow-overview` itself is published by that
+> binder, so `ARTIFACTS` does not grow.
+>
 > **Raised from 219 to 221 by `flow-mail`, with the overage itemised.**
 > Measured 2026-12-21 with the canonical counter
 > `grep -cvE '^[[:space:]]*(#|$)'`: 219 before the change. The change adds
@@ -675,6 +693,7 @@ nor blank lines.
 
 Mandatory: every mode named in this specification, publishing, skill binding,
 the global floor binding, the flow binder call, the mail binder call, the
+overview binder call, the
 foreign-binding refusal, the legacy manifest, and every acceptance and
 preservation rule. None may be omitted to fit.
 
@@ -688,7 +707,7 @@ and why.
 #### Scenario: The budget is measured
 
 - **WHEN** the installer's executable lines are counted
-- **THEN** the count is at most 221, or the budget has been raised in this
+- **THEN** the count is at most 223, or the budget has been raised in this
   document with the overage itemised
 
 #### Scenario: The budget cannot be met

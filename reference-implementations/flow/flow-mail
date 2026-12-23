@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.2.0
+# flow-version: 1.2.1
 #
 # flow-mail — the `bd mail` provider: mail between agents, stored on a board.
 #
@@ -135,36 +135,6 @@ command -v jq >/dev/null 2>&1 || { quiet; die "jq is required and is not on PATH
 URL="$(conf url)"
 [ -n "$URL" ] || { quiet; die "no board configured: set url: in $CONF"; }
 
-# by_deadline <cmd…> — run cmd in its own process group and return its stdout
-# and status, unless $deadline (epoch seconds) passes first: then kill the
-# whole group, print nothing and return 124. Nothing it started outlives it.
-by_deadline() {
-  perl -MTime::HiRes=time -MPOSIX=:sys_wait_h -e '
-    my $end = shift @ARGV;
-    pipe(my $r, my $w) or exit 125;
-    defined(my $pid = fork) or exit 125;
-    if (!$pid) { setpgrp(0, 0); close $r; open STDOUT, ">&", $w; open STDIN, "<", "/dev/null"; exec @ARGV; exit 127 }
-    close $w;
-    # Read until EOF and exit, or the deadline. Once the CLI has exited, a child
-    # still holding the pipe gets 0.1 s more; more than 1 MiB is a failure.
-    my ($out, $st, $eof, $big) = ("", undef, 0, 0);
-    while (1) {
-      $st = $? if !defined $st && waitpid($pid, WNOHANG) == $pid;
-      $end = time + 0.1 if defined $st && !$eof && $end > time + 0.1;
-      last if (defined $st && $eof) || $big;
-      my $left = $end - time; last if $left <= 0;
-      if ($eof) { select(undef, undef, undef, $left < 0.01 ? $left : 0.01); next }
-      my $in = ""; vec($in, fileno($r), 1) = 1;
-      next unless select($in, undef, undef, $left < 0.05 ? $left : 0.05) > 0;
-      my $n = sysread($r, my $b, 65536);
-      if ($n) { $out .= $b; $big = length($out) > 1048576 } else { $eof = 1 }
-    }
-    kill "-KILL", $pid; kill "KILL", $pid unless defined $st;
-    waitpid($pid, 0) unless defined $st;
-    exit 124 unless defined $st && $eof && !$big;
-    print $out; exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
-  ' "$deadline" "$@"
-}
 board() {
   if [ -n "$deadline" ]; then by_deadline "$VB" "$@" --url "$URL" --as "$profile"
   else "$VB" "$@" --url "$URL" --as "$profile"; fi

@@ -209,6 +209,7 @@ new_core() {
   # The real mail binder runs npm against the network; it has its own suite
   # (tools/flow-mail.test.sh), so every case gets a recording stub.
   stub_helper reference-implementations/flow-mail/bind-flow-mail.sh MAILBIND 0
+  stub_helper reference-implementations/flow-overview/bind-flow-overview.sh OVBIND 0
 }
 
 # Replace a script inside the case's core copy with one that records how it was
@@ -499,14 +500,14 @@ echo "install.sh — task 1.6: the budget"
 # Executable lines: neither comments nor blanks. Heredoc bodies count, because
 # an operator reading the file to decide whether to trust it reads those too.
 if [ ! -f "$INSTALL" ]; then
-  bad "install.sh is at most 219 executable lines" "install.sh does not exist yet"
+  bad "install.sh is at most 223 executable lines" "install.sh does not exist yet"
 else
   n="$(grep -cvE '^[[:space:]]*(#|$)' "$INSTALL")"
-  if [ "$n" -le 221 ]; then
-    ok "install.sh is at most 221 executable lines ($n)"
+  if [ "$n" -le 223 ]; then
+    ok "install.sh is at most 223 executable lines ($n)"
   else
-    bad "install.sh is at most 221 executable lines" \
-        "counted $n, budget is 221, overage $((n - 221))" \
+    bad "install.sh is at most 223 executable lines" \
+        "counted $n, budget is 223, overage $((n - 223))" \
         "the spec fixes what may be deferred and in what order — do not drop a mode"
   fi
 fi
@@ -1730,6 +1731,49 @@ run_install --check
 if ! require_ran; then :
 elif ! calls | grep -q '^MAILBIND --check'; then
   bad "$CASE_NAME" "check mode did not call the mail binder's --check" "calls: $(calls | tr '\n' ';')"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "the overview binder runs once, after the mail binder"
+new_core
+stub_helper reference-implementations/shared-install/install-shared-artifact.sh SHARED 0
+stub_helper reference-implementations/global-floor/bind-global-floor.sh FLOORBIND 0
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh     OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh                         FLOWBIND 0
+run_install --host claude
+if ! require_ran; then :
+elif [ "$(calls | grep -E '^(MAILBIND|OVBIND)' | cut -d' ' -f1 | tr '\n' ' ')" != "MAILBIND OVBIND " ]; then
+  bad "$CASE_NAME" "expected the mail binder, then one overview binder call" "calls: $(calls | tr '\n' ';')"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "a failing overview binder is a skipped step: the install exits non-zero"
+new_core
+stub_helper reference-implementations/shared-install/install-shared-artifact.sh SHARED 0
+stub_helper reference-implementations/global-floor/bind-global-floor.sh FLOORBIND 0
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh     OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh                         FLOWBIND 0
+stub_helper reference-implementations/flow-overview/bind-flow-overview.sh       OVBIND 1
+run_install --host claude
+if ! require_ran; then :
+elif [ "$RUN_RC" -eq 0 ] || ! printf '%s' "$RUN_OUT" | grep -qi 'overview panel was not installed'; then
+  bad "$CASE_NAME" "exit $RUN_RC, or the failure was not reported" "$(printf '%s' "$RUN_OUT" | tail -4)"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+new_case "--check asks the overview binder to check"
+new_core
+stub_helper reference-implementations/flow/bind-flow.sh FLOWBIND 0
+run_install --check
+if ! require_ran; then :
+elif ! calls | grep -q '^OVBIND --check'; then
+  bad "$CASE_NAME" "check mode did not call the overview binder's --check" "calls: $(calls | tr '\n' ';')"
 else
   ok "$CASE_NAME"
 fi

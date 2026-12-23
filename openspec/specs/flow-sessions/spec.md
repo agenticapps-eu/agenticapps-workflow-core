@@ -13,7 +13,8 @@ and personal scripts are optional.
 Every flow script and the `flow-beads` skill SHALL resolve the repository name
 from the common git directory and SHALL do nothing visible when
 `~/.beads-stores/<repo>` does not exist. A hook SHALL exit 0 and print nothing
-in that case.
+in that case. The one exception is the overview panel (`flow-overview`), which
+shows any repository's session and never prints.
 
 #### Scenario: A session starts in a repository without a store
 
@@ -29,9 +30,8 @@ in that case.
 ### Requirement: The flow scripts are core artifacts published to the shared bin
 
 `flow-start`, `flow-done`, `flow-next`, `flow-cleanup`, `flow-panes`,
-`flow-session-start`, `flow-session-end`, `flow-session-prompt` and the sourced
-`flow-lib` SHALL live
-in `reference-implementations/flow/`, SHALL carry a `flow-version` marker, and
+`flow-session-start`, `flow-session-end`, `flow-session-prompt`,
+`flow-session-stop` and the sourced `flow-lib` SHALL live in `reference-implementations/flow/`, SHALL carry a `flow-version` marker, and
 SHALL be published to `~/.agenticapps/bin` through the shared installer. Each
 SHALL call the others from `~/.agenticapps/bin`. No core file SHALL name
 `~/.beads-stores/bin`. Apart from what this specification changes, each SHALL
@@ -159,6 +159,8 @@ It SHALL then append the output of `flow-mail notify --session <session_id>`
 for the profile `<host>-<repo>`, with `--change <change>` only when the change
 it derived passes `valid_change` and the branch is not the default branch
 (`origin/HEAD`, else `main`).
+Before all of this, in any directory and with or without a store, it SHALL hand
+the payload to `flow-overview hook start`, which returns at once.
 
 #### Scenario: A host with an environment file
 
@@ -258,8 +260,10 @@ a hook can export to) and SHALL tell the session what to do without it.
 ### Requirement: Before each prompt, new mail is announced
 
 `flow-session-prompt --host <claude|codex>` SHALL be the `UserPromptSubmit`
-hook. It SHALL read `cwd` and `session_id` from the payload on stdin and nothing
-else. In a repository with a store, it SHALL print the output of
+hook. For mail it SHALL read `cwd` and `session_id` from the payload on stdin
+and nothing else; it SHALL hand the payload to `flow-overview hook prompt`,
+in any directory and before the check for a store, which
+returns at once. In a repository with a store, it SHALL print the output of
 `flow-mail notify --new --session <session_id>` for the profile
 `<host>-<repo>`. Anywhere else, with a missing or invalid `--host`, without
 `cwd` or without `jq`, it SHALL print nothing. It SHALL never print a decision
@@ -286,4 +290,15 @@ SHALL always exit 0.
 
 - **WHEN** stdin is not JSON or has no `cwd`
 - **THEN** the hook prints nothing and exits 0
+
+### Requirement: When a turn ends, only the panel learns of it
+
+`flow-session-stop --host <claude|codex>` SHALL be the `Stop` hook. It SHALL hand
+the payload to `flow-overview hook stop`, SHALL print nothing, SHALL never block
+the stop and SHALL always exit 0.
+
+#### Scenario: A turn ends
+
+- **WHEN** the hook runs with any payload, valid or not
+- **THEN** it prints nothing and exits 0
 

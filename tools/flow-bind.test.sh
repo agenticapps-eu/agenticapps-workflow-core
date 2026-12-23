@@ -56,7 +56,7 @@ bind --host claude --host codex
 check "exits 0" test "$RC" -eq 0
 for h in claude codex; do
   f="$(CS)"; [ "$h" = codex ] && f="$(CX)"
-  for ev in SessionStart:start SessionEnd:end UserPromptSubmit:prompt; do
+  for ev in SessionStart:start SessionEnd:end UserPromptSubmit:prompt Stop:stop; do
     DETAIL="$(groups "$f" "${ev%%:*}")"
     check "$h ${ev%%:*}: exactly one flow group" test "$(count_ours "$f" "${ev%%:*}" "$(cmd $h "${ev##*:}")")" -eq 1
   done
@@ -64,10 +64,14 @@ done
 DETAIL="$(groups "$(CX)" SessionEnd)"
 check "codex SessionEnd timeout is 3" test "$(jq '.hooks.SessionEnd[-1].hooks[0].timeout' "$(CX)")" = 3
 for f in "$(CS)" "$(CX)"; do
+  check "Stop timeout is 3, no matcher in ${f##*/}" test "$(jq -c '.hooks.Stop[-1] | [.hooks[0].timeout, has("matcher")]' "$f")" = '[3,false]'
   check "UserPromptSubmit timeout is 3 in ${f##*/}" test "$(jq '.hooks.UserPromptSubmit[-1].hooks[0].timeout' "$f")" = 3
   check "UserPromptSubmit has no matcher in ${f##*/}" test "$(jq '.hooks.UserPromptSubmit[-1] | has("matcher")' "$f")" = false
 done
 check "codex UserPromptSubmit carries _source" test "$(jq -r '.hooks.UserPromptSubmit[-1]._source' "$(CX)")" = agenticapps-flow
+check "foreign codex Stop group unchanged at 0, flow at 1" test "$(jq -c '[.hooks.Stop[].hooks[0].command]' "$(CX)")" = "[\"echo a\",\"$(cmd codex stop)\"]"
+check "stop hook published" test -x "$H/.agenticapps/bin/flow-session-stop"
+check "the overview script is not this binder's" test ! -e "$H/.agenticapps/bin/flow-overview"
 check "prompt hook published" test -x "$H/.agenticapps/bin/flow-session-prompt"
 check "mail pane published" test -x "$H/.agenticapps/bin/flow-mail-ui"
 check "codex groups carry _source" test "$(jq -r '.hooks.SessionStart[-1]._source' "$(CX)")" = agenticapps-flow
@@ -120,10 +124,10 @@ check "another flow hook reported" grep -qi 'another flow hook' <<<"$OUT"
 echo "E. fresh home, empty file, symlinked file"
 fresh; bind --host claude --host codex
 check "exits 0 on a fresh home" test "$RC" -eq 0
-check "claude file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CS)")" -eq 3
-check "codex file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CX)")" -eq 3
+check "claude file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CS)")" -eq 4
+check "codex file created with only flow groups" test "$(jq '[.hooks[] | length] | add' "$(CX)")" -eq 4
 fresh; mkdir -p "$H/.codex"; : > "$(CX)"; bind --host codex
-check "empty file counts as {}" test "$(jq '[.hooks[] | length] | add' "$(CX)" 2>/dev/null)" = 3
+check "empty file counts as {}" test "$(jq '[.hooks[] | length] | add' "$(CX)" 2>/dev/null)" = 4
 fresh; mkdir -p "$H/dots" "$H/.claude"; echo '{"theme":"dark"}' > "$H/dots/settings.json"; chmod 640 "$H/dots/settings.json"
 ln -s "$H/dots/settings.json" "$(CS)"; bind --host claude
 check "symlink kept" test -L "$(CS)"

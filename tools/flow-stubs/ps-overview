@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Test stub for the `ps` calls of flow-overview. $FAKE_PS holds lines
+#   <pid> <ppid> <tty> <comm>
+# and $FAKE_PS.cmd.<pid> / $FAKE_PS.env.<pid> the command line and environment.
+# A pid not in the table has the first line's pid as its parent.
+pid="" env=0 fmt="" all=0
+while [ $# -gt 0 ]; do
+  case "$1" in -p) pid="$2"; shift ;; -o) fmt="$2"; shift ;; -xo) all=1; fmt="$2"; shift ;; -Eww) env=1 ;; esac; shift
+done
+if [ "$all" = 1 ]; then awk '{ c = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", c); print $1, $3, c }' "$FAKE_PS"; exit; fi
+case "$fmt" in
+  command=) cat "$FAKE_PS.cmd.$pid" 2>/dev/null; [ "$env" = 1 ] && cat "$FAKE_PS.env.$pid" 2>/dev/null; exit 0 ;;
+esac
+line="$(awk -v p="$pid" '$1 == p { sub(/^[^ ]+ /, ""); print; exit }' "$FAKE_PS")"
+if [ -n "$line" ]; then echo "$line"; else echo "$(awk 'NR==1{print $1}' "$FAKE_PS") ?? bash"; fi

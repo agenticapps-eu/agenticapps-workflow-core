@@ -276,6 +276,7 @@ do_check() {
   done
   "$FLOWBIND" --check --host claude --host codex
   "$ROOT/reference-implementations/flow-mail/bind-flow-mail.sh" --check
+  "$ROOT/reference-implementations/flow-overview/bind-flow-overview.sh" --check
 }
 
 # ── Install ────────────────────────────────────────────────────────────────
@@ -336,6 +337,8 @@ install_hosts() {
   # After the flow binder, which publishes the provider bd is pointed at. It
   # reports missing Node or a failed npm itself and exits 0: mail is optional.
   "$ROOT/reference-implementations/flow-mail/bind-flow-mail.sh" || skip "mail was not bound"
+  # Rex is optional: without it the binder leaves the plugin out and exits 0.
+  "$ROOT/reference-implementations/flow-overview/bind-flow-overview.sh" || skip "the overview panel was not installed"
 
   say "  host configuration: only the flow hooks bind-flow.sh listed above — the gate runs at git commit and in CI"
 }

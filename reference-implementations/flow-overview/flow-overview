@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR/../flow source=flow-lib
+# flow-overview-version: 1.0.0
+#
+# flow-overview - fills the Rex panel beside an agent's pane.
+#
+#   flow-overview hook <start|prompt|stop> --host <claude|codex>   hook payload on stdin
+#   flow-overview statusline                                       status line JSON on stdin
+#   flow-overview toggle                                           open or close the panel
+#
+# Prints nothing and always exits 0. hook and statusline return at once; a
+# detached worker asks Rex, git and bd, and is killed after 8 s. Only a session
+# start and toggle open a panel. The prompt text never leaves the first jq call.
+set -u
+exec 2>/dev/null
+[ -z "${REX_BIN_DIR:-}" ] || PATH="$REX_BIN_DIR:$PATH"
+for t in rex jq perl; do command -v "$t" >/dev/null || exit 0; done
+. "$(dirname "$0")/flow-lib" || exit 0
+
+FLAVOR=dev.factiv.overview.panel
+
+unset REX_SESSION   # it would override the pane; Codex's daemon has a foreign one
+rexc() { rex --autostart=false --timeout 2s "$@"; }
+# set_pane <block> - whose panel this is.
+set_pane() { export REX_BLOCK="$1"; label="overview-${1: -6}"; }
+panel_id() { jq -r --arg l "$label" --arg f "$FLAVOR" '[.blocks[] | select(.label == $l and .flavor == $f) | .block_id][0] // empty'; }
+
+is_block() { [[ "$1" =~ ^block:[0-9a-f-]{36}$ ]]; }
+
+# open_panel - open the pane's panel unless it has one; one opener at a time.
+# The lock is the open file: it ends with this process, however that ends.
+open_panel() {
+  local ls rc=0
+  is_block "$REX_BLOCK" && mkdir -p "$FLOW_STATE" && exec 9>"$FLOW_STATE/.overview.lock" || return 1
+  perl -MFcntl=:flock -e 'open(F, ">&=9") && flock(F, LOCK_EX) or exit 1' || return 1
+  if ls="$(rexc block ls --json)"; then
+    [ -n "$(panel_id <<<"$ls")" ] || rexc block new -b "$REX_BLOCK" --split=right --ratio 30 --focus=false \
+      --label "$label" "$FLAVOR" "{\"agent_block\":\"$REX_BLOCK\"}" >/dev/null || rc=1
+  else rc=1; fi
+  exec 9>&-
+  return "$rc"
+}
+
+# agent_of <pid> - "<pid> <tty> <command>" of the nearest claude or codex at or
+# above pid. Codex's daemon ends the walk; any other agent counts only when no
+# further agent is above it.
+agent_of() {
+  local pid="$1" n=0 ppid tty comm found=""
+  while [ "$pid" -gt 1 ] && [ "$n" -lt 40 ]; do
+    read -r ppid tty comm < <(ps -o ppid=,tty=,comm= -p "$pid") || break
+    case "${comm##*/}" in claude | codex)
+      [ -z "$found" ] || return 1
+      found="$pid $tty $comm"
+      is_daemon "$pid" "$comm" && break ;;
+    esac
+    [ -n "$ppid" ] || break
+    pid="$ppid"; n=$((n + 1))
+  done
+  [ -n "$found" ] && printf '%s' "$found"
+}
+is_daemon() {
+  [ "${2##*/}" = codex ] || return 1
+  case "$(ps -o command= -p "$1")" in *app-server-daemon* | *--managed-daemon*) return 0 ;; esac
+  return 1
+}
+has_tty() { case "$1" in "" | "?" | "??" | -) return 1 ;; esac; }
+
+# client_pane <cwd> - Codex hooks run in a daemon with another pane's
+# environment. Print REX_BLOCK and REX_SERVER of the one client in cwd.
+client_pane() {
+  local want pid tty comm dir env block="" server="" n=0
+  [ -n "$1" ] && want="$(cd "$1" && pwd -P)" || return 1
+  while read -r pid tty comm; do
+    [ "${comm##*/}" = codex ] || continue
+    has_tty "$tty" || continue
+    dir="$(lsof -a -p "$pid" -d cwd -Fn | sed -n 's/^n//p')"
+    [ "$dir" = "$want" ] && [ -n "$(agent_of "$pid")" ] || continue
+    n=$((n + 1)); env="$(ps -Eww -o command= -p "$pid" | tr ' ' '\n')"
+    block="$(sed -n 's/^REX_BLOCK=//p' <<<"$env" | tail -1)"
+    server="$(sed -n 's/^REX_SERVER=//p' <<<"$env" | tail -1)"
+  done < <(ps -xo pid=,tty=,comm=)
+  [ "$n" = 1 ] && is_block "$block" && printf '%s %s' "$block" "$server"
+}
+
+# send <field> <value> ... - one write. Values go in on stdin, so no process
+# list shows them. Status 3: the pane has no panel.
+send() {
+  [ $# -gt 0 ] || return 0
+  printf '%s\0' "$@" | jq -Rsc --arg at "$at" '
+    def clean($nl): explode | map(select((. >= 32 and . < 127) or . > 159 or ($nl and . == 10))) | implode | .[0:2000];
+    split("\u0000")[:-1] as $a | reduce range(0; $a | length; 2) as $i ({at: $at};
+      .[$a[$i]] = ($a[$i + 1] | clean($a[$i] | IN("plan", "decisions", "live"))))' \
+    | rexc block call -b "$label" set - >/dev/null
+  return "${PIPESTATUS[2]}"
+}
+
+# send_retry - Codex fires start and prompt together, and a status line may come
+# while the panel opens: without a panel, try once more.
+send_retry() { local rc; send "$@"; rc=$?; [ "$rc" != 3 ] || { sleep 1; send "$@"; rc=$?; }; return "$rc"; }
+
+owner_name() {  # owner_name <url> - the last two path segments, if both are plain names
+  local p="${1%/}"; p="${p%.git}"
+  case "$p" in *://*/*) p="${p#*://}"; p="${p#*/}" ;; *://*) return ;; *:*) p="${p#*:}" ;; *) return ;; esac
+  [[ "/$p" =~ /([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$ ]] && printf '%s' "${BASH_REMATCH[1]}"
+}
+
+repo_fields() {
+  local top="$1" repo="$2" branch="$3" change="" epic="" others epics dirs plan="" flow="" beads="" ready closed tasks args=()
+  [ -z "$branch" ] || change="$(change_of_branch "$repo" "$branch")"
+  dirs="$(cd "$top/openspec/changes" && for d in */; do [ -d "$d" ] && [ "$d" != archive/ ] && echo "${d%/}"; done)"
+  if [ -d "$FLOW_STORES/$repo" ] && command -v bd >/dev/null; then
+    export BEADS_DIR="$FLOW_STORES/$repo"
+    epics="$(bd list --type epic --status open,in_progress --json | jq -r '.[] | .id as $i | (.labels // [])[] | select(startswith("change:")) | "\($i) \(.[7:])"')"
+    epic="$(awk -v c="$change" '$2 == c { print $1; exit }' <<<"$epics")"
+    others="$(awk -v c="$change" 'NF && $2 != c' <<<"$epics" | grep -c .)"
+    [ -z "$epic" ] || args=(--parent "$epic")
+    ready="$(bd ready ${args[@]+"${args[@]}"} --exclude-label discovered,needs-decision --json | jq length)"
+    closed="$(bd list ${args[@]+"${args[@]}"} --status closed --json | jq length)"
+    [ -z "$ready" ] || [ -z "$closed" ] || beads="$ready ready, $closed done"
+  else others="$(grep -vxF -- "$change" <<<"$dirs" | grep -c .)"; fi
+  if valid_change "$change" && { [ -n "$epic" ] || grep -qxF -- "$change" <<<"$dirs"; }; then
+    flow="$change"; [ "$others" = 0 ] || flow="$flow, $others other"
+    tasks="$top/openspec/changes/$change/tasks.md"
+    [ -f "$tasks" ] && plan="$(awk -v c="$change" '
+      /^[ \t]*[-*] \[[ xX]\] / {
+        n++
+        if ($0 ~ /^[ \t]*[-*] \[ \] /) { if (open == "") { open = $0; sub(/^[ \t]*[-*] \[ \] /, "", open) } } else d++
+      }
+      END { if (n) printf "%s %d/%d%s", c, d, n, (open == "" ? "" : "\n" open) }' "$tasks")"
+  elif [ "$others" != 0 ]; then flow="$others open"; fi
+  fields+=(dirty "$(git -C "$top" status --porcelain | grep -c .)" flow "$flow" beads "$beads" plan "$plan")
+}
+
+live_field() {
+  local f l out="" d="$HOME/.claude/mods-status/$sid"
+  while read -r f; do
+    l="$(head -n 1 "$f")"; [ -z "$l" ] || out="$out${out:+$'\n'}$(basename "$f" .txt) $l"
+  done < <(find "$d" -maxdepth 1 -type f -name '*.txt' ! -name session-panel.txt -mmin -180 | sort)
+  fields+=(live "$out")
+}
+
+claude_fields() {
+  local f v
+  [ -n "$sid" ] || return
+  for f in "$HOME"/.claude/plugins/store/session-panel_*.json; do
+    [ -f "$f" ] && v="$(jq -r --arg k "decisions:$sid" '.[$k].value | if type == "array" then
+      "=" + ([.[] | select(.replaced != true) | .text | strings | gsub("\n"; " ")] | .[-8:] | join("\n")) else empty end' "$f")" \
+      && [ -n "$v" ] && { fields+=(decisions "${v#=}"); break; }
+  done
+  live_field
+}
+
+# usage_fields - "<field> TAB <value>" lines on stdin
+usage_fields() { local k v; while IFS=$'\t' read -r k v; do fields+=("$k" "$v"); done; }
+# Both hosts: input {used, size, week, resets}, anything may be null.
+USAGE='def out: (if (.used | type) == "number" then "ctx\t\(.used | round)%",
+    (if (.size | type) == "number" then "ctx_note\tof \(if .size >= 1000000 then "\(.size / 1000000 | round)M" else "\(.size / 1000 | round)k" end)" else empty end) else empty end),
+  (if (.week | type) == "number" then "week\t\(.week | round)%",
+    (if (.resets | type) == "number" then "week_note\tuntil \(.resets | strflocaltime("%d.%m. %H:%M"))" else empty end) else empty end);'
+
+codex_fields() {
+  [ -n "$tr" ] || return
+  usage_fields < <(tail -c 262144 "$tr" | grep '"token_count"' | jq -Rrn "$USAGE"'
+    [inputs | fromjson? | objects | .payload | objects | select(.type == "token_count" and (.info | type) == "object")] | last // empty
+    | .info.model_context_window as $size | (.info.last_token_usage | objects | .total_tokens) as $used
+    | {used: (if ($size | type) == "number" and $size > 0 and ($used | type) == "number" then 100 * $used / $size else null end), size: $size}
+      + ([.rate_limits | objects | (.primary, .secondary) | objects | select(.window_minutes == 10080)][0] // {} | {week: .used_percent, resets: .resets_at}) | out')
+}
+
+worker() {
+  local host verb src cwd sid tr at daemon status pane top main repo="" branch="" remote="" fields=() all state=""
+  get() { jq -r --arg k "$1" '.[$k] // empty | strings' <<<"$status"; }
+  status="$OV_EVENT"; unset OV_EVENT
+  host="$(get host)" verb="$(get verb)" src="$(get source)" cwd="$(get cwd)" sid="$(get sid)" tr="$(get tr)" at="$(get at)" daemon="$(get daemon)"
+  [[ "$sid" =~ ^[A-Za-z0-9_-]{1,80}$ ]] || sid=""
+  [ -f "$tr" ] && [ ! -L "$tr" ] || tr=""
+  if [ -n "$daemon" ]; then
+    # A thread of another Codex client, or a subagent, has no pane.
+    [ -z "$tr" ] || [ "$(head -n 1 "$tr" | jq -r '.payload | (.originator // "codex-tui") == "codex-tui" and (.thread_source // "user") == "user"')" != false ] || return
+    pane="$(client_pane "$cwd")" || return
+    if [ -n "${pane#* }" ]; then export REX_SERVER="${pane#* }"; else unset REX_SERVER; fi
+    set_pane "${pane%% *}"
+  else set_pane "$REX_BLOCK"; fi
+
+  if [ "$verb" = statusline ]; then
+    usage_fields < <(jq -r "$USAGE"'.usage | out' <<<"$status")
+    [ -z "$sid" ] || live_field
+    send_retry ${fields[@]+"${fields[@]}"}
+    return
+  fi
+
+  [ "$src" = compact ] && [ "$verb" = start ] && verb=compact
+  case "$verb" in start | stop) state=idle ;; prompt) state=working ;; esac
+  # A repository's own config must not start programs from here, and git status
+  # must not lock the index the agent works with.
+  export GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
+    GIT_CONFIG_KEY_1=safe.bareRepository GIT_CONFIG_VALUE_1=explicit
+  if top="$(git -C "$cwd" rev-parse --show-toplevel)" && main="$(repo_main "$cwd")"; then
+    repo="${main##*/}"; branch="$(git -C "$cwd" branch --show-current)"
+    remote="$(owner_name "$(git -C "$cwd" remote get-url origin)")"
+  fi
+  # shellcheck disable=SC2088  # shown, not expanded
+  case "$cwd" in "$HOME") cwd="~" ;; "$HOME"/*) cwd="~/${cwd#"$HOME"/}" ;; esac
+  all=(agent "$host" dir "$cwd" repo "$repo" branch "$branch" remote "$remote")
+  [ -z "$state" ] || all+=(state "$state" since "$(perl -MPOSIX=strftime -e 'print strftime("%H:%M", localtime $ARGV[0])' "$at")")
+  if [ "$verb" = start ]; then
+    all+=(name "" dirty "" flow "" beads "" plan "" decisions "" live "" ctx "" ctx_note "" week "" week_note "" prs "")
+    open_panel || return
+  fi
+  send_retry "${all[@]}" || return
+
+  if [ -n "$repo" ]; then repo_fields "$top" "$repo" "$branch"; else fields=(dirty "" flow "" beads "" plan ""); fi
+  if [ "$host" = claude ]; then claude_fields; else codex_fields; fi
+  send "${fields[@]}"
+}
+
+toggle() {
+  local ls id
+  [ -n "${REX_BLOCK:-}" ] || return
+  set_pane "$REX_BLOCK"
+  ls="$(rexc block ls --json)" || return
+  id="$(jq -r --arg b "$REX_BLOCK" --arg f "$FLAVOR" '.blocks[] | select(.block_id == $b and .flavor == $f) | .block_id' <<<"$ls")"
+  [ -n "$id" ] || id="$(panel_id <<<"$ls")"
+  if [ -n "$id" ]; then rexc block close "$id" >/dev/null; else open_panel; fi
+}
+
+verb="${1:-}" host=claude
+case "$verb" in
+  --worker) worker; exit 0 ;;
+  toggle) toggle; exit 0 ;;
+  statusline) ;;
+  hook)
+    verb="${2:-}"; [ "${3:-}" = --host ] && host="${4:-}"
+    case "$verb/$host" in start/claude | prompt/claude | stop/claude | start/codex | prompt/codex | stop/codex) ;; *) exit 0 ;; esac ;;
+  *) exit 0 ;;
+esac
+[ "$host" = codex ] || [ -n "${REX_BLOCK:-}" ] || exit 0
+OV_EVENT="$(jq -c --arg host "$host" --arg verb "$verb" '{host: $host, verb: $verb, at: (now | tostring), cwd: (.cwd // (.workspace.current_dir)? // null),
+  sid: .session_id, source, tr: .transcript_path}
+  + if $verb == "statusline" then {usage: {used: ((.context_window.used_percentage)? // null), size: ((.context_window.context_window_size)? // null),
+      week: ((.rate_limits.seven_day.used_percentage)? // null), resets: ((.rate_limits.seven_day.resets_at)? // null)}} else {} end')" || exit 0
+[ -n "$OV_EVENT" ] || exit 0
+read -r pid tty comm < <(agent_of $$; echo)
+[ -n "$pid" ] || exit 0
+if is_daemon "$pid" "$comm"; then OV_EVENT="$(jq -c '.daemon = "yes"' <<<"$OV_EVENT")"
+elif ! has_tty "$tty" || [ -z "${REX_BLOCK:-}" ]; then exit 0; fi
+export OV_EVENT
+# shellcheck disable=SC2034  # by_deadline reads it
+deadline=$(($(date +%s) + 8))
+(trap '' HUP; by_deadline "$0" --worker) </dev/null >/dev/null 2>&1 &
+exit 0
