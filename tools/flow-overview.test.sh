@@ -116,6 +116,8 @@ hook stop; check "idle at the stop" is "$(val state)" idle
 fresh; NOWAIT=1 hook start; NOWAIT=1 hook prompt; settle; check "prompt right after start is not lost" is "$(val state)" working
 fresh; change ch1; hook start; git -C "$R" checkout -q main; hook prompt
 check "branch switch clears change and plan" is "$(val branch):$(val flow):$(val plan)" "main:1 open:"
+fresh; change ch1; mkdir -p "$H/.local/state/flow/demo"; jq -cn --arg b "$A" '{block:$b}' > "$H/.local/state/flow/demo/ch1.json"; hook start
+git -C "$R" checkout -q main; hook prompt; check "on main the pane's lock names no change" is "$(val flow):$(val plan)" "1 open:"
 
 echo "D. only the agent in the pane"
 fresh; hook start; : > "$FAKE_LOG"
@@ -172,6 +174,10 @@ check "cut to 2000 characters" is "$(jq '.v.plan | length' "$FAKE_OV/overview-aa
 printf '#!/bin/sh\ntouch "%s/ran"\n' "$H" > "$H/fsm"; chmod 755 "$H/fsm"; git -C "$R" config core.fsmonitor "$H/fsm"
 git -C "$R" status --porcelain >/dev/null; check "control: git status runs the repository's fsmonitor" test -e "$H/ran"; rm -f "${H:?}/ran"
 hook start; check "the hook does not run it" is "$(val dirty):$([ -e "$H/ran" ] && echo ran)" "1:"
+fresh; echo a > "$R/f"; git -C "$R" add f; git -C "$R" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m f
+mkdir -p "$R/.git/hooks"; printf '#!/bin/sh\ntouch "%s/ran"\n' "$H" > "$R/.git/hooks/post-index-change"; chmod 755 "$R/.git/hooks/post-index-change"
+touch -t 202001010000 "$R/f"; I="$(cksum < "$R/.git/index")"; hook start
+check "the index is not written, its hook not run" is "$(cksum < "$R/.git/index"):$([ -e "$H/ran" ] && echo ran)" "$I:"
 fresh; git init -q --bare "$H/bare"; CWD="$H/bare" hook start; check "a bare repository is no repository" is "$(val repo):$(val dirty)" ":"
 
 echo "H. the key"
@@ -188,6 +194,7 @@ for st in "" store; do
 done
 OUT="$(echo '{' | "$H/.agenticapps/bin/flow-session-stop" --host claude 2>&1)"; check "stop with a broken payload" is "$?:$OUT" "0:"
 fresh; rm "${H:?}/.agenticapps/bin/flow-overview"; OUT="$(pay | "$H/.agenticapps/bin/flow-session-start" --host claude 2>&1)"; check "script not published: silent" is "$?:$OUT" "0:"
+check "no hook puts the payload in a here-string, which can be a temporary file" is "$(cat "$SRC"/flow-session-* | grep -c '<<<"$input"')" 0
 
 echo "J. the binder"
 BIND="$OVS/bind-flow-overview.sh"

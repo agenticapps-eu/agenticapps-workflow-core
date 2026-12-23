@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --host) host="${2:-}"; shift; [ $# -gt 0 ] && shift ;; *) shift ;; esac
 done
 input="$(cat 2>/dev/null || true)"
-overview start "$host" <<<"$input"
+printf '%s' "$input" 2>/dev/null | overview start "$host"
 field() { printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null; }
 cwd="$(field cwd)"; [ -n "$cwd" ] || cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
 source_="$(field source)"; sid="$(field session_id)"

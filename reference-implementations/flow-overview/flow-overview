@@ -96,10 +96,8 @@ owner_name() {  # owner_name <url> - the last two path segments, if both are pla
 }
 
 repo_fields() {
-  local top="$1" repo="$2" branch="$3" lock change="" epic="" others epics dirs plan="" flow="" beads="" tasks args=()
-  lock="$(lock_of_block "$REX_BLOCK")"
-  if [ -n "$lock" ] && [ "$(basename "$(dirname "$lock")")" = "$repo" ]; then change="$(basename "$lock" .json)"
-  elif [ -n "$branch" ]; then change="$(change_of_branch "$repo" "$branch")"; fi
+  local top="$1" repo="$2" branch="$3" change="" epic="" others epics dirs plan="" flow="" beads="" tasks args=()
+  [ -z "$branch" ] || change="$(change_of_branch "$repo" "$branch")"
   dirs="$(cd "$top/openspec/changes" && for d in */; do [ -d "$d" ] && [ "$d" != archive/ ] && echo "${d%/}"; done)"
   if [ -d "$FLOW_STORES/$repo" ] && command -v bd >/dev/null; then
     export BEADS_DIR="$FLOW_STORES/$repo"
@@ -183,8 +181,9 @@ worker() {
 
   [ "$src" = compact ] && [ "$verb" = start ] && verb=compact
   case "$verb" in start | stop) state=idle ;; prompt) state=working ;; esac
-  # A repository's own config must not start programs from here.
-  export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
+  # A repository's own config must not start programs from here, and git status
+  # must not lock the index the agent works with.
+  export GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
     GIT_CONFIG_KEY_1=safe.bareRepository GIT_CONFIG_VALUE_1=explicit
   if top="$(git -C "$cwd" rev-parse --show-toplevel)" && main="$(repo_main "$cwd")"; then
     repo="${main##*/}"; branch="$(git -C "$cwd" branch --show-current)"

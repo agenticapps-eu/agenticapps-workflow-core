@@ -19,7 +19,7 @@ done
 case "$host" in claude | codex) ;; *) exit 0 ;; esac
 command -v jq >/dev/null 2>&1 || exit 0
 input="$(cat 2>/dev/null || true)"
-overview prompt "$host" <<<"$input"
+printf '%s' "$input" 2>/dev/null | overview prompt "$host"
 field() { printf '%s' "$input" | jq -r --arg k "$1" '.[$k] // empty | strings' 2>/dev/null; }
 cwd="$(field cwd)"; [ -n "$cwd" ] || exit 0
 sid="$(field session_id)"
