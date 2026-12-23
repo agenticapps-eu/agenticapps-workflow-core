@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.0.0
+# flow-version: 1.1.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -67,6 +67,14 @@ mail_conf() {
     print; exit }' "$MAIL_CONF"
 }
 valid_word()   { [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]]; }
+# change_of_branch <repo> <branch> - the branch without its prefix and ticket.
+change_of_branch() {
+  local c="${2#feature/}" p
+  [ "$2" != main ] || return 0
+  c="${c#bugfix/}"; c="${c#fix/}"; p="$(ticket_pattern "$1")"
+  [ -n "$p" ] && [[ "$c" =~ ^($p)-(.+)$ ]] && c="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+  printf '%s' "$c"
+}
 # valid_ticket <id> <pattern> — against the repo's pattern when it has one.
 valid_ticket() { if [ -n "$2" ]; then printf '%s' "$1" | grep -Eqx -- "$2"; else printf '%s' "$1" | grep -Eqx '[A-Za-z0-9_-]+'; fi; }
 
@@ -111,3 +119,39 @@ new_token() { openssl rand -hex 8 2>/dev/null || printf '%s%s%s' "$RANDOM" "$$" 
 
 # personal <script> [args…] — run a personal script when it exists; never fail.
 personal() { local s="$FLOW_PERSONAL/$1"; shift; [ -x "$s" ] && "$s" "$@" </dev/null >/dev/null 2>&1 & return 0; }
+
+# by_deadline <cmd…> — run cmd in its own process group and return its stdout
+# and status, unless $deadline (epoch seconds) passes first: then kill the
+# whole group, print nothing and return 124. Nothing it started outlives it.
+# shellcheck disable=SC2154  # the caller sets deadline
+by_deadline() {
+  perl -MTime::HiRes=time -MPOSIX=:sys_wait_h -e '
+    my $end = shift @ARGV;
+    pipe(my $r, my $w) or exit 125;
+    defined(my $pid = fork) or exit 125;
+    if (!$pid) { setpgrp(0, 0); close $r; open STDOUT, ">&", $w; open STDIN, "<", "/dev/null"; exec @ARGV; exit 127 }
+    close $w;
+    # Read until EOF and exit, or the deadline. Once the CLI has exited, a child
+    # still holding the pipe gets 0.1 s more; more than 1 MiB is a failure.
+    my ($out, $st, $eof, $big) = ("", undef, 0, 0);
+    while (1) {
+      $st = $? if !defined $st && waitpid($pid, WNOHANG) == $pid;
+      $end = time + 0.1 if defined $st && !$eof && $end > time + 0.1;
+      last if (defined $st && $eof) || $big;
+      my $left = $end - time; last if $left <= 0;
+      if ($eof) { select(undef, undef, undef, $left < 0.01 ? $left : 0.01); next }
+      my $in = ""; vec($in, fileno($r), 1) = 1;
+      next unless select($in, undef, undef, $left < 0.05 ? $left : 0.05) > 0;
+      my $n = sysread($r, my $b, 65536);
+      if ($n) { $out .= $b; $big = length($out) > 1048576 } else { $eof = 1 }
+    }
+    kill "-KILL", $pid; kill "KILL", $pid unless defined $st;
+    waitpid($pid, 0) unless defined $st;
+    exit 124 unless defined $st && $eof && !$big;
+    print $out; exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+  ' "$deadline" "$@"
+}
+
+# overview <start|prompt|stop> <host> - hand a hook payload on stdin to the
+# overview panel, when it is installed. Returns at once, prints nothing.
+overview() { [ ! -x "$FLOW_BIN/flow-overview" ] || "$FLOW_BIN/flow-overview" hook "$1" --host "$2" >/dev/null 2>&1; return 0; }

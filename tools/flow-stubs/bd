@@ -34,7 +34,7 @@ filter='.[] | select(($type == "" or .type == $type)
 args=(--arg type "$type" --arg label "$label" --arg status "$status" --arg parent "$parent" --arg excl "$excl")
 case "$sub" in
   list)   jq -c "${args[@]}" "[$filter]" "$DB" ;;
-  ready)  status=open; args[5]=open; jq -c "${args[@]}" "[$filter]" "$DB" ;;
+  ready)  status=open; args[8]=open; jq -c "${args[@]}" "[$filter]" "$DB" ;;
   show)   jq -c --arg id "${pos[0]}" '[.[] | select(.id == $id)]' "$DB" ;;
   update) save --arg id "${pos[0]}" --arg s "$status" 'map(if .id == $id and $s != "" then .status = $s else . end)' ;;
   label)  [ "${pos[0]}" = remove ] && save --arg id "${pos[1]}" --arg l "${pos[2]}" 'map(if .id == $id then .labels -= [$l] else . end)' ;;

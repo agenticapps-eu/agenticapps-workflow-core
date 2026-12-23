@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Test stub for the `rex block` calls of flow-overview. Panels are lines
+#   <id> <label> <agent_block>
+# in $FAKE_OV/panels; what they show is $FAKE_OV/<label>.json, written like the
+# plugin does: per field, an older `at` loses. $FAKE_REX_MODE: hang | noplugin.
+set -uo pipefail
+while [ $# -gt 0 ]; do case "$1" in --autostart=*) shift ;; --timeout) shift 2 ;; *) break ;; esac; done
+P="$FAKE_OV/panels"; touch "$P"
+echo "rex[$REX_BLOCK] $*" >> "$FAKE_LOG"
+[ "${FAKE_REX_MODE:-}" = hang ] && exec sleep 47
+F=dev.factiv.overview.panel
+case "$1 $2" in
+  "block ls")
+    jq -Rn --arg b "$REX_BLOCK" --arg f "$F" '{blocks: ([{block_id:$b, label:"shell", flavor:"shell"}]
+      + [inputs | split(" ") | {block_id:.[0], label:.[1], flavor:$f}] | group_by(.block_id) | map(last))}' < "$P" ;;
+  "block new")
+    [ "${FAKE_REX_MODE:-}" = noplugin ] && { echo "unknown flavor" >&2; exit 1; }
+    sleep 0.2; label=""
+    while [ $# -gt 0 ]; do case "$1" in --label) label="$2"; shift ;; "$F") opts="$2" ;; esac; shift; done
+    id="panel:$RANDOM$RANDOM"
+    echo "$id $label $(jq -r .agent_block <<<"$opts")" >> "$P"; echo "$id" ;;
+  "block close") grep -v "^$3 " "$P" > "$P.t"; mv "$P.t" "$P" ;;
+  "block call")
+    [ "$5 $6" = "set -" ] || { echo "stub: set reads stdin" >&2; exit 2; }
+    j="$(cat)"; echo "set $j" >> "$FAKE_LOG"
+    awk -v l="$4" '$2 == l { f = 1 } END { exit !f }' "$P" || exit 3
+    f="$FAKE_OV/$4.json"; [ -f "$f" ] || echo '{"v":{},"at":{}}' > "$f"
+    jq --argjson j "$j" 'reduce ($j | del(.at) | to_entries[]) as $e (.;
+      if ($j.at | tonumber) >= (.at[$e.key] // 0) then .v[$e.key] = $e.value | .at[$e.key] = ($j.at | tonumber) else . end)' \
+      "$f" > "$f.$$" && mv "$f.$$" "$f" ;;
+  *) echo "stub: unsupported $*" >&2; exit 2 ;;
+esac

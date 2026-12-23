@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # jq programs are single-quoted on purpose
-# bind-flow.sh — publish the flow scripts and bind their three session hooks.
+# bind-flow.sh — publish the flow scripts and bind their four session hooks.
 #
 #   bind-flow.sh [--check | --remove] --host <h> [--host <h> …]
 #
 # Publishes reference-implementations/flow/flow-* to ~/.agenticapps/bin through
 # the shared installer (version marker `flow-version`), then, per host:
-#   claude  ~/.claude/settings.json   SessionStart, SessionEnd and UserPromptSubmit
-#                                     groups (ADR-0034, ADR-0036)
+#   claude  ~/.claude/settings.json   SessionStart, SessionEnd, UserPromptSubmit and
+#                                     Stop groups (ADR-0034, ADR-0036, ADR-0037)
 #   codex   ~/.codex/hooks.json       the same, tagged "_source":"agenticapps-flow"
 #   other   "<host>: no flow adapter" — scripts published, nothing bound
 #
@@ -61,8 +61,8 @@ fi
 
 # shellcheck disable=SC2016  # $HOME stays literal: the host expands it
 cmd_for() { printf '$HOME/.agenticapps/bin/flow-session-%s --host %s' "$2" "$1"; }
-group_for() {  # group_for <host> <start|end>
-  local t=30; { [ "$1/$2" = codex/end ] || [ "$2" = prompt ]; } && t=3
+group_for() {  # group_for <host> <start|end|prompt|stop>
+  local t=30; { [ "$1/$2" = codex/end ] || [ "$2" = prompt ] || [ "$2" = stop ]; } && t=3
   jq -cn --arg c "$(cmd_for "$1" "$2")" --argjson t "$t" --arg h "$1" \
     '{hooks:[{type:"command", command:$c, timeout:$t}]} | if $h == "codex" then {_source:"agenticapps-flow"} + . else . end'
 }
@@ -85,7 +85,8 @@ JQ_DEFS='def owned($c): type == "object" and (.hooks | type) == "array" and (.ho
 JQ_OK='type == "object" and ((.hooks // {}) | type) == "object"
        and (((.hooks // {}).SessionStart // []) | type) == "array"
        and (((.hooks // {}).SessionEnd // []) | type) == "array"
-       and (((.hooks // {}).UserPromptSubmit // []) | type) == "array"'
+       and (((.hooks // {}).UserPromptSubmit // []) | type) == "array"
+       and (((.hooks // {}).Stop // []) | type) == "array"'
 JQ_BIND="$JQ_DEFS"'
   .hooks //= {} | .hooks[$e] //= [] | idx($e; $c) as $i |
   if ($i | length) == 0 then .hooks[$e] += [$g]
@@ -98,7 +99,7 @@ JQ_STATE="$JQ_DEFS"'
   idx($e; $c) as $i | if ($i | length) == 0 then "missing"
   elif (.hooks[$e][$i[0]] == $g) and ($i | length) == 1 then "present" else "different" end'
 JQ_OTHER='[(.hooks // {})[]? | .[]? | .hooks[]? | .command? // empty | strings
-           | select(test("flow-session-")) | select(. != $a and . != $b and . != $p)] | unique | .[]'
+           | select(test("flow-session-")) | select(. != $a and . != $b and . != $p and . != $s)] | unique | .[]'
 
 # bind_file <host> <file>
 bind_file() {
@@ -110,7 +111,7 @@ bind_file() {
     rc=1; return
   fi
   new="$cur"
-  for ev in SessionStart:start SessionEnd:end UserPromptSubmit:prompt; do
+  for ev in SessionStart:start SessionEnd:end UserPromptSubmit:prompt Stop:stop; do
     e="${ev%%:*}"; c="$(cmd_for "$h" "${ev##*:}")"; g="$(group_for "$h" "${ev##*:}")"
     case "$mode" in
       check) echo "$h $e: $(printf '%s' "$cur" | jq -r --arg e "$e" --arg c "$c" --argjson g "$g" "$JQ_STATE")" ;;
@@ -119,7 +120,7 @@ bind_file() {
     esac
   done
   printf '%s' "$cur" | jq -r --arg a "$(cmd_for "$h" start)" --arg b "$(cmd_for "$h" end)" \
-    --arg p "$(cmd_for "$h" prompt)" "$JQ_OTHER" 2>/dev/null \
+    --arg p "$(cmd_for "$h" prompt)" --arg s "$(cmd_for "$h" stop)" "$JQ_OTHER" 2>/dev/null \
     | while read -r o; do echo "$h: another flow hook in $file runs: $o"; done
   [ "$mode" = check ] && return
   if [ "$(printf '%s' "$cur" | jq -cS .)" = "$(printf '%s' "$new" | jq -cS .)" ]; then

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-session-stop --host <claude|codex> - Stop hook for flow (ADR-0037).
+#
+# Tells the overview panel that the turn ended. Prints nothing, never blocks the
+# stop and always exits 0.
+. "$(dirname "$0")/flow-lib"
+[ "${1:-}" = --host ] && overview stop "${2:-}"
+exit 0
