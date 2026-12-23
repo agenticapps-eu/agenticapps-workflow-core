@@ -1,9 +1,12 @@
-## RENAMED Requirements
+## REMOVED Requirements
 
-- FROM: `### Requirement: Context, limit, decisions and live lines come from what the host offers`
-- TO: `### Requirement: Context, limit and live lines come from what the host offers`
+### Requirement: Context, limit, decisions and live lines come from what the host offers
 
-## MODIFIED Requirements
+**Reason**: Decisions no longer come from the store of the `session-panel` mod, so its
+scenario about that store's format goes too.
+**Migration**: The two requirements below replace it.
+
+## ADDED Requirements
 
 ### Requirement: Context, limit and live lines come from what the host offers
 
@@ -37,8 +40,6 @@ lines SHALL clear it. A session id that is not
 - **WHEN** the session's status directory holds a fresh line, one from four hours
   ago and `session-panel.txt`
 - **THEN** only the fresh line is sent
-
-## ADDED Requirements
 
 ### Requirement: Decisions come from where the workflow records them
 
