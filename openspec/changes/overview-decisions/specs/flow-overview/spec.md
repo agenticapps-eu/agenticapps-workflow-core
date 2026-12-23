@@ -8,7 +8,7 @@
 ### Requirement: Context, limit and live lines come from what the host offers
 
 For Claude Code, `statusline` SHALL set context and weekly limit from the status
-JSON. The hooks and `statusline` SHALL set the mods' status
+JSON, and `statusline` and the hooks SHALL set the mods' status
 lines, without `session-panel` and those older than three hours. For Codex, the hooks SHALL
 set context and weekly limit from the last `token_count` event of the transcript
 the payload names that has usage, read from its last 256 KiB and only from a
@@ -43,20 +43,27 @@ lines SHALL clear it. A session id that is not
 ### Requirement: Decisions come from where the workflow records them
 
 For the open change of the session's branch, the hooks SHALL set the decisions, one
-per line and each cut to 200 characters, for Claude Code and Codex alike, from in
-this order:
+per line and each cut to 200 characters, for Claude Code and Codex alike, in this
+order:
 
-1. the change's `design.md`: headings that start with `D<n>` or `Decision <n>`
-2. decision records in `docs/decisions/`, `docs/adr/` and `adrs/` that were added,
-   committed or not, since the branch left the remote's default branch: their first
-   heading
-3. the change's epic and its children, by the time of their last change: each note
-   line from `Decision:` or `Decisions:` on, with or without a remark in parentheses
-   before the colon; and each closed bead of type `decision`, title and close reason
+1. **Design.** Headings of level two to four in the change's `design.md` that start
+   with `D<n>` or `Decision <n>`, in file order, shown as `D<n> <text>` without the
+   separator between them.
+2. **Records.** `*.md` files directly in `adrs/`, `docs/adr/` and `docs/decisions/`,
+   without `README.md`, that exist and were added, committed or not, since the merge
+   base with the remote's default branch, by path: their first level-one heading.
+3. **Beads.** The epic and its children, by `updated_at`, then id, oldest first.
+   From each note line, the text after its first `Decision` or `Decisions`, spelled
+   so, as a whole word, with an optional remark in parentheses and a colon. A closed
+   bead of type `decision` without such a line gives `<title>: <close reason>`, or
+   the title alone.
 
-Only the last eight SHALL be sent. Without an open change, or without decisions, the
-field SHALL be sent empty. A source that is missing or fails SHALL NOT keep the
-others from being sent. A file that is a symbolic link SHALL NOT be read.
+Headings inside a fenced code block or front matter, and empty texts, SHALL NOT
+count. Only the last eight SHALL be sent. Without an open change, or without
+decisions, the field SHALL be sent empty. A source that is missing, fails or hangs
+SHALL NOT keep the others from being sent. Only a regular file SHALL be read, and
+only when neither it nor a directory between it and the worktree's root is a
+symbolic link.
 
 #### Scenario: All three sources
 
@@ -71,11 +78,33 @@ others from being sent. A file that is a symbolic link SHALL NOT be read.
 - **WHEN** the sources hold ten decisions
 - **THEN** the last eight are shown
 
+#### Scenario: How notes are written
+
+- **WHEN** notes hold `Path x. Decisions (Ann, 4 Dec): use (a): not b`,
+  `a decision: none` and `Decision:`
+- **THEN** only `use (a): not b` is shown
+
+#### Scenario: How headings are written
+
+- **WHEN** `design.md` has `## D1. One`, `### D2: Two`, `### Decision 3: Three`, a
+  `## D4 - Four` inside a code fence and `## Risks`
+- **THEN** `D1 One`, `D2 Two` and `D3 Three` are shown
+
 #### Scenario: Records from main
 
-- **WHEN** the default branch gained a record after the branch left it, or a record
-  that was there before is edited
+- **WHEN** the default branch gained a record that was merged into the branch, or a
+  record that was there before is edited
 - **THEN** neither is shown
+
+#### Scenario: No remote default branch
+
+- **WHEN** the repository has no remote default branch
+- **THEN** no record is shown, and the other decisions are
+
+#### Scenario: A link out of the repository
+
+- **WHEN** `design.md`, or the directory of a record, is a symbolic link
+- **THEN** nothing is read through it
 
 #### Scenario: On main
 
@@ -83,12 +112,13 @@ others from being sent. A file that is a symbolic link SHALL NOT be read.
   submitted
 - **THEN** the panel shows no decisions
 
-#### Scenario: Beads fail
+#### Scenario: Beads fail or hang
 
-- **WHEN** `bd` fails
+- **WHEN** `bd` fails, or does not return
 - **THEN** the decisions of `design.md` and the new records are shown
 
-#### Scenario: An open question
+#### Scenario: Decision beads
 
-- **WHEN** a bead of type `decision` is still open
-- **THEN** it is not shown as a decision
+- **WHEN** the epic has a closed bead of type `decision` titled `Queue?` with the
+  close reason `yes, one`, and an open one
+- **THEN** `Queue?: yes, one` is shown and the open one is not

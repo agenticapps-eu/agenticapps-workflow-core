@@ -22,10 +22,11 @@ missing from the panel, which is a reason to record it.
 
 ## D2 - Order and number
 
-`design.md` in file order, then new decision records by name, then beads by the
-time they were last changed. The panel shows the last eight, as before, so late
-decisions push out early ones. Each is cut to 200 characters, so eight fit into the
-2000 characters a value may have.
+`design.md` in file order, then new records by path, then beads by `updated_at` and
+id, oldest first. The panel shows the last eight, as before, so late decisions push
+out early ones. Each is cut to 200 characters, so eight fit into the 2000 characters
+a value may have. Notes carry no time of their own: a later note on an old bead moves
+its old decision to the end. Accepted; bd offers nothing better.
 
 ## D3 - What counts in a note
 
@@ -35,25 +36,30 @@ not a record. The remark is dropped; it names a person or a date.
 
 ## D4 - Decision records: only new files
 
-Files added since the merge base with the remote's default branch, committed or not,
-in `docs/decisions/`, `docs/adr/` and `adrs/`. Their first heading is shown. Edited
-records are left out: a merged record is append-only here. Without a remote default
-branch there is no base and no record is shown.
+Added since the merge base with `origin/HEAD`, or `origin/main` when that is not set.
+After a merge from the default branch the base moves with it, so its records do not
+count. `git diff --no-renames -z`, plus untracked files. Edited records are left out:
+a merged record is append-only here.
 
-## D5 - One bd call less, not one more
+## D5 - bd in one bounded step
 
-For a change with an epic, the call that counted closed children now lists all
-children and gives both the count and the notes. The epic's own notes come with the
-epic list that is read anyway.
+All bd calls move into one child process with its own, earlier deadline (5 of the
+worker's 8 s), through the existing `by_deadline`. When it hangs, the panel gets
+everything else, without beads. For a change with an epic, one call with `--all` lists
+all children and gives the count of closed ones, the notes and the decision beads,
+in place of the call that only counted. The epic's own notes come with the epic list
+that is read anyway. Measured on the real store: `--all` is needed for closed beads,
+the fields are `issue_type`, `updated_at` and `close_reason`. The test stub gets them.
 
 ## D6 - Archived changes
 
 After `openspec archive` the design is no longer under `openspec/changes/<id>` and
-its decisions leave the panel; records and beads stay. Looking into the archive was
-rejected: the plan leaves the panel at the same moment.
+its decisions leave the panel, like the plan. With a store, the epic is still open and
+keeps the change: records and beads stay. Without one there is no open change any
+more, so the section is empty. Looking into the archive was rejected: the work is over.
 
 ## Risks
 
 - Text from notes and files reaches a terminal. It passes the existing cleaning in
-  `send`, and a file that is a symbolic link is not read.
+  `send`, and links and other special files are not read.
 - A `design.md` that uses other headings shows none of its decisions.

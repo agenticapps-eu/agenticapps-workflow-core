@@ -9,7 +9,7 @@
 
 - [ ] 2.1 `flow-overview`: decisions from design, new records and beads; the store
   reader goes. Version 1.1.0.
-- [ ] 2.2 `CHANGELOG.md`.
+- [ ] 2.2 `CHANGELOG.md`; the bd stub models `updated_at` and `close_reason`.
 
 ## 3. Checks
 
