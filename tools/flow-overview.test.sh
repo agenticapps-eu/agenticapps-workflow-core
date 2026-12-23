@@ -160,16 +160,20 @@ echo '{"decisions:s1":{"value":"new format"}}' > "$ST"; : > "$FAKE_LOG"; hook pr
 check "unknown store format: decisions not sent, others are" is "$(grep '^set' "$FAKE_LOG" | grep -c decisions):$(val state):$(val decisions | wc -l | tr -d ' ')" "0:working:8"
 mv "$MS" "$MS.gone"; hook prompt; check "no status lines: cleared" is "$(val live)" ""
 SID='../../x' hook start; check "bad session id: still opens" is "$RC:$(panels)" "0:1"
-sl() { jq -cn "$1" | OV statusline 2>&1; settle; }
-OUT="$(sl '{session_id:"s1",context_window:{used_percentage:17,context_window_size:200000},rate_limits:{seven_day:{used_percentage:42,resets_at:1798326047}}}')"
+# Claude Code's used_percentage counts against its compaction window, not the size it names.
+sl() { jq -cn 'def cw($t; $s): {context_window_size:$s,used_percentage:77,current_usage:{input_tokens:2,output_tokens:9000,cache_creation_input_tokens:1000,cache_read_input_tokens:($t - 1002)}}; '"$1" | OV statusline 2>&1; settle; }
+OUT="$(sl '{session_id:"s1",context_window:cw(34000; 200000),rate_limits:{seven_day:{used_percentage:42,resets_at:1798326047}}}')"
 check "status line: ctx, week, silent" is "$OUT:$(val ctx):$(val ctx_note):$(val week)" ":17%:of 200k:42%"
-: > "$FAKE_LOG"; sl '{session_id:"s1",context_window:{used_percentage:18,context_window_size:200000}}' >/dev/null
+: > "$FAKE_LOG"; sl '{session_id:"s1",context_window:cw(36000; 200000)}' >/dev/null
 check "no limits: ctx set, week not sent" is "$(val ctx):$(val week):$(grep -c '"week"' "$FAKE_LOG")" "18%:42%:0"
-sl '{session_id:"s1",context_window:{used_percentage:null}}' >/dev/null; check "null usage: ctx kept" is "$(val ctx)" "18%"
-sl '{session_id:"s1",context_window:{used_percentage:19},rate_limits:"soon"}' >/dev/null; check "limits of another shape: ctx still set" is "$(val ctx)" "19%"
+sl '{session_id:"s1",context_window:{context_window_size:200000,used_percentage:77,current_usage:null}}' >/dev/null; check "null usage: ctx kept" is "$(val ctx)" "18%"
+sl '{session_id:"s1",context_window:{context_window_size:200000,used_percentage:77,current_usage:{input_tokens:"x"}}}' >/dev/null; check "usage of another shape: ctx kept" is "$(val ctx)" "18%"
+sl '{session_id:"s1",context_window:cw(38000; 200000),rate_limits:"soon"}' >/dev/null; check "limits of another shape: ctx still set" is "$(val ctx)" "19%"
 SID=s2 hook start clear; check "a new session starts empty" is "$(val ctx):$(val week):$(val live):$(val decisions)" ":::"
-fresh; NOWAIT=1 hook start; sl '{session_id:"s1",context_window:{used_percentage:17}}' >/dev/null; check "status line while the panel opens" is "$(val ctx)" "17%"
-fresh; sl '{session_id:"s1",context_window:{used_percentage:17}}' >/dev/null; check "status line opens nothing" is "$(panels)" 0
+fresh; NOWAIT=1 hook start; sl '{session_id:"s1",context_window:cw(34000; 200000)}' >/dev/null; check "status line while the panel opens" is "$(val ctx)" "17%"
+fresh; sl '{session_id:"s1",context_window:cw(34000; 200000)}' >/dev/null; check "status line opens nothing" is "$(panels)" 0
+
+fresh; hook start; sl '{session_id:"s1",context_window:cw(248422; 1000000)}' >/dev/null; check "ctx is a share of the size shown" is "$(val ctx) $(val ctx_note)" "25% of 1M"
 
 echo "F. Codex: context and limit from the transcript"
 fresh; daemon; TR="$H/t.jsonl"
@@ -197,6 +201,10 @@ fresh; hook start
 OUT="$(OV toggle 2>&1)"; check "toggle closes" is "$OUT:$(panels)" ":0"
 OV toggle; check "toggle opens for the pane" is "$(awk '{print $3}' "$FAKE_OV/panels")" "$A"
 ID="$(awk '{print $1}' "$FAKE_OV/panels")"; REX_BLOCK="$ID" OV toggle; check "toggle on the panel itself closes it" is "$(panels)" 0
+# The Rex server runs the key with its own bare PATH and no REX_BIN_DIR.
+APP="$H/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+mkdir -p "$APP" "$H/.local/bin"; mv "$H/stubs/rex" "$APP/rex"; ln -s "$(command -v jq)" "$H/.local/bin/jq"
+PATH=/usr/bin:/bin:/usr/sbin:/sbin OV toggle; check "toggle finds rex and jq without a PATH" is "$(panels)" 1
 
 echo "I. the hooks call it, with and without a store"
 for st in "" store; do

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR/../flow source=flow-lib
-# flow-overview-version: 1.0.0
+# flow-overview-version: 1.0.1
 #
 # flow-overview - fills the Rex panel beside an agent's pane.
 #
@@ -14,6 +14,8 @@
 set -u
 exec 2>/dev/null
 [ -z "${REX_BIN_DIR:-}" ] || PATH="$REX_BIN_DIR:$PATH"
+# The Rex server runs the key's action with a bare PATH.
+PATH="$PATH:$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
 for t in rex jq perl; do command -v "$t" >/dev/null || exit 0; done
 . "$(dirname "$0")/flow-lib" || exit 0
 
@@ -237,7 +239,9 @@ esac
 [ "$host" = codex ] || [ -n "${REX_BLOCK:-}" ] || exit 0
 OV_EVENT="$(jq -c --arg host "$host" --arg verb "$verb" '{host: $host, verb: $verb, at: (now | tostring), cwd: (.cwd // (.workspace.current_dir)? // null),
   sid: .session_id, source, tr: .transcript_path}
-  + if $verb == "statusline" then {usage: {used: ((.context_window.used_percentage)? // null), size: ((.context_window.context_window_size)? // null),
+  + if $verb == "statusline" then ((.context_window.context_window_size)? // null) as $size
+    # Not used_percentage: it counts against the compaction window, not $size.
+    | {usage: {used: ((.context_window.current_usage | (.input_tokens + .cache_creation_input_tokens + .cache_read_input_tokens) * 100 / $size)? // null), size: $size,
       week: ((.rate_limits.seven_day.used_percentage)? // null), resets: ((.rate_limits.seven_day.resets_at)? // null)}} else {} end')" || exit 0
 [ -n "$OV_EVENT" ] || exit 0
 read -r pid tty comm < <(agent_of $$; echo)
