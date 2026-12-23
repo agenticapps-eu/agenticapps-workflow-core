@@ -183,6 +183,9 @@ worker() {
 
   [ "$src" = compact ] && [ "$verb" = start ] && verb=compact
   case "$verb" in start | stop) state=idle ;; prompt) state=working ;; esac
+  # A repository's own config must not start programs from here.
+  export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
+    GIT_CONFIG_KEY_1=safe.bareRepository GIT_CONFIG_VALUE_1=explicit
   if top="$(git -C "$cwd" rev-parse --show-toplevel)" && main="$(repo_main "$cwd")"; then
     repo="${main##*/}"; branch="$(git -C "$cwd" branch --show-current)"
     remote="$(owner_name "$(git -C "$cwd" remote get-url origin)")"

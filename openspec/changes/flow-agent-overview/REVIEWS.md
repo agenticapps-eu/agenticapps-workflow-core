@@ -83,7 +83,7 @@ that Codex runs its hooks in a daemon with a foreign `REX_BLOCK`; D3 covers it.
 - **Validation: session id, transcript, C1, remote, prompt text (gemini).** All in
   D2, D6 and the spec.
 - **Split target, cache growth, toggle timeout, missing `agent` (gemini).** `-b`,
-  at most 32 panes, 8 s, `agent` on every event.
+  values dropped when the agent pane closes, 8 s, `agent` on every event.
 - **`archive`, worktree root, one change rule, `token_count` fields, stale `live`,
   symlink, `--check` (gemini).** Folded. `flow-mail` keeps its own copy of the
   rule, which also validates; not this change.

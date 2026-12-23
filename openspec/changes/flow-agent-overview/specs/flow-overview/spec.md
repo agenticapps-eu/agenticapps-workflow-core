@@ -7,8 +7,8 @@
 exit 0 whatever happens. Without `rex`, `jq` or `perl`, or without a pane to
 show, it SHALL do nothing. `hook` and `statusline` SHALL return before any call
 to Rex, bd or git, which a detached worker makes. The worker SHALL end after the
-first failed Rex call and at the latest after 8 s, with every process it
-started. The prompt text SHALL NOT be written to a file, an argument or an
+first failed Rex call, except for one retry when the panel is not there yet, and
+at the latest after 8 s, with every process it started. The prompt text SHALL NOT be written to a file, an argument or an
 environment variable.
 
 #### Scenario: Outside Rex

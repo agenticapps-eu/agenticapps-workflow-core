@@ -28,8 +28,8 @@ its environment, not in arguments other accounts can list.
 
 The whole worker runs under one `by_deadline` of 8 s, which kills its process
 group. The function moves from `flow-mail` to `flow-lib` unchanged. Each Rex
-call also has `--timeout 2s`, and the first one that fails ends the worker. It
-writes twice: what git knows at once, then the rest.
+call also has `--timeout 2s`, and the first one that fails ends the worker,
+except the one retry of D4. It writes twice: what git knows at once, then the rest.
 
 Rejected: running inside the hook with a time limit, like `flow-mail`. That hook
 waits because its output goes into the session. This one has none, and would add
@@ -63,8 +63,7 @@ an event that finds no panel tries once more after a second.
 
 `rex block new -b <pane> --split=right --ratio 30 --focus=false`, label
 `overview-<last 6 characters of the pane id>`, option `agent_block`. Looking for
-the panel and opening it happen under `flow_mutex` per pane, so two starts open
-one.
+the panel and opening it happen under one `flow_mutex`, so two starts open one.
 
 ## D5 - The newest event wins
 
@@ -75,8 +74,7 @@ value and its `at`, and ignores a field older than the one it holds. A start
 sends every field, empty where it has no value, so anything older is dropped.
 
 The values are plugin variables, so they survive closing the panel. An entry
-goes when its agent pane closes while its panel is open; else the oldest go
-beyond 32 panes.
+goes when Rex reports `block_closed` for its agent pane.
 
 ## D6 - Where each field comes from
 

@@ -169,6 +169,10 @@ fresh; change ch1; printf -- '- [ ] a\033[31mb\xc2\x9bc\n' > "$R/openspec/change
 check "no ESC, no CSI" is "$(val plan)" $'ch1 0/1\na[31mbc'
 printf -- '- [ ] %s\n' "$(printf 'ä%.0s' $(seq 1 3000))" > "$R/openspec/changes/ch1/tasks.md"; hook prompt
 check "cut to 2000 characters" is "$(jq '.v.plan | length' "$FAKE_OV/overview-aaaaaa.json")" 2000
+printf '#!/bin/sh\ntouch "%s/ran"\n' "$H" > "$H/fsm"; chmod 755 "$H/fsm"; git -C "$R" config core.fsmonitor "$H/fsm"
+git -C "$R" status --porcelain >/dev/null; check "control: git status runs the repository's fsmonitor" test -e "$H/ran"; rm -f "${H:?}/ran"
+hook start; check "the hook does not run it" is "$(val dirty):$([ -e "$H/ran" ] && echo ran)" "1:"
+fresh; git init -q --bare "$H/bare"; CWD="$H/bare" hook start; check "a bare repository is no repository" is "$(val repo):$(val dirty)" ":"
 
 echo "H. the key"
 fresh; hook start
