@@ -38,7 +38,7 @@ fresh() {  # fresh [store]
   git -C "$R" init -q -b main; git -C "$R" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m init
   git -C "$R" remote add origin 'https://user:s3cret@host.example/owner/demo.git'
   export HOME="$H" PATH="$H/stubs:$BASEPATH" TMPDIR="$H/tmp" FAKE_LOG="$H/log" FAKE_OV="$H/ov" FAKE_PS="$H/ps" FAKE_BD_DB="$H/bd.json" REX_BLOCK="$A"
-  unset FAKE_REX_MODE REX_BIN_DIR REX_SERVER FLOW_BIN FLOW_STATE_DIR CLAUDE_ENV_FILE CLAUDE_PROJECT_DIR
+  unset FAKE_REX_MODE REX_BIN_DIR REX_SERVER REX_SESSION FLOW_BIN FLOW_STATE_DIR CLAUDE_ENV_FILE CLAUDE_PROJECT_DIR
   : > "$FAKE_LOG"; echo '[]' > "$FAKE_BD_DB"; printf '9000 9001 ttys001 claude\n9001 1 ttys001 -zsh\n' > "$FAKE_PS"
   [ "${1:-}" != store ] || mkdir -p "$H/.beads-stores/demo"
 }
@@ -74,6 +74,7 @@ dt=$(perl -MTime::HiRes=time -e 'printf "%d", (time - $ARGV[0]) * 1000' "$t0")
 DETAIL="$dt ms"; check "hanging Rex: hook returns at once" test "$dt" -lt 700
 check "hanging Rex: silent, exit 0" is "$RC:$OUT" "0:"
 sleep 9; check "hanging Rex: nothing left after 9 s" is "$(pgrep -f "$H/.agenticapps/bin/flow-overview" | wc -l | tr -d ' '):$(pgrep -fx 'sleep 47' | wc -l | tr -d ' ')" "0:0"
+unset FAKE_REX_MODE; hook start; check "a killed opener blocks no later start" is "$(panels)" 1
 fresh; export FAKE_REX_MODE=noplugin; hook start
 check "no plugin: silent, one failed new, no set" is "$RC:$OUT:$(grep -c 'block new' "$FAKE_LOG"):$(grep -c '^set' "$FAKE_LOG")" "0::1:0"
 
@@ -106,6 +107,10 @@ fresh; change ch1; mkdir -p "$R/sub"; CWD="$R/sub" hook start; check "plan from 
 fresh; for u in 'git@host:own/nam.git=own/nam' 'ssh://git@host:22/g/own/nam=own/nam' 'https://tok@host/name.git=' 'https://u:p/w@host/name='; do
   git -C "$R" remote set-url origin "${u%=*}"; hook start; check "remote ${u%=*}" is "$(val remote)" "${u##*=}"; done
 
+fresh store; change ch1; bead e1 epic open "" change:ch1; sed '1a\
+case "$*" in *closed*) exit 1 ;; esac
+' "$STUBS/bd" > "$H/stubs/bd"; hook start; check "bd fails halfway: no beads line" is "$(val flow):$(val beads)" "ch1:"
+
 echo "C. the others fill and never open"
 fresh; for v in prompt stop; do hook $v; done; hook start compact
 check "no panel opened" is "$(panels):$(grep -c 'block new' "$FAKE_LOG")" "0:0"
@@ -133,6 +138,10 @@ daemon() {
 }
 fresh; daemon; REX_BLOCK="$B" hook start startup codex
 check "daemon: panel beside the client's pane" is "$(panels):$(awk '{print $3}' "$FAKE_OV/panels"):$(val agent)" "1:$A:codex"
+fresh; daemon; echo "codex REX_BLOCK=$A PWD=$R" > "$FAKE_PS.env.6000"; export REX_SESSION=old REX_SERVER=unix:///old
+hook start startup codex; check "daemon: its own Rex session and server are not used" is "$(panels):$(grep -c 'unix:///old' "$FAKE_LOG")" "1:0"; unset REX_SESSION REX_SERVER
+fresh; daemon; OUT="$(cd "$R" && jq -cn '{session_id:"s1"}' | OV hook start --host codex 2>&1)"; settle
+check "daemon: no cwd in the payload, no panel" is "$(grep -c 'block new' "$FAKE_LOG")" 0
 fresh; daemon; unset REX_BLOCK; hook start startup codex; check "daemon started outside Rex" is "$(panels)" 1
 fresh; daemon; echo '5000 1 ttys003 codex' >> "$FAKE_PS"; cp "$FAKE_PS.env.6000" "$FAKE_PS.env.5000"; cp "$FAKE_PS.cwd.6000" "$FAKE_PS.cwd.5000"
 hook start startup codex; check "two clients in one directory: nothing" is "$(panels)" 0
@@ -157,12 +166,15 @@ check "status line: ctx, week, silent" is "$OUT:$(val ctx):$(val ctx_note):$(val
 : > "$FAKE_LOG"; sl '{session_id:"s1",context_window:{used_percentage:18,context_window_size:200000}}' >/dev/null
 check "no limits: ctx set, week not sent" is "$(val ctx):$(val week):$(grep -c '"week"' "$FAKE_LOG")" "18%:42%:0"
 sl '{session_id:"s1",context_window:{used_percentage:null}}' >/dev/null; check "null usage: ctx kept" is "$(val ctx)" "18%"
+sl '{session_id:"s1",context_window:{used_percentage:19},rate_limits:"soon"}' >/dev/null; check "limits of another shape: ctx still set" is "$(val ctx)" "19%"
+SID=s2 hook start clear; check "a new session starts empty" is "$(val ctx):$(val week):$(val live):$(val decisions)" ":::"
+fresh; NOWAIT=1 hook start; sl '{session_id:"s1",context_window:{used_percentage:17}}' >/dev/null; check "status line while the panel opens" is "$(val ctx)" "17%"
 fresh; sl '{session_id:"s1",context_window:{used_percentage:17}}' >/dev/null; check "status line opens nothing" is "$(panels)" 0
 
 echo "F. Codex: context and limit from the transcript"
 fresh; daemon; TR="$H/t.jsonl"
 tc() { jq -cn --argjson t "$1" --argjson i "$2" '{type:"event_msg",payload:{type:"token_count",info:(if $i then {total_token_usage:{total_tokens:9999999},last_token_usage:{total_tokens:$t},model_context_window:400000} else null end),rate_limits:{primary:{used_percent:2.0,window_minutes:10080,resets_at:1798326047}}}}'; }
-{ echo '{"payload":{"originator":"codex-tui","thread_source":"user"}}'; tc 1 true; tc 40000 true; tc 0 false; echo broken; } > "$TR"
+{ echo '{"payload":{"originator":"codex-tui","thread_source":"user"}}'; tc 1 true; tc 40000 true; tc 0 false; echo broken; echo '{"payload":"a \"token_count\""}'; echo '"token_count"'; } > "$TR"
 hook start startup codex; check "ctx and week" is "$(val ctx):$(val ctx_note):$(val week)" "10%:of 400k:2%"
 mkfifo "$H/pipe"; TR="$H/pipe"; hook stop "" codex; check "a pipe as transcript does not hang" is "$(val state):$(val ctx)" "idle:10%"; TR=""
 
@@ -215,9 +227,13 @@ check "remove: script and plugin gone, lines named" is "$(there "$H/.agenticapps
 echo '-- foreign' > "$PL"; OUT="$("$BIND" --remove 2>&1)"; check "remove: a foreign plugin stays" is "$(cat "$PL"):$(grep -c 'not ours' <<<"$OUT")" "-- foreign:1"
 newbind; mkdir -p "$PD" "$H/dot"; echo '-- x' > "$H/dot/i.lua"; ln -s "$H/dot/i.lua" "$PL"; "$BIND" >/dev/null 2>&1
 check "a symlink is written through" is "$([ -L "$PL" ] && cmp -s "$OVS/init.lua" "$H/dot/i.lua" && echo yes)" yes
+newbind; check "two arguments: refused" is "$("$BIND" --remove --check >/dev/null 2>&1; echo $?)" 2
+mkdir -p "$PD"; { echo 'rex.plugin{ module = "plugins.agent-overview" }'; seq 1 60000; } > "$H/.config/rex/init.lua"
+check "declaration found at the top of a long file" is "$("$BIND" --check | grep -c 'declaration present')" 1
+ln -s init.lua "$PL"; perl -e 'alarm 10; exec @ARGV' "$BIND" >/dev/null 2>&1; check "a circular link ends with an error" is "$?" 1
 
 echo "K. the plugin: newest wins, values survive"
-LUA="$(command -v luajit || command -v lua || true)"
+LUA="$(command -v luajit || command -v lua || true)"; [ -n "$LUA" ] || [ -z "${CI:-}" ] || bad "CI runs without lua"
 if [ -z "$LUA" ]; then echo "  SKIP  no lua on PATH"; else
   OUT="$("$LUA" - "$OVS/init.lua" <<'L' 2>&1
 local on, closed = {}, false

@@ -164,11 +164,14 @@ P.methods.set = {
   args = args,
   run = function(self, a)
     local s, at = store(self), tonumber(a and a.at) or os.time()
+    local changed = false
     for _, f in ipairs(FIELDS) do
-      if a and a[f] ~= nil and at >= (s["at_" .. f] or 0) then s["v_" .. f], s["at_" .. f] = a[f], at end
+      if a and a[f] ~= nil and at >= (s["at_" .. f] or 0) then s["v_" .. f], s["at_" .. f], changed = a[f], at, true end
     end
-    s.updated = os.date("%H:%M:%S")
-    self:redraw()
+    if changed then
+      s.updated = os.date("%H:%M:%S")
+      self:redraw()
+    end
     return { ok = true }
   end,
 }

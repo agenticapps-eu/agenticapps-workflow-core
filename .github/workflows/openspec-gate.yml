@@ -192,6 +192,7 @@ jobs:
           bash tools/flow-bind.test.sh
           bash tools/flow-scripts.test.sh
           bash tools/flow-mail.test.sh
+          command -v lua || sudo apt-get install -y -qq lua5.4
           bash tools/flow-overview.test.sh
 
       - name: Test the AGENTS.md conformance harness, both directions

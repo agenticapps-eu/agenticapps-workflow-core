@@ -6,6 +6,6 @@
 #
 # Tells the overview panel that the turn ended. Prints nothing, never blocks the
 # stop and always exits 0.
-. "$(dirname "$0")/flow-lib"
+. "$(dirname "$0")/flow-lib" 2>/dev/null || exit 0
 [ "${1:-}" = --host ] && overview stop "${2:-}"
 exit 0

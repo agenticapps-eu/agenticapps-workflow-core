@@ -28,6 +28,6 @@
 
 ## 4. Review, archive, ship
 
-- [ ] 4.1 Code review of the diff by another vendor; security check.
-- [ ] 4.2 Archive; validate green.
+- [x] 4.1 Code review of the diff by another vendor; security check.
+- [x] 4.2 Archive; validate green.
 - [ ] 4.3 PR; logbook entry; order status.

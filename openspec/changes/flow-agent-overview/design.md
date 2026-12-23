@@ -47,7 +47,8 @@ worker looks for the client: a `codex` process with a terminal, no agent above
 it, and the payload's `cwd` as its directory. `REX_BLOCK` and `REX_SERVER` come
 from its environment (`ps -E`, own processes only) and must match
 `block:<uuid>`. With no such client or more than one, nothing happens: a silent
-panel is better than another session's data. A thread whose transcript names an
+panel is better than another session's data. `REX_SESSION` is always removed: it
+overrides the pane, and the daemon has a foreign one. A thread whose transcript names an
 originator other than `codex-tui`, or a subagent, is ignored.
 
 Rejected: asking Donald to start Codex with `--no-daemon`, which changes how he
@@ -63,7 +64,8 @@ an event that finds no panel tries once more after a second.
 
 `rex block new -b <pane> --split=right --ratio 30 --focus=false`, label
 `overview-<last 6 characters of the pane id>`, option `agent_block`. Looking for
-the panel and opening it happen under one `flow_mutex`, so two starts open one.
+the panel and opening it happen under one `flock`, so two starts open one. Unlike
+`flow_mutex` it ends with its holder, which the deadline may kill.
 
 ## D5 - The newest event wins
 

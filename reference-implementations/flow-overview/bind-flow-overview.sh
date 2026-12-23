@@ -20,9 +20,10 @@ CONF="$HOME/.config/rex/init.lua"
 MARK='-- agenticapps flow-overview plugin'
 LINE='rex.plugin{ name = "dev.factiv.overview", module = "plugins.agent-overview" }'
 
-declared() { grep -v '^[[:space:]]*--' "$CONF" 2>/dev/null | grep -q 'plugins\.agent-overview'; }
+declared() { awk '!/^[ \t]*--/ && /plugins\.agent-overview/ { f = 1 } END { exit !f }' "$CONF" 2>/dev/null; }
 state() { if [ ! -e "$2" ]; then echo missing; elif cmp -s "$1" "$2"; then echo present; else echo different; fi; }
 
+[ $# -le 1 ] || { echo "bind-flow-overview: one argument at most" >&2; exit 2; }
 case "${1:-}" in
   "") ;;
   --check)
@@ -51,8 +52,11 @@ command -v rex >/dev/null 2>&1 || { echo "overview: Rex is not on PATH; the plug
 
 if cmp -s "$HERE/init.lua" "$PLUGIN"; then echo "overview: plugin already current"
 else
-  target="$PLUGIN" bk="" tmp=""
-  while [ -L "$target" ]; do l="$(readlink "$target")"; case "$l" in /*) target="$l" ;; *) target="$(dirname "$target")/$l" ;; esac; done
+  target="$PLUGIN" bk="" tmp="" hops=0
+  while [ -L "$target" ]; do
+    hops=$((hops + 1)); [ "$hops" -le 40 ] || { echo "overview: $PLUGIN is a circular link"; exit 1; }
+    l="$(readlink "$target")"; case "$l" in /*) target="$l" ;; *) target="$(dirname "$target")/$l" ;; esac
+  done
   if [ -s "$target" ]; then
     n=1; while [ -e "$PLUGIN.pre-flow.$n" ]; do n=$((n + 1)); done
     bk="$PLUGIN.pre-flow.$n"

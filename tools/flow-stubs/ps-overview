@@ -5,7 +5,7 @@
 # A pid not in the table has the first line's pid as its parent.
 pid="" env=0 fmt="" all=0
 while [ $# -gt 0 ]; do
-  case "$1" in -p) pid="$2"; shift ;; -o) fmt="$2"; shift ;; -axo) all=1; fmt="$2"; shift ;; -Eww) env=1 ;; esac; shift
+  case "$1" in -p) pid="$2"; shift ;; -o) fmt="$2"; shift ;; -xo) all=1; fmt="$2"; shift ;; -Eww) env=1 ;; esac; shift
 done
 if [ "$all" = 1 ]; then awk '{ c = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", c); print $1, $3, c }' "$FAKE_PS"; exit; fi
 case "$fmt" in
