@@ -28,6 +28,8 @@ the script and installs the Rex plugin, and removes both; `install.sh` calls it.
 `bind-flow.sh` binds a fourth group, `Stop` (ADR-0037 amends ADR-0034; Codex asks
 for trust in `/hooks`). Claude Code's context and limit need one custom command
 in the status line. Conformance impact for hosts: none.
+Its decisions are those of the branch's change: from `design.md`, decision records
+the branch added, and `Decision:` notes and closed decision beads of its epic.
 
 **The panel shows the real context use, and its key works.** Claude Code's
 percentage counts against its compaction window, so the panel named 62 % of 1M

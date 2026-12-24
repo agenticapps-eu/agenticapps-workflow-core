@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR/../flow source=flow-lib
-# flow-overview-version: 1.0.1
+# flow-overview-version: 1.1.0
 #
 # flow-overview - fills the Rex panel beside an agent's pane.
 #
@@ -106,19 +106,76 @@ owner_name() {  # owner_name <url> - the last two path segments, if both are pla
   [[ "/$p" =~ /([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$ ]] && printf '%s' "${BASH_REMATCH[1]}"
 }
 
+# beads_json <repo> <change> - {epic, others, beads, decisions} from the store.
+# Runs as a process of its own, so that a hanging bd costs only this.
+beads_json() {
+  local epics kids="" epic ready closed args=()
+  export BEADS_DIR="$FLOW_STORES/$1"
+  epics="$(bd list --type epic --status open,in_progress --json)" || return
+  epic="$(jq -r --arg c "change:$2" 'first(.[] | select((.labels // []) | index($c)) | .id) // empty' <<<"$epics")"
+  [ -z "$epic" ] || args=(--parent "$epic")
+  # Two calls at once: each can take more than a second in a large store.
+  exec 3< <(bd ready ${args[@]+"${args[@]}"} --exclude-label discovered,needs-decision --json | jq length)
+  if [ -n "$epic" ]; then
+    kids="$(bd list --parent "$epic" --all --limit 0 --json)" || kids=""
+    closed="$(jq '[.[] | select(.status == "closed")] | length' <<<"$kids")"
+  else closed="$(bd count --status closed)"; [[ "$closed" =~ ^[0-9]+$ ]] || closed=""; fi
+  ready="$(cat <&3)"
+  jq -cs --arg e "$epic" --arg c "change:$2" --arg r "$ready" --arg d "$closed" '
+    def decided: [(.notes // "") | split("\n")[]
+        | capture("(?:^|[^\\p{L}\\p{N}_])Decisions?(?: ?\\([^)]*\\))?:(?<t>.*)").t | select(test("\\S"))] as $n
+      | if ($n | length) > 0 then $n[]
+        elif .issue_type == "decision" and .status == "closed"
+        then [.title, .close_reason | strings | select(test("\\S"))] | join(": ")
+        else empty end
+      | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | select(. != "") | .[0:200];
+    {epic: ($e != ""), others: ([.[0][] | (.labels // [])[] | select(startswith("change:") and . != $c)] | length),
+     beads: (if $r == "" or $d == "" then "" else "\($r) ready, \($d) done" end),
+     decisions: (if $e == "" then "" else
+       [[(.[0][] | select(.id == $e)), (.[1] // [])[]] | sort_by([.updated_at // "", .id])[] | decided] | .[-8:] | join("\n") end)}' <<<"$epics$kids"
+}
+
+# plain_file <path under $top> - a regular file, with no link on the way to it
+plain_file() {
+  local d; d="$top/$(dirname "$1")"
+  [ -f "$top/$1" ] && [ ! -L "$top/$1" ] && [ "$(cd "$d" && pwd -P)" = "$d" ]
+}
+
+# headings <design|record> <path under $top>
+headings() {
+  plain_file "$2" || return 0
+  head -c 262144 "$top/$2" | perl -MEncode=decode -CO -ne '
+    BEGIN { $m = shift @ARGV }
+    $_ = decode("UTF-8", $_);
+    if ($. == 1 && /^---\s*$/) { $front = 1; next }
+    if ($front) { $front = 0 if /^---\s*$/; next }
+    if ($fence) { $fence = "" if /^ {0,3}$fence+\s*$/; next }
+    if (/^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/) { $fence = $1; next }
+    if ($m eq "design") { $x = /^#{2,4} +(?:D|Decision )(\d+)(?>\s*[.:\x{2013}\x{2014}-]\s*|\s+)(\S.*)/ ? "D$1 $2" : next }
+    else { $x = /^# +(\S.*)/ ? $1 : next }
+    $x =~ s/\s+/ /g; $x =~ s/ $//; print substr($x, 0, 200), "\n";
+    last if $m eq "record"' "$1"
+}
+
+# new_records - titles of the decision records this branch added
+new_records() {
+  local base f in=(':(glob)adrs/*.md' ':(glob)docs/adr/*.md' ':(glob)docs/decisions/*.md')
+  base="$(git -C "$top" merge-base HEAD refs/remotes/origin/HEAD || git -C "$top" merge-base HEAD refs/remotes/origin/main)" || return
+  while IFS= read -r -d '' f; do
+    [ "${f##*/}" = README.md ] || headings record "$f"
+  done < <({ git -C "$top" diff --no-ext-diff --no-renames --diff-filter=A --name-only -z "$base" -- "${in[@]}"
+    git -C "$top" ls-files --others --exclude-standard -z -- "${in[@]}"; } | LC_ALL=C sort -zu)
+}
+
 repo_fields() {
-  local top="$1" repo="$2" branch="$3" change="" epic="" others epics dirs plan="" flow="" beads="" ready closed tasks args=()
+  local top="$1" repo="$2" branch="$3" change="" epic="" others dirs plan="" flow="" beads="" decisions="" store="" tasks
   [ -z "$branch" ] || change="$(change_of_branch "$repo" "$branch")"
   dirs="$(cd "$top/openspec/changes" && for d in */; do [ -d "$d" ] && [ "$d" != archive/ ] && echo "${d%/}"; done)"
-  if [ -d "$FLOW_STORES/$repo" ] && command -v bd >/dev/null; then
-    export BEADS_DIR="$FLOW_STORES/$repo"
-    epics="$(bd list --type epic --status open,in_progress --json | jq -r '.[] | .id as $i | (.labels // [])[] | select(startswith("change:")) | "\($i) \(.[7:])"')"
-    epic="$(awk -v c="$change" '$2 == c { print $1; exit }' <<<"$epics")"
-    others="$(awk -v c="$change" 'NF && $2 != c' <<<"$epics" | grep -c .)"
-    [ -z "$epic" ] || args=(--parent "$epic")
-    ready="$(bd ready ${args[@]+"${args[@]}"} --exclude-label discovered,needs-decision --json | jq length)"
-    closed="$(bd list ${args[@]+"${args[@]}"} --status closed --json | jq length)"
-    [ -z "$ready" ] || [ -z "$closed" ] || beads="$ready ready, $closed done"
+  if [ -d "$FLOW_STORES/$repo" ] && command -v bd >/dev/null && [ "$(date +%s)" -lt "$OV_BEADS_DEADLINE" ]; then
+    store="$(deadline="$OV_BEADS_DEADLINE" by_deadline "$0" --beads "$repo" "$change")"
+  fi
+  if [ -n "$store" ]; then
+    epic="$(jq -r 'select(.epic) | "yes"' <<<"$store")"; others="$(jq .others <<<"$store")"; beads="$(jq -r .beads <<<"$store")"
   else others="$(grep -vxF -- "$change" <<<"$dirs" | grep -c .)"; fi
   if valid_change "$change" && { [ -n "$epic" ] || grep -qxF -- "$change" <<<"$dirs"; }; then
     flow="$change"; [ "$others" = 0 ] || flow="$flow, $others other"
@@ -129,8 +186,9 @@ repo_fields() {
         if ($0 ~ /^[ \t]*[-*] \[ \] /) { if (open == "") { open = $0; sub(/^[ \t]*[-*] \[ \] /, "", open) } } else d++
       }
       END { if (n) printf "%s %d/%d%s", c, d, n, (open == "" ? "" : "\n" open) }' "$tasks")"
+    decisions="$({ headings design "openspec/changes/$change/design.md"; new_records; jq -r '.decisions | select(. != "")' <<<"$store"; } | tail -n 8)"
   elif [ "$others" != 0 ]; then flow="$others open"; fi
-  fields+=(dirty "$(git -C "$top" status --porcelain | grep -c .)" flow "$flow" beads "$beads" plan "$plan")
+  fields+=(dirty "$(git -C "$top" status --porcelain | grep -c .)" flow "$flow" beads "$beads" plan "$plan" decisions "$decisions")
 }
 
 live_field() {
@@ -139,17 +197,6 @@ live_field() {
     l="$(head -n 1 "$f")"; [ -z "$l" ] || out="$out${out:+$'\n'}$(basename "$f" .txt) $l"
   done < <(find "$d" -maxdepth 1 -type f -name '*.txt' ! -name session-panel.txt -mmin -180 | sort)
   fields+=(live "$out")
-}
-
-claude_fields() {
-  local f v
-  [ -n "$sid" ] || return
-  for f in "$HOME"/.claude/plugins/store/session-panel_*.json; do
-    [ -f "$f" ] && v="$(jq -r --arg k "decisions:$sid" '.[$k].value | if type == "array" then
-      "=" + ([.[] | select(.replaced != true) | .text | strings | gsub("\n"; " ")] | .[-8:] | join("\n")) else empty end' "$f")" \
-      && [ -n "$v" ] && { fields+=(decisions "${v#=}"); break; }
-  done
-  live_field
 }
 
 # usage_fields - "<field> TAB <value>" lines on stdin
@@ -211,8 +258,8 @@ worker() {
   fi
   send_retry "${all[@]}" || return
 
-  if [ -n "$repo" ]; then repo_fields "$top" "$repo" "$branch"; else fields=(dirty "" flow "" beads "" plan ""); fi
-  if [ "$host" = claude ]; then claude_fields; else codex_fields; fi
+  if [ -n "$repo" ]; then repo_fields "$top" "$repo" "$branch"; else fields=(dirty "" flow "" beads "" plan "" decisions ""); fi
+  if [ "$host" = claude ]; then [ -z "$sid" ] || live_field; else codex_fields; fi
   send "${fields[@]}"
 }
 
@@ -229,6 +276,7 @@ toggle() {
 verb="${1:-}" host=claude
 case "$verb" in
   --worker) worker; exit 0 ;;
+  --beads) beads_json "${2:-}" "${3:-}"; exit 0 ;;
   toggle) toggle; exit 0 ;;
   statusline) ;;
   hook)
@@ -251,5 +299,6 @@ elif ! has_tty "$tty" || [ -z "${REX_BLOCK:-}" ]; then exit 0; fi
 export OV_EVENT
 # shellcheck disable=SC2034  # by_deadline reads it
 deadline=$(($(date +%s) + 8))
+export OV_BEADS_DEADLINE=$((deadline - 2))
 (trap '' HUP; by_deadline "$0" --worker) </dev/null >/dev/null 2>&1 &
 exit 0

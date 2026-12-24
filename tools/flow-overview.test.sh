@@ -108,7 +108,7 @@ fresh; for u in 'git@host:own/nam.git=own/nam' 'ssh://git@host:22/g/own/nam=own/
   git -C "$R" remote set-url origin "${u%=*}"; hook start; check "remote ${u%=*}" is "$(val remote)" "${u##*=}"; done
 
 fresh store; change ch1; bead e1 epic open "" change:ch1; sed '1a\
-case "$*" in *closed*) exit 1 ;; esac
+case "$*" in *closed* | *--all*) exit 1 ;; esac
 ' "$STUBS/bd" > "$H/stubs/bd"; hook start; check "bd fails halfway: no beads line" is "$(val flow):$(val beads)" "ch1:"
 
 echo "C. the others fill and never open"
@@ -150,14 +150,10 @@ fresh; daemon; TR="$H/t.jsonl"; echo '{"payload":{"originator":"codex_vscode","t
 check "thread of another client: nothing" is "$(panels)" 0; TR=""
 
 echo "E. Claude Code's own sources"
-fresh; ST="$H/.claude/plugins/store/session-panel_claude-mods-1.json"; MS="$H/.claude/mods-status/s1"; mkdir -p "$(dirname "$ST")" "$MS"
-jq -n '{"decisions:s1":{value:([range(1;11)|{id:"D\(.)",text:"dec \(.)",replaced:(.==9)}])}}' > "$ST"
+fresh; MS="$H/.claude/mods-status/s1"; mkdir -p "$MS"
 echo 'cache cold' > "$MS/cache-keeper.txt"; echo own > "$MS/session-panel.txt"; : > "$MS/empty.txt"
 echo old > "$MS/old.txt"; perl -e 'my $t = time - 4*3600; utime $t, $t, $ARGV[0]' "$MS/old.txt"
-hook start; check "last eight decisions, none replaced" is "$(val decisions | tr '\n' ,)" "dec 2,dec 3,dec 4,dec 5,dec 6,dec 7,dec 8,dec 10,"
-check "live lines: fresh ones of other mods" is "$(val live)" "cache-keeper cache cold"
-echo '{"decisions:s1":{"value":"new format"}}' > "$ST"; : > "$FAKE_LOG"; hook prompt
-check "unknown store format: decisions not sent, others are" is "$(grep '^set' "$FAKE_LOG" | grep -c decisions):$(val state):$(val decisions | wc -l | tr -d ' ')" "0:working:8"
+hook start; check "live lines: fresh ones of other mods" is "$(val live)" "cache-keeper cache cold"
 mv "$MS" "$MS.gone"; hook prompt; check "no status lines: cleared" is "$(val live)" ""
 SID='../../x' hook start; check "bad session id: still opens" is "$RC:$(panels)" "0:1"
 # Claude Code's used_percentage counts against its compaction window, not the size it names.
@@ -268,5 +264,49 @@ P.on.block_closed(c, { block_id = "a" }); print(closed and "closes" or "stays")
 L
 )"; check "plugin" is "$(tr '\n' ' ' <<<"$OUT")" "newest cleared kept evicted closes "
 fi
+
+echo "L. decisions from where the workflow records them"
+G() { git -C "$R" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+note() { jq --arg i "$1" --arg n "$2" --arg u "${3:-2026-01-01}" 'map(if .id == $i then .notes = $n | .updated_at = $u else . end)' "$FAKE_BD_DB" > "$H/b" && mv "$H/b" "$FAKE_BD_DB"; }
+# decs - record 1 on main, which the remote has too; then change ch1 with its epic e1
+decs() {
+  fresh store; mkdir -p "$R/adrs"; echo '# ADR-0001: Old' > "$R/adrs/0001-old.md"; G add -A; G commit -q -m old
+  G update-ref refs/remotes/origin/main HEAD; change ch1; bead e1 epic open "" change:ch1; DES="$R/openspec/changes/ch1/design.md"
+}
+dec() { val decisions | tr '\n' '|'; }
+decs; printf '# Design\n\n## D1 - Use a queue\n' > "$DES"; printf -- '---\n# no title\n---\n\n# ADR-0002: Queue\n' > "$R/adrs/0002-q.md"
+bead t1 task open e1 ""; note t1 'Decision (Donald): keep one queue'
+hook start; ALL="$(dec)"; check "all three sources, in order" is "$ALL" "D1 Use a queue|ADR-0002: Queue|keep one queue|"
+G add -A; G commit -q -m new; hook prompt; check "a committed record too" is "$(dec)" "$ALL"
+G checkout -q main; hook prompt; check "on main: none" is "$(dec)" "|"
+G checkout -q ch1; daemon; hook start startup codex; check "the same for Codex" is "$(val agent):$(dec)" "codex:$ALL"
+decs; note e1 $'Decision: from the epic\nPath x. Decisions (Ann, 4 Dec): use (a): not b\na decision: none\nSubDecision: no\nDecision:\nDecision (x): '
+hook start; check "notes: epic, mid-line, case, whole word, empty" is "$(dec)" "from the epic|use (a): not b|"
+decs; printf '## D1. One\n### D2: Two\n### Decision 3: Three\n```\n## D4 - Four\n```\n#### D5 \xe2\x80\x94 F\xc3\xbcnf\n## Risks\n##### D6 deep\n## D7\n## Data\n' > "$DES"
+hook start; check "headings: forms, fence, level, empty" is "$(dec)" "D1 One|D2 Two|D3 Three|D5 Fünf|"
+decs; printf -- '---\n## D9 - front\n---\n````md\n```bash\n## D1 - in\n```\n````\n~~~\n```\n## D2 - in\n~~~\n```x``` is code\n## D3 - out\n## D4 -\n## D5 \xe2\x80\x94 \n## D6 - bad \377\n## D7 - last\n' > "$DES"
+hook start; check "headings: nested fences, front matter, bad UTF-8" is "$(dec | LC_ALL=C tr -d '\200-\377')" "D3 out|D6 bad |D7 last|"
+decs; note e1 $'Decision: one queue  \r\nDecision: two'; bead d1 decision closed e1 ""; bead d2 decision closed e1 ""; jq 'map(if .id == "d1" then .title = null | .close_reason = "why" elif .id == "d2" then .title = "  " else . end)' "$FAKE_BD_DB" > "$H/b"; mv "$H/b" "$FAKE_BD_DB"
+hook start; check "beads: trailing space, no title" is "$(dec)" "why|one queue|two|"
+OV --beads; check "--beads without arguments: exit 0" is "$?" 0
+decs; for i in 1 2 3 4 5 6; do echo "## D$i - d"; done > "$DES"; for i in b a; do echo "# R$i" > "$R/adrs/0003-$i.md"; done
+for i in 2 1 0; do bead "t$i" task closed e1 ""; done; note t2 'Decision: n2' 2026-01-02; note t1 'Decision: n1' 2026-01-02; note t0 'Decision: n0' 2026-01-03
+hook start; check "last eight; records by path, beads by time and id" is "$(dec)$(val beads)" "D4 d|D5 d|D6 d|Ra|Rb|n1|n2|n0|0 ready, 3 done"
+decs; printf 'Decision: %s\n' "$(printf 'ä%.0s' $(seq 1 300))" > "$H/long"; note e1 "$(cat "$H/long")"; hook start; check "cut to 200 characters" is "$(jq '.v.decisions | length' "$FAKE_OV/overview-aaaaaa.json")" 200
+decs; for i in d1 d2 d3 d4; do bead $i decision closed e1 ""; done; jq 'map(if .id == "d1" then .title = "Queue?" | .close_reason = "yes,\none" elif .id == "d2" then .status = "open" elif .id == "d3" then .title = "Said twice" | .close_reason = "x" | .notes = "Decision: once" else . end)' "$FAKE_BD_DB" > "$H/b"; mv "$H/b" "$FAKE_BD_DB"
+hook start; check "decision beads: reason, open, own note, no reason" is "$(dec)" "Queue?: yes, one|once|d4|"
+decs; G checkout -q main; echo '# ADR-0002: Upstream' > "$R/adrs/0002-up.md"; G add -A; G commit -q -m up; G update-ref refs/remotes/origin/main HEAD; G checkout -q ch1; G merge -q main -m m
+echo '# ADR-0001: Edited' > "$R/adrs/0001-old.md"; echo '# gone' > "$R/adrs/0003-gone.md"; G add -A; G commit -q -m x; rm "$R/adrs/0003-gone.md"
+mkdir -p "$R/docs/decisions/sub"; echo '# index' > "$R/docs/decisions/README.md"; echo '# deep' > "$R/docs/decisions/sub/a.md"; echo 'no title' > "$R/docs/decisions/1.md"; echo '# Größe' > "$R/docs/decisions/2 ö.md"
+hook start; check "records: only new ones, still there, with a title" is "$(dec)" "Größe|"
+decs; echo '## D1 - Kept' > "$DES"; echo '# New' > "$R/adrs/2.md"; G update-ref -d refs/remotes/origin/main; hook start; check "no remote default branch: no record" is "$(dec)" "D1 Kept|"
+G update-ref refs/remotes/origin/trunk main; G symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk; hook prompt; check "the default branch has another name" is "$(dec)" "D1 Kept|New|"
+decs; mkdir -p "$H/out"; echo '## D1 - Secret' > "$H/out/design.md"; echo '# Secret' > "$H/out/9.md"; ln -s "$H/out/design.md" "$DES"; ln -s "$H/out" "$R/docs"; mkdir "$H/out/adr"; echo '# Secret' > "$H/out/adr/9.md"; ln -s "$H/out/9.md" "$R/adrs/9.md"
+hook start; check "links: nothing read" is "$(dec):$(val flow)" "|:ch1"
+rm "$DES"; mv "$R/openspec/changes/ch1" "$H/out/ch1"; echo '## D1 - Secret' > "$H/out/ch1/design.md"; ln -s "$H/out/ch1" "$R/openspec/changes/ch1"; hook prompt; check "a linked change directory: nothing read" is "$(dec)" "|"
+decs; mkfifo "$DES"; note e1 'Decision: kept'; hook start; check "a pipe as design does not hang" is "$(dec)" "kept|"
+for m in 'exit 1' 'sleep 47'; do decs; echo '## D1 - Kept' > "$DES"; echo '# New' > "$R/adrs/2.md"; printf '#!/bin/sh\n%s\n' "$m" > "$H/stubs/bd"
+  hook start; check "bd: $m: files still count" is "$(dec):$(val flow):$(val beads):$(pgrep -fx 'sleep 47' | wc -l | tr -d ' ')" "D1 Kept|New|:ch1::0"; done
+fresh store; mkdir -p "$H/.claude/plugins/store"; echo '{"decisions:s1":{"value":[{"text":"mod"}]}}' > "$H/.claude/plugins/store/session-panel_x.json"; hook start; check "the mod's store is not read" is "$(dec)" "|"
 
 echo; echo "flow-overview: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
