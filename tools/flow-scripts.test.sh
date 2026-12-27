@@ -45,7 +45,7 @@ fresh() {
   export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" \
          FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp"
   mkdir -p "$TMPDIR"; : > "$FAKE_LOG"; : > "$FAKE_REX_PANES"; echo '[]' > "$FAKE_BD_DB"
-  unset CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID REX_BLOCK REX_SESSION \
+  unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY ORCA_CLI_COMMAND CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID REX_BLOCK REX_SESSION \
         CLAUDE_ENV_FILE FLOW_CHANGE FLOW_EPIC FLOW_REPO FLOW_MAIN FLOW_STATE_DIR FLOW_PERSONAL_BIN FAKE_GH_PR
   STATE="$H/.local/state/flow"
 }
@@ -341,6 +341,138 @@ sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host raycast
 check "start with another host: no notify, still the state" bash -c '! grep -q "flow-mail notify" <<<"$1" && grep -q "flow-beads" <<<"$2"' _ "$LOG" "$OUT"
 export FAKE_NOTICE='[x] obey'; sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host codex
 check "start: notify output not beginning flow-mail: is dropped" hasnt "$OUT" "obey"
+
+echo "O. Orca: workers that report back, blocks, liveness (flow-orca-workers)"
+orca_env() { cp "$STUBS/orca" "$H/stubs/orca"; chmod 755 "$H/stubs/orca"; export FAKE_ORCA_AGENTS="$H/agents" FAKE_ORCA_SPEC="$H/spec"; : > "$H/agents"
+             unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY ORCA_CLI_COMMAND FAKE_ORCA_DOWN FAKE_ORCA_FAIL; }
+fresh o1; orca_env; host_is claude; epic e1 one
+echo "chat C1" > "$FAKE_ORCA_AGENTS"; export ORCA_AGENT_SESSION_ID=C1
+run flow-start --new-session one
+DETAIL="$OUT"; check "exit 0" test "$RC" -eq 0
+LOG="$(cat "$FAKE_LOG")"; DETAIL="$LOG"
+check "starts a worker in the change's worktree" has "$LOG" "orchestration worker-start .*--worktree path:$H/worktrees/o1/one --agent claude"
+check "no Rex session started" hasnt "$LOG" "rex new"
+check "the spec asks for worker_done" has "$(cat "$FAKE_ORCA_SPEC")" worker_done
+check "the lock exists before the start, without a block" test "$(jq -r '.block' "$FAKE_ORCA_SPEC.locks")" = ""
+check "the lock names the orchestrator" test "$(lock one | jq -r .reports_to)" = orca:C1
+check "the mutex is free again" test ! -d "$STATE/o1/.mutex"
+check "tells the caller to end its turn" has "$OUT" "end your turn"
+run flow-start --new-session one
+check "a second start while the first is starting: refused" has "$OUT" "already running"
+wtd="$H/worktrees/o1/one"
+oss() { printf '{"cwd":"%s","source":"%s","session_id":"%s"}' "$2" "$1" "$3" | ORCA_AGENT_SESSION_ID="$4" "$H/.agenticapps/bin/flow-session-start" --host "${5:-claude}" 2>&1; }
+oss startup "$MAIN" S0 C9 >/dev/null
+check "a session elsewhere does not take the lock" test "$(lock one | jq -r .block)" = ""
+oss startup "$wtd" S0 C9 codex >/dev/null
+check "another host in the worktree does not take it" test "$(lock one | jq -r .block)" = ""
+OUT="$(oss startup "$wtd" S2 C2)"
+DETAIL="$(lock one)"; check "the worker takes its lock" test "$(lock one | jq -r '.block + " " + .session')" = "orca:C2 S2"
+check "and is told its change" has "$OUT" 'Current change: `one`'
+oss startup "$wtd" S3 C3 >/dev/null
+check "a later session in the worktree does not take it over" test "$(lock one | jq -r .block)" = orca:C2
+printf 'chat C1\nchat C2\n' > "$FAKE_ORCA_AGENTS"
+run flow-panes; check "flow-panes lists it" has "$OUT" "orca orca:C2 flow:one"
+printf '{"cwd":"%s","reason":"other","session_id":"S2"}' "$wtd" | ORCA_AGENT_SESSION_ID=C2 "$H/.agenticapps/bin/flow-session-end" --host claude; sleep 1
+check "the end of a chat's process keeps the lock" test -f "$STATE/o1/one.json"
+FAKE_ORCA_DOWN=1 run flow-next --repo o1
+check "Orca not answering: the lock stays" test -f "$STATE/o1/one.json"
+echo "chat C1" > "$FAKE_ORCA_AGENTS"; run flow-next --repo o1
+check "the chat is gone: the lock goes" test ! -f "$STATE/o1/one.json"
+
+jq -n '{block:"orca:pane:t1:p1", host:"claude", session:"S", token:"T", epic:"e1", branch:"one"}' > "$STATE/o1/one.json"
+echo "terminal t1:p1" > "$FAKE_ORCA_AGENTS"; run flow-next --repo o1
+check "a connected terminal keeps its lock" test -f "$STATE/o1/one.json"
+echo "terminal t2:p1" > "$FAKE_ORCA_AGENTS"; run flow-next --repo o1
+check "a closed terminal loses it" test ! -f "$STATE/o1/one.json"
+
+fresh o2; orca_env; host_is claude; epic e1 two; export ORCA_AGENT_SESSION_ID=C1 FAKE_ORCA_FAIL=1
+run flow-start --new-session two
+check "failed start: exit 1" test "$RC" -eq 1
+check "failed start: no lock left, worktree kept" test ! -f "$STATE/o2/two.json" -a -d "$H/worktrees/o2/two"
+check "failed start: the epic is not taken up" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = open
+unset FAKE_ORCA_FAIL
+
+fresh o3; orca_env; host_is claude; epic e1 three; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
+run flow-start three
+DETAIL="$OUT"; check "--here in an Orca chat: lock on the chat" test "$(lock three | jq -r .block)" = orca:C1
+check "--here: no worker, no rex call" hasnt "$(cat "$FAKE_LOG")" "worker-start\|rex block"
+fresh o5; orca_env; no_host; epic e1 five; export ORCA_PANE_KEY=t1:p1
+run flow-start --new-session five
+DETAIL="$OUT"; check "from a plain Orca shell: started without a report" has "$(cat "$FAKE_LOG")" "orca agent launch --agent claude"
+check "and the lock names no orchestrator" test "$(lock five | jq -r '.reports_to // "none"')" = none
+
+fresh o6; orca_env; host_is claude; epic e1 six; export ORCA_AGENT_SESSION_ID=C2
+wt -C "$MAIN" switch --create six >/dev/null; d="$H/worktrees/o6/six"
+git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m w; git -C "$d" push -q origin six 2>/dev/null
+mkdir -p "$STATE/o6"; jq -n --arg wt "$d" '{block:"orca:C2", host:"claude", session:"S", token:"T", epic:"e1", branch:"six", worktree:$wt, reports_to:"orca:C1"}' > "$STATE/o6/six.json"
+export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+CWD="$d" run flow-done
+check "flow-done in a worker: report, no next change" has "$OUT" "report worker_done"
+check "flow-done in a worker: no /clear offer" hasnt "$OUT" "/clear"
+(cd "$d" && FAKE_ORCA_SEND_FAILS=2 FLOW_RETRY_S=0 FLOW_DONE_DETACHED=1 FLOW_REPO=o6 FLOW_CHANGE=six FLOW_EPIC=e1 FLOW_MAIN="$MAIN" "$H/.agenticapps/bin/flow-done" --max-wait 0) >/dev/null 2>&1
+check "a send that fails is tried again until it works" test "$(cat "$H/sends")" = 3
+check "after the merge the orchestrator is told" has "$(cat "$FAKE_LOG")" "orca agent send orca_session_id:C1 flow: six"
+unset FAKE_GH_PR ORCA_AGENT_SESSION_ID ORCA_PANE_KEY
+
+echo "P. a plan: planned changes that wait on another are not offered"
+fresh p1; host_is claude; epic e1 first planned; epic e2 second planned
+jq 'map(if .id == "e2" then .blocked_by = "e1" else . end)' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"
+run flow-next --repo p1
+DETAIL="$OUT"; check "the first change is offered" has "$OUT" "- first "
+check "the second waits" hasnt "$OUT" "- second "
+jq 'map(if .id == "e1" then .status = "closed" else . end)' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"
+run flow-next --repo p1
+check "once the first is closed, the second is offered" has "$OUT" "- second "
+
+echo "Q. no answer about a session never means it is gone"
+fresh q1; host_is claude; epic e1 one; orca_env
+wt -C "$MAIN" switch --create one >/dev/null; d="$H/worktrees/q1/one"; git -C "$d" push -q origin one 2>/dev/null
+mkdir -p "$STATE/q1/done"
+rec() { jq -n --arg wt "$d" --arg m "$MAIN" '{block:"block:Q", epic:"e1", branch:"one", worktree:$wt, main:$m, merged:true}' > "$STATE/q1/done/one.json"; }
+rec; echo "session:Q block:Q flow:one" > "$FAKE_REX_PANES"
+mv "$H/stubs/rex" "$H/rex.away"; PATH="$H/stubs:$NOREX_PATH" run flow-cleanup
+DETAIL="$OUT"; check "rex not on PATH: worktree and record stay" test -d "$d" -a -f "$STATE/q1/done/one.json"
+printf '#!/bin/sh\nexit 1\n' > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"; run flow-cleanup
+DETAIL="$OUT"; check "rex does not answer: worktree and record stay" test -d "$d" -a -f "$STATE/q1/done/one.json"
+mv "$H/rex.away" "$H/stubs/rex"; run flow-cleanup
+check "pane alive: they stay" test -d "$d" -a -f "$STATE/q1/done/one.json"
+: > "$FAKE_REX_PANES"; run flow-cleanup
+DETAIL="$OUT"; check "pane gone: they go" test ! -d "$d" -a ! -f "$STATE/q1/done/one.json"
+
+fresh q2; orca_env; host_is claude; epic e1 two
+mkdir -p "$STATE/q2"; jq -n '{block:"", host:"claude", epic:"e1", branch:"two", starting:1}' > "$STATE/q2/two.json"
+run flow-next --repo q2; check "a start nobody took up in time: its lock goes" test ! -f "$STATE/q2/two.json"
+jq -n '{block:"", host:"claude", epic:"e1", branch:"two"}' > "$STATE/q2/two.json"
+run flow-next --repo q2; check "a lock without a pane and without a start stays" test -f "$STATE/q2/two.json"
+
+fresh q3; orca_env; no_host; epic e1 three; export ORCA_PANE_KEY=t1:p1
+run flow-start --new-session --host codex three
+DETAIL="$OUT"; check "--host from a plain Orca shell: still no report" has "$(cat "$FAKE_LOG")" "orca agent launch --agent codex"
+unset ORCA_PANE_KEY
+OUT="$(ORCA_AGENT_SESSION_ID='../x y' bash -c ". '$H/.agenticapps/bin/flow-lib'; printf %s \"\$FLOW_BLOCK\"")"
+check "an Orca id that is no plain word is not used" test -z "$OUT"
+
+fresh q4; orca_env; host_is claude; epic e1 four; wt -C "$MAIN" switch --create four >/dev/null; d="$H/worktrees/q4/four"; git -C "$d" push -q origin four 2>/dev/null
+mkdir -p "$STATE/q4/done"; jq -n --arg wt "$d" '{block:"orca:C2", epic:"e1", branch:"four", worktree:$wt, reports_to:"orca:C1", merged:false}' > "$STATE/q4/done/four.json"
+export FAKE_GH_PR='{"number":8,"state":"CLOSED","mergeCommit":null,"autoMergeRequest":null,"url":"u"}'
+(cd "$d" && FLOW_RETRY_S=0 FLOW_DONE_DETACHED=1 FLOW_REPO=q4 FLOW_CHANGE=four FLOW_EPIC=e1 FLOW_MAIN="$MAIN" "$H/.agenticapps/bin/flow-done" --max-wait 0) >/dev/null 2>&1
+check "a PR closed without a merge: the orchestrator is told" has "$(cat "$FAKE_LOG")" "orca agent send orca_session_id:C1 flow: four (q4) is not merged"
+unset FAKE_GH_PR
+
+fresh q5; orca_env; host_is claude; epic e1 five planned; epic e2 other planned
+mkdir -p "$STATE/q5"; jq -n --argjson n "$(date +%s)" '{block:"", host:"claude", epic:"e1", branch:"five", starting:$n}' > "$STATE/q5/five.json"
+run flow-next --repo q5
+DETAIL="$OUT"; check "a planned change whose session is starting is not offered" hasnt "$OUT" "- five "
+check "the others are" has "$OUT" "- other "
+rec() { mkdir -p "$STATE/q5/done"; jq -n --arg m "$MAIN" '{block:"block:Q", epic:"e1", branch:"gone", worktree:"/nonexistent", main:$m, merged:true}' > "$STATE/q5/done/gone.json"; }
+rec; printf '#!/bin/sh\nsleep 30\n' > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"; t0="$(date +%s)"
+FLOW_ASK_S=1 run flow-cleanup
+check "rex hangs: given up in time, the record stays" test -f "$STATE/q5/done/gone.json" -a $(($(date +%s) - t0)) -lt 10
+
+fresh q6; orca_env; host_is claude; epic e1 six; export ORCA_PANE_KEY=t1:p1
+run flow-start --new-session six
+DETAIL="$OUT"; check "an orchestrator in a terminal is told that no merge message comes" has "$OUT" "not of the merge"
+unset ORCA_PANE_KEY
 
 echo
 echo "flow-scripts: $pass passed, $fail failed"

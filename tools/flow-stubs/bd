@@ -38,7 +38,8 @@ args=(--arg type "$type" --arg label "$label" --arg status "$status" --arg paren
 case "$sub" in
   list)   jq -c "${args[@]}" --arg all "$all" "[$filter | select(\$all == \"1\" or \$status != \"\" or .status != \"closed\") | .issue_type = .type]" "$DB" ;;
   count)  jq "${args[@]}" "[$filter] | length" "$DB" ;;
-  ready)  status=open; args[8]=open; jq -c "${args[@]}" "[$filter]" "$DB" ;;
+  ready)  status=open; args[8]=open
+          jq -c "${args[@]}" "[.[] | select(.status == \"closed\") | .id] as \$done | [$filter | select((.blocked_by // null) as \$b | \$b == null or (\$done | index(\$b)))]" "$DB" ;;
   show)   jq -c --arg id "${pos[0]}" '[.[] | select(.id == $id)]' "$DB" ;;
   update) save --arg id "${pos[0]}" --arg s "$status" 'map(if .id == $id and $s != "" then .status = $s else . end)' ;;
   label)  [ "${pos[0]}" = remove ] && save --arg id "${pos[1]}" --arg l "${pos[2]}" 'map(if .id == $id then .labels -= [$l] else . end)' ;;

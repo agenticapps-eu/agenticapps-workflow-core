@@ -20,6 +20,14 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Flow sessions run in Orca and report back.** Called by an agent in Orca,
+`flow-start --new-session` starts the change as an Orca worker; Orca wakes the
+caller when it is done, asks or stops, and `flow-done` tells it of the merge.
+Locks name Orca sessions as well as Rex panes (ADR-0038). `flow-next` no longer
+offers a planned change that waits on another. `flow-cleanup` no longer removes
+the worktree of an open session when `rex` is not on PATH. Conformance
+impact for hosts: none.
+
 **A panel beside each agent pane.** `flow-overview` fills a Rex block with the
 session's repository, change, beads, plan, state, context and weekly limit, for
 Claude Code and Codex. It opens at session start; a key can close and reopen it.

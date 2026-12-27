@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.0.0
+# flow-version: 1.1.0
 #
 # flow-session-end --host <claude|codex> — SessionEnd hook for flow.
 #
@@ -12,6 +12,10 @@
 # session_id, or records none and the host is claude. A Codex thread replaced by
 # /clear ends later with an older session_id and changes nothing. A SessionEnd
 # with reason "clear" (Claude's /clear) changes nothing.
+#
+# An Orca chat outlives its process: Orca stops an idle one and resumes it on the
+# next message. Its end releases nothing; the lock goes when Orca no longer lists
+# the chat (flow-next) or with flow-done.
 #
 # The worker takes the repo's mutex and releases the lock only if its token is
 # still the one this hook saw, so a change taken up again since is left alone.
@@ -26,7 +30,7 @@ if [ "${1:-}" = --worker ]; then
   trap 'rm -f "$payload"' EXIT
   field() { jq -r --arg k "$1" '.[$k] // empty' "$payload" 2>/dev/null; }
   cwd="$(field cwd)"; transcript="$(field transcript_path)"; reason="$(field reason)"
-  lock="$(lock_of_block "${REX_BLOCK:-}")"
+  lock="$(lock_of_block "$FLOW_BLOCK")"
   if [ -n "$token" ] && [ -n "$lock" ]; then
     repo="$(basename "$(dirname "$lock")")"
     if flow_mutex "$repo"; then
@@ -69,7 +73,8 @@ reason="$(printf '%s' "$input" | jq -r '.reason // empty' 2>/dev/null)"
 sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)"
 
 token=""
-lock="$(lock_of_block "${REX_BLOCK:-}")"
+case "$FLOW_BLOCK" in orca:pane:*) ;; orca:*) exit 0 ;; esac
+lock="$(lock_of_block "$FLOW_BLOCK")"
 if [ -n "$lock" ]; then
   lsession="$(jq -r '.session // empty' "$lock" 2>/dev/null)"
   if [ -n "$lsession" ] && [ "$lsession" = "$sid" ]; then token="$(jq -r '.token // empty' "$lock")"

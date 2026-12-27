@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.1.0
+# flow-version: 1.2.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -95,7 +95,47 @@ flow_mutex() {
 }
 flow_unmutex() { rmdir "$FLOW_STATE/$1/.mutex" 2>/dev/null || true; }
 
-# lock_of_block <block> — the lock file a Rex pane holds, if any.
+# Where this session runs: FLOW_TERM is rex, orca or nothing, FLOW_BLOCK the id
+# locks and records carry for it. Orca gives a chat a session id that survives
+# /clear and a restart, and a terminal agent a pane key.
+FLOW_TERM="" FLOW_BLOCK=""
+if [ -n "${REX_BLOCK:-}" ]; then FLOW_TERM=rex FLOW_BLOCK="$REX_BLOCK"
+elif [ -n "${ORCA_AGENT_SESSION_ID:-}" ]; then FLOW_TERM=orca FLOW_BLOCK="orca:$ORCA_AGENT_SESSION_ID"
+elif [ -n "${ORCA_PANE_KEY:-}" ]; then FLOW_TERM=orca FLOW_BLOCK="orca:pane:$ORCA_PANE_KEY"
+fi
+# The block becomes a file name and an argument: only a plain word is one.
+[[ "$FLOW_BLOCK" =~ ^([A-Za-z0-9][A-Za-z0-9._:-]*)?$ ]] || FLOW_TERM="" FLOW_BLOCK=""
+
+# orcac <args…> — Orca's CLI: the one it names, on PATH, or in the app. With
+# ask_until (epoch seconds) set, given up then.
+orcac() {
+  local c="${ORCA_CLI_COMMAND:-}"
+  [ -n "$c" ] || c="$(command -v orca 2>/dev/null)" || c=/Applications/Orca.app/Contents/Resources/bin/orca
+  [ -x "$c" ] || return 127
+  if [ -n "${ask_until:-}" ]; then deadline="$ask_until" by_deadline "$c" "$@"; else "$c" "$@"; fi
+}
+
+# orca_blocks — the block of every chat and every connected terminal; fails when
+# Orca does not answer. Terminals come from the terminal list: after a restart
+# the agent list leaves a terminal agent out until its next turn.
+orca_blocks() {
+  local a t ask_until; ask_until=$(($(date +%s) + ${FLOW_ASK_S:-10}))
+  a="$(orcac agent list --json 2>/dev/null)" && t="$(orcac terminal list --limit 1000 --json 2>/dev/null)" || return 1
+  printf '%s\n%s\n' "$a" "$t" | jq -rs 'if all(.[]; .ok) and length == 2 then . else error("no answer") end
+    | (.[0].result.agents[] | select(.kind == "chat") | "orca:" + .orcaSessionId),
+      (.[1].result.terminals[] | select(.connected) | "orca:pane:" + .tabId + ":" + .leafId)' 2>/dev/null
+}
+
+# named_blocks <orca|rex> — the blocks of that terminal in locks and done records.
+named_blocks() {
+  local f
+  for f in "$FLOW_STATE"/*/*.json "$FLOW_STATE"/*/done/*.json; do
+    [ -f "$f" ] && jq -r --arg t "$1" '.block // empty | select(startswith("orca:") == ($t == "orca"))' "$f" 2>/dev/null
+  done
+  return 0
+}
+
+# lock_of_block <block> — the lock file a pane or chat holds, if any.
 lock_of_block() {
   local f
   [ -n "$1" ] || return 0
@@ -105,13 +145,35 @@ lock_of_block() {
   return 0
 }
 
-# live_blocks — every live Rex block id, one per line; nothing without rex.
-live_blocks() {
-  command -v rex >/dev/null 2>&1 || return 0
-  rex ls --json 2>/dev/null | jq -r '.sessions[].session_id' | while read -r s; do
-    [ -n "$s" ] && rex block ls -s "$s" --json 2>/dev/null | jq -r '.blocks[].block_id'
+# rex_blocks — the block of every Rex pane; fails when rex is not on PATH or any
+# of its answers is missing.
+rex_blocks() {
+  local l s b out="" deadline; deadline=$(($(date +%s) + ${FLOW_ASK_S:-10}))
+  command -v rex >/dev/null 2>&1 || return 1
+  l="$(by_deadline rex ls --json 2>/dev/null)" && l="$(printf '%s' "$l" | jq -er '.sessions | map(.session_id) | join("\n")' 2>/dev/null)" || return 1
+  for s in $l; do
+    b="$(by_deadline rex block ls -s "$s" --json 2>/dev/null)" && b="$(printf '%s' "$b" | jq -er '.blocks | map(.block_id) | join("\n")' 2>/dev/null)" || return 1
+    out="$out$b"$'\n'
   done
+  printf '%s' "$out"
+}
+
+# live_blocks — every live block id, one per line. Orca is asked only when a lock
+# or record names one of its blocks. A terminal that does not answer says nothing
+# about its sessions: then every block of it that a lock or record names counts
+# as live. Callers delete locks and worktrees on what is missing here.
+live_blocks() {
+  local o; o="$(named_blocks orca)"
+  [ -z "$o" ] || orca_blocks || printf '%s\n' "$o"
+  rex_blocks || named_blocks rex
   return 0
+}
+
+# starting <lock> — flow-start asked Orca for this change's session less than
+# three minutes ago and the session has not named itself yet.
+starting() {
+  local t; t="$(jq -r '.starting // 0' "$1" 2>/dev/null)"
+  [[ "$t" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - t)) -lt 180 ]
 }
 
 # new_token — random enough to tell two acquisitions apart.

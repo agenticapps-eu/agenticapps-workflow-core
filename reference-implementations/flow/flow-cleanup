@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.0.0
+# flow-version: 1.1.0
 #
 # flow-cleanup — remove the worktrees of finished flow changes once no session
 # works in them any more.
@@ -12,7 +12,7 @@
 # stays open after flow-done, so its worktree cannot go at once. This removes a
 # merged change's worktree (containers first, volumes kept), drops its database
 # and deletes the record when
-#   - the pane that ran it is gone, or
+#   - the pane or Orca session that ran it is gone, or
 #   - it is the calling pane's own record and the caller has left that worktree,
 #   - or --session-end: the calling session is ending (SessionEnd hook).
 # A record not merged yet is kept. Never touches a worktree with uncommitted or
@@ -38,7 +38,7 @@ for rec in "$FLOW_STATE"/*/done/*.json; do
   wt="$(jq -r .worktree "$rec")"; branch="$(jq -r .branch "$rec")"; main="$(jq -r .main "$rec")"
   db="$(jq -r '.database // empty' "$rec")"; block="$(jq -r '.block // empty' "$rec")"
   gone=1; [ -n "$block" ] && printf '%s\n' "$live" | grep -qxF "$block" && gone=0
-  mine=0; [ -n "$block" ] && [ "$block" = "${REX_BLOCK:-}" ] && mine=1
+  mine=0; [ -n "$block" ] && [ "$block" = "$FLOW_BLOCK" ] && mine=1
   if [ "$gone" = 0 ]; then
     [ "$mine" = 1 ] || continue
     [ "$ending" = 1 ] || [ "$wt" != "$here" ] || continue
