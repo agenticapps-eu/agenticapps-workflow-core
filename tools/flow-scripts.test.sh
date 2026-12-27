@@ -22,7 +22,7 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name" "${
 has() { grep -q -- "$2" <<<"$1"; }
 hasnt() { ! grep -q -- "$2" <<<"$1"; }
 
-SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-end flow-lib"
+SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-end flow-store-link flow-lib"
 for s in $SCRIPTS; do
   [ -f "$SRC/$s" ] || { echo "  FAIL  precondition: $SRC/$s does not exist"; echo "        Expected RED while the scripts are not ported."; exit 1; }
 done
@@ -479,6 +479,42 @@ mkdir -p "$STATE/q7"
 printf '#!/bin/sh\necho "{\\"block\\":\\"block:NEW\\",\\"epic\\":\\"e1\\"}" > "%s"\necho "{\\"sessions\\":[]}"\n' "$STATE/q7/seven.json" > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"
 run flow-next --repo q7
 check "a lock written while the terminals are asked stays" test -f "$STATE/q7/seven.json"
+
+echo "R. flow-store-link: a pointer in the checkout, nothing else"
+fresh s1; S="$H/.beads-stores/s1"; echo data > "$S/data"
+run flow-store-link s1
+DETAIL="$OUT"; check "not ignored: refused, nothing written, rule named" test "$RC" = 1 -a ! -e "$MAIN/.beads"
+check "the rule is named" has "$OUT" "git/ignore"
+echo ".beads" > "$H/ign"; git -C "$MAIN" config core.excludesFile "$H/ign"
+run flow-store-link --check s1
+DETAIL="$OUT"; check "--check: says missing, writes nothing" test "$RC" = 1 -a ! -e "$MAIN/.beads"
+mkdir -p "$H/.beads-stores/nowhere" "$H/.beads-stores/bin"
+run flow-store-link
+DETAIL="$OUT"; check "all stores: the pointer names the store" test "$(cat "$MAIN/.beads/redirect" 2>/dev/null)" = "$S"
+check "a store without a checkout is named" has "$OUT" "nowhere: no main checkout"
+check "bin is no store" hasnt "$OUT" "bin:"
+check "git shows nothing" test -z "$(git -C "$MAIN" status --porcelain)"
+run flow-store-link --check s1; check "--check: present" test "$RC" = 0
+run flow-store-link s1; check "a second run changes nothing" test "$RC" = 0
+run flow-store-link --remove s1
+check "--remove: pointer gone, store kept" test ! -e "$MAIN/.beads" -a -f "$S/data"
+mkdir "$MAIN/.beads"; echo own > "$MAIN/.beads/metadata.json"
+run flow-store-link s1; DETAIL="$OUT"; check "a store of its own: left alone" test "$RC" = 1 -a ! -e "$MAIN/.beads/redirect"
+echo "$S" > "$MAIN/.beads/redirect"; run flow-store-link --remove s1
+check "--remove: with other files beside it, left alone" test -f "$MAIN/.beads/metadata.json" -a -f "$MAIN/.beads/redirect"
+rm -r "$MAIN/.beads"; mkdir "$H/elsewhere"; ln -s "$H/elsewhere" "$MAIN/.beads"
+run flow-store-link s1; check "a link .beads is not written through" test "$RC" = 1 -a -z "$(ls -A "$H/elsewhere")"
+rm "$MAIN/.beads"; run flow-store-link ../x; check "an invalid name is refused" test "$RC" = 2
+mkdir "$MAIN/.beads"; echo "$S" > "$MAIN/.beads/redirect"; git -C "$MAIN" add -f .beads/redirect
+run flow-store-link --remove s1
+DETAIL="$OUT"; check "a pointer git tracks is left alone" test "$RC" = 1 -a -f "$MAIN/.beads/redirect"
+git -C "$MAIN" rm -q --cached .beads/redirect; rm -r "$MAIN/.beads"
+mkdir -p "$H/Sourcecode/other/s1"; git -C "$H/Sourcecode/other/s1" init -q; run flow-store-link s1
+DETAIL="$OUT"; check "two checkouts of that name: none is picked" test "$RC" = 1 -a ! -e "$MAIN/.beads" -a ! -e "$H/Sourcecode/other/s1/.beads"
+printf 's1:\n  path: %s\n' "$MAIN" | repos_yaml; run flow-store-link s1
+DETAIL="$OUT"; check "path in repos.yaml decides" test "$RC" = 0 -a -f "$MAIN/.beads/redirect"
+git -C "$MAIN" worktree add -q "$H/lw" -b lw; printf 's1:\n  path: %s\n' "$H/lw" | repos_yaml; run flow-store-link s1
+DETAIL="$OUT"; check "a linked worktree is not linked" test "$RC" = 1 -a ! -e "$H/lw/.beads"
 
 echo
 echo "flow-scripts: $pass passed, $fail failed"

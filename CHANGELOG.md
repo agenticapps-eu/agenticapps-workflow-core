@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Beads finds a flow store without `BEADS_DIR`.** `flow-store-link` writes bd's
+pointer file `.beads/redirect` into the main checkouts of repositories with a
+store, once the machine's git ignore file has `.beads`. The stores stay in
+`~/.beads-stores`. Conformance impact for hosts: none.
+
 **Flow sessions run in Orca and report back.** Called by an agent in Orca,
 `flow-start --new-session` starts the change as an Orca worker; Orca wakes the
 caller when it is done, asks or stops, and `flow-done` tells it of the merge.
