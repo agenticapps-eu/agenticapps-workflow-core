@@ -22,5 +22,7 @@
       Code workers. 2026-12-27, throwaway repository, `gh` replaced by a local
       fake: the second started after the first had merged.
 - [x] 3.2 A worker's question reaches the orchestrator, the answer the worker.
-- [ ] 3.3 After the install: a Codex worker takes its lock.
-- [ ] 3.4 After the install: a change in a real repository, with a real PR.
+- [x] 3.3 After the install: a Codex worker takes its lock, commits and reports.
+      2026-12-27, throwaway repository.
+- [x] 3.4 After the install: a change in a real repository, with a real PR.
+      2026-12-27: worker, PR, merge, epic closed, orchestrator told.
