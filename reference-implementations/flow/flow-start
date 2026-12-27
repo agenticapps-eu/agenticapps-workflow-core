@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.0.0
+# flow-version: 1.1.0
 #
 # flow-start — take up one change in a flow session.
 #
@@ -13,11 +13,12 @@
 # 2. Creates the worktree ~/worktrees/<repo>/<branch> with `wt` from origin/main.
 #    The branch is <ticket>-<change> when the epic carries the repo's ticket
 #    label, and <change> otherwise.
-# 3. --here (default for an agent session in a Rex pane): this session takes the
+# 3. --here (default for an agent session in a Rex pane or in Orca): this session takes the
 #    change. It locks the change to the pane and the session, labels the pane
 #    flow:<change>, and prints the next step for the calling host.
 #    --new-session (default otherwise): starts the host in a new Rex session in
-#    the worktree. Without rex it prints the command and starts nothing.
+#    the worktree. Without rex it prints the command and starts nothing. Called
+#    in Orca it starts there, as a worker that reports back to the calling agent.
 #
 # Refuses a change another live pane holds (whichever host), a second open
 # change in one pane, a change id or ticket that does not validate, and (new
@@ -44,12 +45,13 @@ done
 case "$host" in "" | claude | codex) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
 # flow-start binds and starts only claude and codex; any other host found is
 # treated as none.
-if [ -z "$host" ]; then host="$(flow_host)"; case "$host" in claude | codex) ;; *) host="" ;; esac; fi
+caller="$(flow_host)"
+if [ -z "$host" ]; then host="$caller"; case "$host" in claude | codex) ;; *) host="" ;; esac; fi
 have_rex=0; command -v rex >/dev/null 2>&1 && have_rex=1
 if [ -z "$mode" ]; then
-  mode=new; [ -n "$host" ] && [ -n "${REX_BLOCK:-}" ] && [ "$have_rex" = 1 ] && mode=here
+  mode=new; [ -n "$host" ] && [ -n "$FLOW_BLOCK" ] && { [ "$FLOW_TERM" = orca ] || [ "$have_rex" = 1 ]; } && mode=here
 fi
-[ "$mode" = here ] && { [ -n "$host" ] && [ -n "${REX_BLOCK:-}" ] || { echo "flow-start: --here needs an agent session in a Rex pane" >&2; exit 2; }; }
+[ "$mode" = here ] && { [ -n "$host" ] && [ -n "$FLOW_BLOCK" ] || { echo "flow-start: --here needs an agent session in a Rex pane or in Orca" >&2; exit 2; }; }
 
 # The repo: the one this shell is in, unless named.
 main=""
@@ -125,30 +127,34 @@ held_elsewhere() {
     b="$(jq -r '.block // empty' "$lock")"
     [ -n "$b" ] && live_blocks | grep -qxF "$b" && h="$b"
   fi
-  [ "$h" = "${REX_BLOCK:-}" ] || printf '%s' "$h"
+  [ -n "$h" ] && [ "$h" = "$FLOW_BLOCK" ] || printf '%s' "$h"
   return 0
 }
 refuse_held() {
   echo "flow-start: a session for $change is already running (pane $1); focusing it"
-  [ "$dry" = 1 ] || rex focus "$1" >/dev/null 2>&1 || true
+  [ "$dry" = 1 ] || case "$1" in
+    starting) : ;;
+    orca:*) orcac worktree activate --worktree "path:$wtpath" --json >/dev/null 2>&1 || true ;;
+    *) rex focus "$1" >/dev/null 2>&1 || true ;;
+  esac
   exit 0
 }
 # Checked here to refuse before any work, and again under the mutex below.
 hblock="$(held_elsewhere)"; [ -z "$hblock" ] || refuse_held "$hblock"
 if [ "$mode" = here ]; then
   # A fresh context per change: after a flow-done in this pane, only /clear or a new session clears the way.
-  fin="$(cat "$FLOW_STATE/.finished/$REX_BLOCK" 2>/dev/null || echo 0)"
-  fr="$(cat "$FLOW_STATE/.fresh/$REX_BLOCK" 2>/dev/null || echo 0)"
+  fin="$(cat "$FLOW_STATE/.finished/$FLOW_BLOCK" 2>/dev/null || echo 0)"
+  fr="$(cat "$FLOW_STATE/.fresh/$FLOW_BLOCK" 2>/dev/null || echo 0)"
   if [ "$fin" -gt "$fr" ]; then
     echo "flow-start: this session still holds the context of its finished change. Ask for /clear first; after it, run flow-start $arg again." >&2
     exit 5
   fi
-  other="$(lock_of_block "$REX_BLOCK")"
+  other="$(lock_of_block "$FLOW_BLOCK")"
   if [ -n "$other" ] && [ "$other" != "$lock" ]; then
     echo "flow-start: this session still holds $(basename "$other" .json); run flow-done (or flow-done --blocked) there first" >&2
     exit 3
   fi
-elif [ "$have_rex" = 1 ]; then
+elif [ "$have_rex" = 1 ] || [ "$FLOW_TERM" = orca ]; then
   n="$("$FLOW_BIN/flow-panes" | grep -c . || true)"
   [ "$n" -lt "$MAX" ] || { echo "flow-start: $n flow sessions are running, the limit is $MAX; $change waits for flow-next" >&2; exit 3; }
 fi
@@ -193,12 +199,16 @@ session=""
 if [ "$mode" = here ]; then
   case "$host" in codex) session="${CODEX_THREAD_ID:-}" ;; claude) session="${CLAUDE_CODE_SESSION_ID:-}" ;; esac
 fi
+starting="" reports=""
 write_lock() {  # write_lock <block> <rex-session> <host>
   mkdir -p "$(dirname "$lock")"
   jq -n --arg block "$1" --arg rsession "$2" --arg host "$3" --arg session "$session" --arg token "$(new_token)" \
     --arg epic "$epic" --arg branch "$branch" --arg wt "$wtpath" --arg db "$dburl" --arg started "$(date -u +%FT%TZ)" \
+    --arg starting "$starting" --arg reports "$reports" \
     '{block:$block, rex_session:$rsession, host:$host, session:$session, token:$token, epic:$epic, branch:$branch,
-      worktree:$wt, database:$db, started:$started}' > "$lock.tmp" && mv "$lock.tmp" "$lock"
+      worktree:$wt, database:$db, started:$started}
+      + (if $starting == "" then {} else {starting: ($starting | tonumber)} end)
+      + (if $reports == "" then {} else {reports_to: $reports} end)' > "$lock.tmp" && mv "$lock.tmp" "$lock"
 }
 mark_epic() {
   bd update "$epic" --status in_progress >/dev/null
@@ -207,10 +217,10 @@ mark_epic() {
 }
 
 if [ "$mode" = here ]; then
-  rex block rename ${REX_SESSION:+-s "$REX_SESSION"} "$REX_BLOCK" "$label" >/dev/null 2>&1 || true
-  write_lock "$REX_BLOCK" "${REX_SESSION:-}" "$host"
+  [ "$FLOW_TERM" = orca ] || rex block rename ${REX_SESSION:+-s "$REX_SESSION"} "$FLOW_BLOCK" "$label" >/dev/null 2>&1 || true
+  write_lock "$FLOW_BLOCK" "${REX_SESSION:-}" "$host"
   flow_unmutex "$repo"; trap - EXIT
-  mark_epic "$host session in Rex pane $label ($REX_BLOCK)"
+  mark_epic "$host session in $FLOW_TERM, $label ($FLOW_BLOCK)"
   "$FLOW_BIN/flow-cleanup" >/dev/null 2>&1 || true
   echo "flow-start: $change is this session's change now (pane $label)."
   case "$host" in
@@ -226,6 +236,47 @@ fi
 # A new session: the calling host, else claude.
 start="${host:-claude}"
 prompt="Continue change $change from its epic $epic (flow-beads skill). Work from the epic's beads; when the change is archived and its PR is set to auto-merge, run $FLOW_BIN/flow-done."
+
+# In Orca the caller is the orchestrator: the session starts as its worker, and
+# Orca wakes the caller when it is done, asks or stops. From a plain shell there
+# is nobody to wake, so there it is started without a report. The lock is written
+# and the mutex released first: the new session's SessionStart hook runs before
+# the start returns, takes the lock by its worktree and names itself in it.
+if [ "$FLOW_TERM" = orca ]; then
+  spec="$(mktemp "${TMPDIR:-/tmp}/flow-spec.XXXXXX")" || exit 1
+  starting="$(date +%s)"; [ -n "$caller" ] && reports="$FLOW_BLOCK"
+  write_lock "" "" "$start"
+  token="$(jq -r .token "$lock")"
+  flow_unmutex "$repo"; trap 'rm -f "$spec"' EXIT
+  { printf '%s\n' "$prompt"
+    [ -n "$dburl" ] && echo "DATABASE_URL for this change: $dburl"
+    if [ -n "$reports" ]; then
+      echo "After flow-done, or flow-done --blocked, report worker_done: the PR number, what is still open, and any needs-decision bead by id and question."
+      echo "A question only the user can answer becomes a needs-decision bead first; then ask it with the orchestration ask command and end your turn."
+    fi
+  } > "$spec"
+  if [ -n "$reports" ]; then
+    out="$(orcac orchestration worker-start --environment local --spec-file "$spec" --task-title "$label" \
+      --worktree "path:$wtpath" --agent "$start" --json 2>&1)" || true
+  else
+    out="$(orcac agent launch --agent "$start" --worktree "path:$wtpath" --prompt "$(cat "$spec")" --json 2>&1)" || true
+  fi
+  if ! printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
+    # Only this start's lock, and only while no session has taken it.
+    if flow_mutex "$repo"; then
+      [ "$(jq -r '"\(.token)|\(.block)"' "$lock" 2>/dev/null)" = "$token|" ] && rm -f "$lock"
+      flow_unmutex "$repo"
+    fi
+    echo "flow-start: Orca started no session for $change; the worktree $wtpath stays. Orca said:" >&2
+    printf '%s\n' "$out" | head -20 >&2
+    exit 1
+  fi
+  mark_epic "new $start session in Orca${reports:+, reporting to $reports}"
+  echo "flow-start: $start session for $change started in Orca ($wtpath)"
+  [ -z "$reports" ] || echo "It reports to this session ($(printf '%s' "$out" | jq -r '.result.dispatchId // "no dispatch id"')). Start the other ready changes, then end your turn; Orca wakes you."
+  case "$reports" in orca:pane:*) echo "This is a terminal: Orca tells you when the session reports, but not of the merge. Before you start a change that waits on this one, the user has to say that it merged." ;; esac
+  exit 0
+fi
 envs=(env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u FLOW_CHANGE -u FLOW_EPIC
       FLOW_REPO="$repo" FLOW_CHANGE="$change" FLOW_EPIC="$epic" FLOW_MAIN="$main")
 [ -n "$dburl" ] && envs+=(DATABASE_URL="$dburl")

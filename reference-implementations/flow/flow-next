@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.0.0
+# flow-version: 1.1.0
 #
 # flow-next — list the changes that are ready for a flow session.
 #
@@ -9,10 +9,10 @@
 # Starts nothing. Called by flow-done and by the SessionStart hook to offer the
 # next change; the session starts it with flow-start <change>. For each repo
 # with a Beads store (or the one named) it:
-#   1. drops locks whose Rex pane is gone (their session ended without
+#   1. drops locks whose Rex pane or Orca session is gone (their session ended without
 #      flow-done); a lock with no pane (started without rex) is kept;
 #   2. lists in_progress epics without a live lock that have a ready bead, then
-#      open epics labelled `planned`, oldest first.
+#      open epics labelled `planned` that no open epic blocks, oldest first.
 set -uo pipefail
 . "$(dirname "$0")/flow-lib"
 only=""
@@ -26,15 +26,22 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if command -v rex >/dev/null 2>&1; then
-  live="$(live_blocks)"
-  for lock in "$FLOW_STATE"/*/*.json; do
-    [ -f "$lock" ] || continue
-    b="$(jq -r '.block // empty' "$lock")"
-    [ -n "$b" ] || continue
-    printf '%s\n' "$live" | grep -qxF "$b" || rm -f "$lock"
-  done
-fi
+# Locks of sessions that are gone. The locks are read before the terminals are
+# asked: one written in between is not in the answer and must stay.
+held="$(for lock in "$FLOW_STATE"/*/*.json; do
+  [ -f "$lock" ] && printf '%s\t%s\n' "$(jq -r '.block // empty' "$lock")" "$lock"
+done)"
+live="$(live_blocks)"
+while IFS= read -r line; do
+  b="${line%%$'\t'*}" lock="${line#*$'\t'}"
+  [ -f "$lock" ] && [ "$(jq -r '.block // empty' "$lock")" = "$b" ] || continue
+  if [ -z "$b" ]; then
+    # A start in Orca that no session took up in time.
+    [ "$(jq 'has("starting")' "$lock")" = true ] && ! starting "$lock" && rm -f "$lock"
+    continue
+  fi
+  printf '%s\n' "$live" | grep -qxF "$b" || rm -f "$lock"
+done <<< "$held"
 
 repos="$only"
 if [ -z "$repos" ]; then
@@ -51,7 +58,15 @@ for repo in $repos; do
       r="$(bd ready --parent "$e" --exclude-label discovered,needs-decision --json 2>/dev/null | jq length)"
       [ "${r:-0}" -gt 0 ] && echo "$e"
     done
-    bd list --type epic --status open --label planned --json 2>/dev/null | jq -r 'sort_by(.created_at) | .[] | .id'
+    # A planned epic another one blocks (a later change of the same plan) waits.
+    ready="$(bd ready --type epic -n 0 --json 2>/dev/null | jq -er 'map(.id) | join("\n")')" \
+      || echo "flow-next: bd did not say what is ready in $repo; its planned changes are left out" >&2
+    bd list --type epic --status open --label planned --json 2>/dev/null \
+      | jq -r --arg r "$ready" '($r | split("\n")) as $r | sort_by(.created_at) | .[] | .id | select(. as $i | $r | index($i))' \
+      | while read -r e; do
+          # A planned epic with a lock is being started right now.
+          cat "$FLOW_STATE/$repo/"*.json 2>/dev/null | jq -es --arg e "$e" 'any(.[]; .epic == $e)' >/dev/null || echo "$e"
+        done
   } | while read -r e; do
     bd show "$e" --json 2>/dev/null | jq -r --arg repo "$repo" '.[0] // . |
       ((.labels // []) | map(select(startswith("change:")) | sub("change:"; "")) | .[0] // "?") as $c |

@@ -95,6 +95,34 @@ A change gets a fresh context; Beads carry everything across.
   the plane and runs `flow-done --blocked`. It keeps the worktree and the epic;
   `flow-start <change>` resumes once a bead is ready again.
 
+## A plan of several changes
+
+One epic for the plan, one `planned` epic per change under it, and a dependency
+where one change needs another merged first:
+
+```bash
+bd create "Plan: <name>" -t epic -l plan -d "<goal, link to the source>"
+bd create "<change-id>: <one line>" -t epic --parent <plan> --no-inherit-labels \
+  -l change:<change-id>,implement,planned -d "<what the change must do>"
+bd dep add <later change's epic> <earlier change's epic>
+```
+
+`flow-next` then offers only the changes whose predecessors are closed. The plan
+epic is closed when its last change is.
+
+## Orchestrating
+
+Only when the user asks for it. The orchestrating session writes no code:
+
+1. `flow-next --repo <repo>`, then `flow-start --new-session <change>` for each
+   change it lists.
+2. When `flow-start` says that the session reports back, end the turn. Never poll.
+3. A report or a message about a merge: say it in one line, back to step 1.
+4. A question: answer it when the plan or the beads do, otherwise ask the user
+   and pass the answer on.
+5. Nothing ready and nothing running: tell the user what is done, blocked or
+   waiting for a decision.
+
 ## Epic per change (at apply start)
 
 When work on an OpenSpec change starts (after validate and plan review, at the
