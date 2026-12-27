@@ -474,6 +474,12 @@ run flow-start --new-session six
 DETAIL="$OUT"; check "an orchestrator in a terminal is told that no merge message comes" has "$OUT" "not of the merge"
 unset ORCA_PANE_KEY
 
+fresh q7; host_is claude; epic e1 seven
+mkdir -p "$STATE/q7"
+printf '#!/bin/sh\necho "{\\"block\\":\\"block:NEW\\",\\"epic\\":\\"e1\\"}" > "%s"\necho "{\\"sessions\\":[]}"\n' "$STATE/q7/seven.json" > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"
+run flow-next --repo q7
+check "a lock written while the terminals are asked stays" test -f "$STATE/q7/seven.json"
+
 echo
 echo "flow-scripts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

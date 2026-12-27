@@ -26,17 +26,22 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# Locks of sessions that are gone. The locks are read before the terminals are
+# asked: one written in between is not in the answer and must stay.
+held="$(for lock in "$FLOW_STATE"/*/*.json; do
+  [ -f "$lock" ] && printf '%s\t%s\n' "$(jq -r '.block // empty' "$lock")" "$lock"
+done)"
 live="$(live_blocks)"
-for lock in "$FLOW_STATE"/*/*.json; do
-  [ -f "$lock" ] || continue
-  b="$(jq -r '.block // empty' "$lock")"
+while IFS= read -r line; do
+  b="${line%%$'\t'*}" lock="${line#*$'\t'}"
+  [ -f "$lock" ] && [ "$(jq -r '.block // empty' "$lock")" = "$b" ] || continue
   if [ -z "$b" ]; then
     # A start in Orca that no session took up in time.
     [ "$(jq 'has("starting")' "$lock")" = true ] && ! starting "$lock" && rm -f "$lock"
     continue
   fi
   printf '%s\n' "$live" | grep -qxF "$b" || rm -f "$lock"
-done
+done <<< "$held"
 
 repos="$only"
 if [ -z "$repos" ]; then
