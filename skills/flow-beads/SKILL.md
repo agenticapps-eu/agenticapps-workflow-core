@@ -27,7 +27,9 @@ directory is usually not on `PATH`, so call them by full path.
 - **`BEADS_DIR` on every `bd` call.** The SessionStart hook says whether your
   shell has it. If it does not, or a `bd` call says "no beads database found",
   write every call as `BEADS_DIR=~/.beads-stores/<repo> bd …`. Never run
-  `bd init`, never let a `.beads/` appear in the working tree.
+  `bd init`. The only thing allowed under `.beads/` in the main checkout is
+  `redirect`, the pointer to the store that `flow-store-link` writes; git ignores
+  it. Never put anything else there.
 - **Never:** `bd dolt push`, `bd dolt remote add`, `bd hooks install`,
   `bd setup …`, `bd init`, `bd sync` to a remote. If the hook printed a remote
   WARNING, write nothing to Beads and tell the user.

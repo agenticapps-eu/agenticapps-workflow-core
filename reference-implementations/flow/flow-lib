@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.2.0
+# flow-version: 1.3.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -46,6 +46,15 @@ repo_field() {
       print; exit
     }' "$FLOW_REPOS"
   return 0
+}
+
+# checkout_of <repo> — its main checkout: `path` in repos.yaml, else the first
+# ~/Sourcecode/*/<repo>. Nothing when there is none.
+checkout_of() {
+  local m d
+  m="$(repo_field "$1" path)"; m="${m/#\~/$HOME}"
+  if [ -z "$m" ]; then for d in "$HOME"/Sourcecode/*/"$1"; do [ -d "$d" ] && { m="$d"; break; }; done; fi
+  printf '%s' "$m"
 }
 
 # ticket_pattern <repo> — `ticket_pattern`, falling back to the older `id_pattern`.

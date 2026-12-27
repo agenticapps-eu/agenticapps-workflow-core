@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-store-link — let bd find a flow store without BEADS_DIR.
+#
+#   flow-store-link [--check | --remove] [<repo> …]
+#
+# Writes .beads/redirect, bd's own pointer file, with the path of
+# ~/.beads-stores/<repo> into the repository's main checkout; without a name, for
+# every store. bd in a linked worktree looks in the main checkout. The stores are
+# not touched, and git clean can only remove the pointer.
+# Links nothing where git does not ignore .beads, or where .beads holds anything
+# but this pointer or is tracked. Exit 1 when a repository was left out for such a reason, or
+# with --check when one has no pointer.
+set -uo pipefail
+. "$(dirname "$0")/flow-lib"
+mode=link repos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) mode=check; shift ;;
+    --remove) mode=remove; shift ;;
+    -h | --help) sed -n '5,17p' "$0"; exit 0 ;;
+    -*) echo "flow-store-link: unknown argument $1" >&2; exit 2 ;;
+    *) valid_word "$1" && [ "$1" != . ] && [ "$1" != .. ] || { echo "flow-store-link: invalid repo name: $1" >&2; exit 2; }
+       repos+=("$1"); shift ;;
+  esac
+done
+if [ "${#repos[@]}" = 0 ]; then
+  for d in "$FLOW_STORES"/*/; do
+    d="${d%/}"; d="${d##*/}"; [ "$d" = bin ] || [ "$d" = '*' ] || repos+=("$d")
+  done
+fi
+
+rc=0
+for repo in ${repos[@]+"${repos[@]}"}; do
+  store="$FLOW_STORES/$repo"
+  [ -d "$store" ] || { echo "$repo: no store"; rc=1; continue; }
+  main="$(checkout_of "$repo")"
+  if [ -z "$(repo_field "$repo" path)" ]; then
+    n=0; for d in "$HOME"/Sourcecode/*/"$repo"; do [ -d "$d" ] && n=$((n + 1)); done
+    [ "$n" -lt 2 ] || { echo "$repo: $n checkouts have this name; set path in repos.yaml"; rc=1; continue; }
+  fi
+  [ -n "$main" ] && [ -e "$main/.git" ] || { echo "$repo: no main checkout found; set path in repos.yaml"; continue; }
+  [ "$(repo_main "$main")" -ef "$main" ] || { echo "$repo: $main is not a main checkout"; rc=1; continue; }
+  b="$main/.beads"
+  state=other
+  if [ ! -e "$b" ] && [ ! -L "$b" ]; then state=none
+  elif [ -d "$b" ] && [ ! -L "$b" ] && [ ! -L "$b/redirect" ] && [ "$(ls -A "$b")" = redirect ] \
+    && [ "$(cat "$b/redirect")" = "$store" ] && [ -z "$(git -C "$main" ls-files .beads)" ]; then state=ours; fi
+  case "$mode:$state" in
+    *:other) echo "$repo: $b is not flow's pointer; left alone"; rc=1 ;;
+    check:none) echo "$repo: no pointer"; rc=1 ;;
+    remove:none) echo "$repo: no pointer" ;;
+    remove:ours) rm "$b/redirect" && rmdir "$b" && echo "$repo: pointer removed" ;;
+    link:* | check:ours)
+      if ! git -C "$main" check-ignore -q .beads/redirect; then
+        echo "$repo: git does not ignore .beads; add the line .beads to your global git ignore file ($(git config --global core.excludesFile || echo "$HOME/.config/git/ignore"))"; rc=1
+      elif [ "$state" = ours ]; then echo "$repo: linked"
+      elif mkdir "$b" && printf '%s\n' "$store" > "$b/redirect"; then echo "$repo: linked now"
+      else echo "$repo: could not write $b"; rc=1; fi ;;
+  esac
+done
+exit "$rc"
