@@ -549,6 +549,52 @@ DETAIL="$OUT"; check "after the merge: epic closed, record merged" test "$(jq -r
 unset FAKE_GH_PR; rm "$R"; echo "$before" > "$L"; : > "$FAKE_LOG"; CWD="$d" run flow-done --blocked
 DETAIL="$OUT"; check "--blocked: released without asking GitHub" test "$RC" = 0 -a ! -e "$L" -a "$(grep -c '^gh ' "$FAKE_LOG")" = 0
 
+echo "T. the session limit counts per orchestrator (flow-start-limit-per-orchestrator)"
+# put_lock <repo> <change> <block> [reports_to] - a lock; an empty block is a start under way.
+put_lock() { mkdir -p "$STATE/$1"; jq -n --arg b "$3" --arg r "${4:-}" --argjson n "$(date +%s)" \
+  '{block:$b, host:"claude", epic:"x", branch:"b"} + (if $b == "" then {starting:$n} else {} end) + (if $r == "" then {} else {reports_to:$r} end)' > "$STATE/$1/$2.json"; }
+fresh t1; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1
+printf 'chat %s\n' C1 C2 C3 C4 C5 C6 C7 > "$FAKE_ORCA_AGENTS"
+put_lock t1 a orca:C2 orca:C1; put_lock t1 b orca:C3 orca:C1; put_lock other b "" orca:C1
+run flow-panes
+DETAIL="$OUT"; check "flow-panes names the orchestrator" has "$OUT" "^orca orca:C2 flow:a orca:C1$"
+check "also of a session that is starting" has "$OUT" "^orca starting flow:b orca:C1$"
+run flow-start --new-session one
+DETAIL="$OUT"; check "three of its own, over two repos, one starting: refused" test "$RC" = 3 -a ! -e "$H/worktrees/t1/one"
+check "the refusal says whose sessions it counted" has "$OUT" "3 sessions of this orchestrator"
+FAKE_ORCA_DOWN=1 run flow-start --new-session one
+DETAIL="$OUT"; check "Orca does not answer: its sessions count" test "$RC" = 3
+run flow-start --here one
+DETAIL="$OUT"; check "--here is not limited" test "$RC" = 0; rm -f "$STATE/t1/one.json"
+FLOW_MAX_SESSIONS=4 run flow-start --new-session one
+DETAIL="$OUT"; check "FLOW_MAX_SESSIONS sets the limit" test "$RC" = 0; rm -f "$STATE/t1/one.json"
+printf 'chat %s\n' C1 C2 C4 C5 C6 C7 > "$FAKE_ORCA_AGENTS"
+run flow-start --new-session one
+DETAIL="$OUT"; check "one of the three is gone: started" test "$RC" = 0
+
+fresh t2; orca_env; host_is claude; epic e1 one; epic e2 two; export ORCA_AGENT_SESSION_ID=C1
+printf 'chat %s\n' C1 C2 C3 C4 C9 > "$FAKE_ORCA_AGENTS"
+for x in 2 3 4; do put_lock t2 "s$x" "orca:C$x" orca:C9; done
+run flow-start --new-session one
+DETAIL="$OUT"; check "three of another orchestrator: started" test "$RC" = 0
+unset ORCA_AGENT_SESSION_ID; no_host; export ORCA_PANE_KEY=t1:p1
+run flow-start --new-session two
+DETAIL="$OUT"; check "orchestrators busy: a plain shell starts" test "$RC" = 0
+
+fresh t3; orca_env; no_host; epic e1 one; epic e2 two; export ORCA_PANE_KEY=t1:p1
+printf 'chat %s\n' C1 C2 C3 > "$FAKE_ORCA_AGENTS"
+put_lock t3 a orca:C2; put_lock t3 b orca:C3; echo "session:R block:R flow:c" > "$FAKE_REX_PANES"
+run flow-panes; DETAIL="$OUT"; check "no orchestrator: -" has "$OUT" "^session:R block:R flow:c -$"
+put_lock t3 d orca:C1 "x y"; run flow-panes
+DETAIL="$OUT"; check "an orchestrator that is no plain word: -" has "$OUT" "^orca orca:C1 flow:d -$"; rm "$STATE/t3/d.json"
+run flow-start --new-session --host claude one
+DETAIL="$OUT"; check "three without an orchestrator: a plain shell is refused" test "$RC" = 3
+check "and told which it counted" has "$OUT" "3 sessions without an orchestrator"
+unset ORCA_PANE_KEY; host_is claude; export ORCA_AGENT_SESSION_ID=C1
+run flow-start --new-session two
+DETAIL="$OUT"; check "an orchestrator still starts one" test "$RC" = 0
+unset ORCA_AGENT_SESSION_ID
+
 echo
 echo "flow-scripts: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.1
+# flow-version: 1.2.0
 #
 # flow-start — take up one change in a flow session.
 #
@@ -22,8 +22,9 @@
 #
 # Refuses a change another live pane holds (whichever host), a second open
 # change in one pane, a change id or ticket that does not validate, and (new
-# sessions) more than FLOW_MAX_SESSIONS (default 3). Writes nothing to any repo
-# but the new worktree; never pushes. Repo specifics come from repos.yaml.
+# sessions) more than FLOW_MAX_SESSIONS (default 3) per orchestrator, in all repos
+# together; sessions that report to nobody share one such limit. Writes nothing to
+# any repo but the new worktree; never pushes. Repo specifics come from repos.yaml.
 set -euo pipefail
 . "$(dirname "$0")/flow-lib"
 
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1; shift ;;
     --here) mode=here; shift ;;
     --new-session) mode=new; shift ;;
-    -h | --help) sed -n '4,25p' "$0"; exit 0 ;;
+    -h | --help) sed -n '4,27p' "$0"; exit 0 ;;
     *) arg="$1"; shift ;;
   esac
 done
@@ -46,7 +47,10 @@ case "$host" in "" | claude | codex) ;; *) echo "flow-start: unknown host $host"
 # flow-start binds and starts only claude and codex; any other host found is
 # treated as none.
 caller="$(flow_host)"
-if [ -z "$host" ]; then host="$caller"; case "$host" in claude | codex) ;; *) host="" ;; esac; fi
+case "$caller" in claude | codex) ;; *) caller="" ;; esac
+host="${host:-$caller}"
+# The orchestrator a new session reports to: the agent in Orca that calls.
+orch=""; [ "$FLOW_TERM" = orca ] && [ -n "$caller" ] && orch="$FLOW_BLOCK"
 have_rex=0; command -v rex >/dev/null 2>&1 && have_rex=1
 if [ -z "$mode" ]; then
   mode=new; [ -n "$host" ] && [ -n "$FLOW_BLOCK" ] && { [ "$FLOW_TERM" = orca ] || [ "$have_rex" = 1 ]; } && mode=here
@@ -154,8 +158,9 @@ if [ "$mode" = here ]; then
     exit 3
   fi
 elif [ "$have_rex" = 1 ] || [ "$FLOW_TERM" = orca ]; then
-  n="$("$FLOW_BIN/flow-panes" | grep -c . || true)"
-  [ "$n" -lt "$MAX" ] || { echo "flow-start: $n flow sessions are running, the limit is $MAX; $change waits for flow-next" >&2; exit 3; }
+  n="$("$FLOW_BIN/flow-panes" | awk -v o="${orch:--}" '$4 == o { n++ } END { print n + 0 }')"
+  whose="without an orchestrator"; [ -z "$orch" ] || whose="of this orchestrator"
+  [ "$n" -lt "$MAX" ] || { echo "flow-start: $n sessions $whose are running, the limit is $MAX; $change waits for flow-next" >&2; exit 3; }
 fi
 
 echo "flow-start: $repo $change (epic $epic, branch $branch)"
@@ -243,7 +248,7 @@ prompt="Continue change $change from its epic $epic (flow-beads skill). Work fro
 # the start returns, takes the lock by its worktree and names itself in it.
 if [ "$FLOW_TERM" = orca ]; then
   spec="$(mktemp "${TMPDIR:-/tmp}/flow-spec.XXXXXX")" || exit 1
-  starting="$(date +%s)"; [ -n "$caller" ] && reports="$FLOW_BLOCK"
+  starting="$(date +%s)" reports="$orch"
   write_lock "" "" "$start"
   token="$(jq -r .token "$lock")"
   flow_unmutex "$repo"; trap 'rm -f "$spec"' EXIT
