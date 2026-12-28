@@ -527,8 +527,15 @@ check "no PR: the message says both" has "$OUT" "no PR for one.*lock is kept"
 CWD="$d" run flow-done --no-wait; DETAIL="$OUT"; check "no PR with --no-wait: the same" held
 export FAKE_GH_ERR="HTTP 401: Bad credentials"; CWD="$d" run flow-done
 DETAIL="$OUT"; check "gh fails: exit 1, lock kept, no done record" held
-DETAIL="$OUT"; check "gh fails: its error is shown, the lock is named" test "$(grep -c "401: Bad\|lock is kept" <<<"$OUT")" -ge 2
+check "gh fails: its error is shown" has "$OUT" "401: Bad"
+check "gh fails: the lock is named" has "$OUT" "lock is kept"
+check "gh fails: nothing on stdout" test -z "$(cd "$d" && "$H/.agenticapps/bin/flow-done" 2>/dev/null)"
 check "gh fails: not reported as a missing PR" hasnt "$OUT" "no PR"
+FAKE_GH_ERR="$(printf '\033[2Kl1\nl2\nl3\nl4\nl5\nl6\n')"; CWD="$d" run flow-done
+DETAIL="$OUT"; check "gh's error: five lines, no control characters" test "$(tail -n +2 <<<"$OUT" | tr '\n' ' ')" = "[2Kl1 l2 l3 l4 l5 "
+FAKE_GH_ERR="$(printf '%05000d' 0)"; CWD="$d" run flow-done
+check "gh's error: a long line is cut" test "${#OUT}" -lt 1000
+check "no temporary file is left" test -z "$(ls -A "$TMPDIR")"
 unset FAKE_GH_ERR; export FAKE_GH_PR='{}'; CWD="$d" run flow-done
 DETAIL="$OUT"; check "an answer without number and state: the same" held
 export FAKE_GH_PR='{"number":7,"state":"OPEN","mergeCommit":null,"autoMergeRequest":null,"url":"u"}'; CWD="$d" run flow-done --no-wait

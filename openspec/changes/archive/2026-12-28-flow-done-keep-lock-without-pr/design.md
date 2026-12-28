@@ -18,8 +18,8 @@ paused change needs no PR, so `--blocked` never asks GitHub.
 - no network: `Post "https://api.github.com/graphql": ... connection refused`
 
 Only the first text counts as "no PR". Everything else, also a text `gh` changes
-later, is "could not ask GitHub" and is shown as `gh` wrote it, five lines at
-most. So is an answer without a number and a state. A wrong guess costs a less
+later, is "could not ask GitHub" and is shown without control
+characters, five lines and 600 bytes at most. So is an answer without a number and a state. A wrong guess costs a less
 exact message, never the lock.
 
 ## D3. The message is true on a second run

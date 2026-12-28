@@ -127,10 +127,10 @@ if [ "$blocked" = 1 ]; then
 fi
 
 # 2. No PR, no release: the change would be free and recorded as done with its work open.
-err="$(mktemp)"
+err="$(mktemp)"; trap 'rm -f "$err"' EXIT
 if ! pr="$(gh pr view "$branch" --json number,state,mergeCommit,autoMergeRequest,url 2>"$err")" ||
   ! printf '%s' "$pr" | jq -e '.number and .state' >/dev/null 2>&1; then
-  why="$(head -5 "$err")"; rm -f "$err"
+  why="$(head -c 600 "$err" | head -5 | tr -d '\000-\010\013-\037\177')"
   kept=""; [ ! -f "$lock" ] || kept=" The lock is kept."
   case "$why" in
     "no pull requests found"*) echo "flow-done: no PR for $branch; open it first.$kept" >&2 ;;
@@ -138,7 +138,6 @@ if ! pr="$(gh pr view "$branch" --json number,state,mergeCommit,autoMergeRequest
   esac
   exit 1
 fi
-rm -f "$err"
 
 # Release the lock, record the change as done (merged once GitHub merged it).
 if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
