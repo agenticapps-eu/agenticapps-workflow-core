@@ -9,10 +9,17 @@ wrong worktree. Copying only `reports_to` and `database` into a new record was t
 alternative; it loses every field added later.
 
 `main` is set again, as it is with a lock. The file is replaced through a
-temporary file, because it is read and written in one step.
+temporary file, because it is read and written in one step; when that fails the
+lock stays, as it holds the only other copy of these fields.
+
+Two runs before the merge start two background processes. Each writes the same
+end and each tells the orchestrator, so it may hear of the merge twice. A second
+run that writes `merged: false` just after the first process wrote `true` starts a
+process of its own, which writes `true` again. No lock is added for this.
 
 ## D2. The closing text
 
 `offer` already takes a text. The three calls without one get theirs; no new
-mechanism. In a session with an orchestrator the text does not appear: that
+mechanism. The background process may give up or find that Beads refuses, so its
+text says how long it waits and promises no closed epic. In a session with an orchestrator the text does not appear: that
 session is told to report, which stays as it is.

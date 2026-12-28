@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**A second `flow-done` loses nothing, and only a finished change is called done.**
+Run again before the merge, it keeps the done record with the orchestrator and the
+database. After `--blocked` and while the PR is open, the closing text says so
+instead of "the change is done". Conformance impact for hosts: none.
+
 **`flow-done` reports the true state.** It said "epic done" although Beads had
 refused to close the epic, for example over an open `discovered` bead; it now says
 that the epic stays open and why. When `gh` fails at the end of the wait for the
