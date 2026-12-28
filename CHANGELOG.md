@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The worktree of a merged change goes by itself.** It stayed until somebody ran
+`flow-cleanup`, because the session is still open when its PR merges and nothing
+looked again. `flow-done` now leaves a process behind that removes it once the session
+has ended, and `flow-start` cleans up when it starts a new session. An Orca chat that
+ends cleans up after sessions that are gone. A worktree whose git state is unknown or
+whose removal fails is kept with its record. Conformance impact for hosts: none.
+
 **`flow-start` does not hang on Rex, and no live session is lost.** On a busy
 machine a live session could count as gone: `flow-start` then gave its change to a
 second session, `flow-next` dropped its lock and `flow-cleanup` could remove its
