@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`flow-done` reports the true state.** It said "epic done" although Beads had
+refused to close the epic, for example over an open `discovered` bead; it now says
+that the epic stays open and why. When `gh` fails at the end of the wait for the
+merge, the orchestrator hears of it. Conformance impact for hosts: none.
+
 **Three flow sessions per orchestrator, not per machine.** `flow-start` counts
 `FLOW_MAX_SESSIONS` against the sessions that report to the caller. Sessions that
 report to nobody share one limit of their own. Conformance impact for hosts: none.

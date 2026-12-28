@@ -10,8 +10,8 @@ repeats a rule of Beads and misses the other refusals.
 `flow-done` keeps its own count of open beads without `discovered` ones and does
 not try to close while there are any: that message is the more exact one.
 
-The reason of Beads is shown without control characters, five lines and 600 bytes
-at most, as the error of `gh` is.
+The reason of Beads becomes one line without control characters, 600 bytes at
+most, because it is also sent to the orchestrator's chat.
 
 ## D2. An open epic after a merge is no failure of flow-done
 
@@ -22,8 +22,11 @@ with open beads. The PR is merged, so the worktree may go.
 
 It asks once more after the wait; that answer decides. When there is none, the
 orchestrator gets the outcome, the epic and the log's path, not the text of `gh`,
-which goes to the log. No further tries: the wait already asked every minute, and
-a person can run `flow-done` again.
+which goes to the log. No further tries: a person can run `flow-done` again.
+
+The wait drops an answer "merged" and asks again, so a failure in that moment is
+reported as "not known". That is true, and costs one more run. Keeping the answer
+of the wait would change how the wait works; left as it is.
 
 The exit code stays 1. The lock is gone by then, and the done record keeps
 `merged: false`, so `flow-cleanup` leaves the worktree.
