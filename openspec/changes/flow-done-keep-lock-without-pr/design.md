@@ -18,10 +18,18 @@ paused change needs no PR, so `--blocked` never asks GitHub.
 - no network: `Post "https://api.github.com/graphql": ... connection refused`
 
 Only the first text counts as "no PR". Everything else, also a text `gh` changes
-later, is "could not ask GitHub" and is shown as `gh` wrote it. A wrong guess
-costs a less exact message, never the lock.
+later, is "could not ask GitHub" and is shown as `gh` wrote it, five lines at
+most. So is an answer without a number and a state. A wrong guess costs a less
+exact message, never the lock.
 
 ## D3. The message is true on a second run
 
 After a first `flow-done` the lock is gone and only the done record is left. If
 `gh` fails on a later run, the message does not claim a lock.
+
+## D4. Left as it is
+
+- A PR closed without a merge still releases the lock, exit 4: the order keeps
+  the behaviour for every PR that exists.
+- The background process still ends with a line in its log when `gh` fails on its
+  last question. It holds no lock and writes no record at that point.

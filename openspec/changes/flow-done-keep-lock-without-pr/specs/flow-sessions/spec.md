@@ -3,10 +3,12 @@
 ### Requirement: flow-done releases a change only when its PR is known
 
 Without `--blocked`, `flow-done` SHALL ask GitHub for the branch's PR before it
-removes the lock or writes the done record. When it gets no PR, it SHALL change
-neither, SHALL exit 1 and SHALL say on stderr whether there is no PR or GitHub
-could not be asked, the latter with the error of `gh`. When a lock exists, the
-message SHALL say that it is kept.
+removes the lock or writes the done record. When it gets no PR, or
+an answer without a number and a state, it SHALL change neither, SHALL exit 1 and
+SHALL say on stderr whether there is no PR or GitHub could not be asked, the
+latter with the first lines of the error of `gh`. The message SHALL say that the
+lock is kept when there is one, and only then. `--no-wait` SHALL make no
+difference to this.
 
 #### Scenario: No PR yet
 
@@ -22,6 +24,12 @@ message SHALL say that it is kept.
   exit code SHALL be 1
 - **AND** the message SHALL show the error of `gh` and SHALL NOT say that there
   is no PR
+
+#### Scenario: A later run fails
+
+- **WHEN** an earlier `flow-done` removed the lock and `gh` fails on the next run
+- **THEN** the done record SHALL be unchanged and the message SHALL NOT claim
+  that a lock is kept
 
 #### Scenario: The PR is open
 

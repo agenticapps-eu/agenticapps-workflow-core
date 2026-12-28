@@ -20,6 +20,10 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`flow-done` keeps the lock while there is no PR.** Without a PR, or when `gh`
+failed, it released the change and recorded it as done although its work was
+open. Conformance impact for hosts: none.
+
 **Donald's mail in Orca.** A sidebar panel for Orca shows the inbox, the channels
 and the threads of the mail board, and only reads. It gets its data from the new
 `flow-mail-ui --json`. `install.sh` does not install it: see
