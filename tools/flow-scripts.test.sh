@@ -576,14 +576,20 @@ fresh t2; orca_env; host_is claude; epic e1 one; epic e2 two; export ORCA_AGENT_
 printf 'chat %s\n' C1 C2 C3 C4 C9 > "$FAKE_ORCA_AGENTS"
 for x in 2 3 4; do put_lock t2 "s$x" "orca:C$x" orca:C9; done
 run flow-start --new-session one
-DETAIL="$OUT"; check "three of another orchestrator: started" test "$RC" = 0
+DETAIL="$OUT"; check "three of another orchestrator: started" test "$RC" = 0; rm -f "$STATE/t2/one.json"
+FAKE_ORCA_DOWN=1 run flow-start --new-session one
+DETAIL="$OUT"; check "Orca does not answer: another's sessions still do not count" hasnt "$OUT" "the limit is"; rm -f "$STATE/t2/one.json"
+mv "$H/stubs/rex" "$H/rex.away"; PATH="$H/stubs:$NOREX_PATH" run flow-start --new-session one
+DETAIL="rc=$RC $OUT"; check "no rex on PATH: started" test "$RC" = 0; rm -f "$STATE/t2/one.json"
+printf '#!/bin/sh\nexit 1\n' > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"; run flow-start --new-session one
+DETAIL="rc=$RC $OUT"; check "rex does not answer: started" test "$RC" = 0; mv "$H/rex.away" "$H/stubs/rex"
 unset ORCA_AGENT_SESSION_ID; no_host; export ORCA_PANE_KEY=t1:p1
 run flow-start --new-session two
 DETAIL="$OUT"; check "orchestrators busy: a plain shell starts" test "$RC" = 0
 
 fresh t3; orca_env; no_host; epic e1 one; epic e2 two; export ORCA_PANE_KEY=t1:p1
 printf 'chat %s\n' C1 C2 C3 > "$FAKE_ORCA_AGENTS"
-put_lock t3 a orca:C2; put_lock t3 b orca:C3; echo "session:R block:R flow:c" > "$FAKE_REX_PANES"
+put_lock t3 a ""; put_lock t3 b orca:C3; echo "session:R block:R flow:c" > "$FAKE_REX_PANES"
 run flow-panes; DETAIL="$OUT"; check "no orchestrator: -" has "$OUT" "^session:R block:R flow:c -$"
 put_lock t3 d orca:C1 "x y"; run flow-panes
 DETAIL="$OUT"; check "an orchestrator that is no plain word: -" has "$OUT" "^orca orca:C1 flow:d -$"; rm "$STATE/t3/d.json"
@@ -594,6 +600,13 @@ unset ORCA_PANE_KEY; host_is claude; export ORCA_AGENT_SESSION_ID=C1
 run flow-start --new-session two
 DETAIL="$OUT"; check "an orchestrator still starts one" test "$RC" = 0
 unset ORCA_AGENT_SESSION_ID
+
+fresh t4; orca_env; host_is claude; epic e1 one; export ORCA_PANE_KEY=t1:p1
+printf 'chat %s\n' C2 C3 C4 > "$FAKE_ORCA_AGENTS"
+for x in 2 3 4; do put_lock t4 "s$x" "orca:C$x" orca:pane:t1:p1; done
+run flow-start --new-session one
+DETAIL="$OUT"; check "an orchestrator in a terminal has its own limit too" has "$OUT" "3 sessions of this orchestrator"
+unset ORCA_PANE_KEY
 
 echo
 echo "flow-scripts: $pass passed, $fail failed"

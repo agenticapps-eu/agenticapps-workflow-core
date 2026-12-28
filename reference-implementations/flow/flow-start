@@ -158,7 +158,7 @@ if [ "$mode" = here ]; then
     exit 3
   fi
 elif [ "$have_rex" = 1 ] || [ "$FLOW_TERM" = orca ]; then
-  n="$("$FLOW_BIN/flow-panes" | awk -v o="${orch:--}" '$4 == o { n++ } END { print n + 0 }')"
+  n="$("$FLOW_BIN/flow-panes" | awk -v o="${orch:--}" '$4 == o { n++ } END { print n + 0 }' || true)"
   whose="without an orchestrator"; [ -z "$orch" ] || whose="of this orchestrator"
   [ "$n" -lt "$MAX" ] || { echo "flow-start: $n sessions $whose are running, the limit is $MAX; $change waits for flow-next" >&2; exit 3; }
 fi
