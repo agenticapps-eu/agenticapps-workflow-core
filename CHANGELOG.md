@@ -20,6 +20,10 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Three flow sessions per orchestrator, not per machine.** `flow-start` counts
+`FLOW_MAX_SESSIONS` against the sessions that report to the caller. Sessions that
+report to nobody share one limit of their own. Conformance impact for hosts: none.
+
 **`flow-done` keeps the lock while there is no PR.** Without a PR, or when `gh`
 failed, it released the change and recorded it as done although its work was
 open. Conformance impact for hosts: none.
