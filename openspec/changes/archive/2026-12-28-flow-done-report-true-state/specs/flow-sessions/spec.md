@@ -6,7 +6,7 @@ After the merge, `flow-done` SHALL say that the epic is closed only when
 `bd close` succeeded. It SHALL NOT try while beads other than `discovered` ones
 are open, and SHALL NOT force the close. When the epic stays open, it SHALL say so
 and why, on stdout and in a note on the epic: how many beads are not done, or the
-reason of Beads as one line without control characters, 600 bytes at most. Nothing
+reason of Beads in quotes, as one line of printable ASCII, 600 bytes at most. Nothing
 it prints, notes or sends SHALL then call the epic or the change closed or done. The exit code SHALL be 0 and the done record SHALL say
 `merged: true` in both cases.
 

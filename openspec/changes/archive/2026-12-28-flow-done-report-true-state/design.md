@@ -10,8 +10,9 @@ repeats a rule of Beads and misses the other refusals.
 `flow-done` keeps its own count of open beads without `discovered` ones and does
 not try to close while there are any: that message is the more exact one.
 
-The reason of Beads becomes one line without control characters, 600 bytes at
-most, because it is also sent to the orchestrator's chat.
+The reason of Beads becomes one quoted line of printable ASCII, 600 bytes at
+most, because it is also sent to the orchestrator's chat. It is sent, unlike the
+error of `gh`: the orchestrator needs it to know what to ask the user.
 
 ## D2. An open epic after a merge is no failure of flow-done
 

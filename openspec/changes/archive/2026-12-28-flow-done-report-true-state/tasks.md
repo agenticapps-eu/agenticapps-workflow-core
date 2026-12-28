@@ -5,4 +5,4 @@
 - [x] 1.2 The background process tells the orchestrator when `gh` fails on its last
       question. Tests first.
 - [x] 1.3 Version 1.1.2, skill and `CHANGELOG.md`. Suites green, shellcheck clean.
-- [ ] 1.4 Code and security review of the diff.
+- [x] 1.4 Code and security review of the diff.

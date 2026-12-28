@@ -3,7 +3,8 @@
 # Test stub for `bd`, backed by a JSON array in $FAKE_BD_DB:
 #   [{id,title,type,status,labels:[],parent,notes,updated_at,close_reason}]
 # `list` leaves closed beads out without --status or --all, as bd does, and
-# prints the type as issue_type. `close` refuses while a child is open.
+# prints the type as issue_type. `close` refuses while a child is open,
+# and with the text $FAKE_BD_BLOCKED when that is set.
 # Every call is logged to $FAKE_LOG. Only what the flow scripts use is modelled.
 set -uo pipefail
 echo "bd $*" >> "${FAKE_LOG:-/dev/null}"
@@ -45,7 +46,7 @@ case "$sub" in
   label)  [ "${pos[0]}" = remove ] && save --arg id "${pos[1]}" --arg l "${pos[2]}" 'map(if .id == $id then .labels -= [$l] else . end)' ;;
   note)   save --arg id "${pos[0]}" --arg n "${pos[1]}" 'map(if .id == $id then .notes = ((.notes // "") + $n + "\n") else . end)' ;;
   close)  n="$(jq --arg id "${pos[0]}" '[.[] | select(.parent == $id and .status != "closed")] | length' "$DB")"
-          [ -z "${FAKE_BD_BLOCKED:-}" ] || { echo "cannot close blocked issue: ${pos[0]} is blocked by [x] (use --force to override)" >&2; exit 1; }
+          [ -z "${FAKE_BD_BLOCKED:-}" ] || { printf '%s\n' "$FAKE_BD_BLOCKED" >&2; exit 1; }
           [ "$n" = 0 ] || { echo "cannot close ${pos[0]}: $n open child issue(s); ${FAKE_BD_WHY:-close children first or use --force to override}" >&2; exit 1; }
           save --arg id "${pos[0]}" 'map(if .id == $id then .status = "closed" else . end)' ;;
   create) id="t-$(jq length "$DB")"
