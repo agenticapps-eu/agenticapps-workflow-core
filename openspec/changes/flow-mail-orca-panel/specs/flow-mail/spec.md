@@ -135,6 +135,7 @@ message: that the board does not answer for exit code 3, else the script's own
 message.
 
 Text from the board SHALL be drawn as plain text: no Markdown, no HTML, no links.
+Line breaks and indentation of a message SHALL be kept.
 A single text SHALL have at most 4,000 characters; a longer message is drawn in
 pieces, never split inside a character. The largest thread the script can print
 SHALL stay within Orca's drawing limits. When the panel closes, its timer SHALL end.
@@ -187,6 +188,11 @@ SHALL stay within Orca's drawing limits. When the panel closes, its timer SHALL 
 
 - **WHEN** a message holds `<img src=x>` and `[click](https://example.com)`
 - **THEN** the panel shows those characters as they are
+
+#### Scenario: Several lines
+
+- **WHEN** a message has a blank line and an indented line
+- **THEN** the panel shows both
 
 #### Scenario: An older script
 

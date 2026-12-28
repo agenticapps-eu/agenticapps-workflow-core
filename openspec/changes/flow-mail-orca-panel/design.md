@@ -79,11 +79,14 @@ the order is affected.
 
 ## D8 - Messages are foreign text
 
-Drawn only with `Text`. No `Markdown`, no `Link`, no HTML panel, no
-`shell.openExternal`. The script removes control characters except newline and tab,
-and the characters that reverse text direction. Names, times and labels pass a pattern. A
-mention (`@[tailscale:user:name@…]`) is shown as `@name`: subjects stay readable and
-no mail address is on the screen.
+Drawn with `Text`, one per line, because Orca's `Text` joins lines (seen in the first
+PNG). Orca refuses more than 5,000 nodes and a line takes two of them, so a thread of
+more than 2,000 lines is drawn with `CodeView`, which is plain text in a box. No
+`Markdown`, no `Link`, no HTML panel, no `shell.openExternal`. The script removes
+control characters except newline and tab, and the characters that reverse text
+direction. Names, times and labels pass a pattern. A mention
+(`@[tailscale:user:name@…]`) is shown as `@name`: subjects stay readable and no mail
+address is on the screen.
 
 ## D9 - Reading does not mark
 

@@ -2,16 +2,16 @@
 
 ## 1. JSON from `flow-mail-ui`
 
-- [ ] 1.1 Tests in `tools/flow-mail.test.sh` for every scenario of the first
+- [x] 1.1 Tests in `tools/flow-mail.test.sh` for every scenario of the first
   requirement; the `vb` stub models `channels` and a channel read. RED.
-- [ ] 1.2 `flow-mail-ui --json`. GREEN.
+- [x] 1.2 `flow-mail-ui --json`. GREEN.
 
 ## 2. The panel
 
-- [ ] 2.1 `tools/flow-mail-panel.test.sh`, and the plugin's own tests for worker and
+- [x] 2.1 `tools/flow-mail-panel.test.sh`, and the plugin's own tests for worker and
   panel. RED.
-- [ ] 2.2 Manifest, protocol, worker, panel. GREEN.
-- [ ] 2.3 CI line, README of the plugin, `CHANGELOG.md`.
+- [x] 2.2 Manifest, protocol, worker, panel. GREEN.
+- [x] 2.3 CI line, README of the plugin, `CHANGELOG.md`.
 
 ## 3. Checks
 
