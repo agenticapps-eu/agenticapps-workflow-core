@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`flow-start` does not hang on Rex, and no live session is lost.** On a busy
+machine a live session could count as gone: `flow-start` then gave its change to a
+second session, `flow-next` dropped its lock and `flow-cleanup` could remove its
+clean worktree. A Rex that hangs or fails no longer blocks a start in Orca, and its
+sessions count by their locks. A `FLOW_MAX_SESSIONS` that is no whole number is
+refused. Conformance impact for hosts: none.
+
 **A second `flow-done` loses nothing, and only a finished change is called done.**
 Run again before the merge, it keeps the done record with the orchestrator and the
 database. After `--blocked` and while the PR is open, the closing text says so

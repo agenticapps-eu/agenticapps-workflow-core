@@ -252,7 +252,8 @@ echo "M. stage-2 review: the lock is decided under the mutex; values refused bef
 # Another pane takes the change between flow-start's first look and its mutex:
 # the wt stub writes that pane's lock while the worktree is being made.
 fresh r20; host_is claude; epic e1 race; export REX_BLOCK=block:Y
-printf 'session:Y block:Y shell\nsession:X block:X shell\n' > "$FAKE_REX_PANES"
+# The long list after block:X makes a lost match certain (see W).
+{ printf 'session:X block:X shell\nsession:Y block:Y shell\n'; for i in $(seq 400); do printf 'session:Y block:%01000d shell\n' "$i"; done; } > "$FAKE_REX_PANES"
 mv "$H/stubs/wt" "$H/stubs/wt.real"
 printf '#!/bin/sh\n"%s" "$@"\nmkdir -p "%s"\nprintf %s > "%s"\n' "$H/stubs/wt.real" "$STATE/r20" \
   "'{\"block\":\"block:X\",\"token\":\"tx\",\"epic\":\"e1\",\"branch\":\"race\"}'" "$STATE/r20/race.json" > "$H/stubs/wt"
@@ -695,6 +696,76 @@ for x in 2 3 4; do put_lock t4 "s$x" "orca:C$x" orca:pane:t1:p1; done
 run flow-start --new-session one
 DETAIL="$OUT"; check "an orchestrator in a terminal has its own limit too" has "$OUT" "3 sessions of this orchestrator"
 unset ORCA_PANE_KEY
+
+echo "W. a live session is found in a long list; Rex has a deadline (flow-panes-rex-deadline)"
+# 400 KB after the searched block: more than a pipe and one read of grep hold, so
+# whoever pipes the list into grep -q is still writing when grep leaves.
+long_rex() { { echo "session:A block:A shell"; for i in $(seq 400); do printf 'session:B block:%01000d shell\n' "$i"; done; } > "$FAKE_REX_PANES"; }
+rex_is() { [ -f "$H/rex.ok" ] || cp "$H/stubs/rex" "$H/rex.ok"; printf '#!/bin/sh\necho "rex $*" >> "$FAKE_LOG"\n%s\n' "$1" > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"; }
+rex_ok() { cp "$H/rex.ok" "$H/stubs/rex"; }
+fresh w1; orca_env; host_is claude; epic e1 one; export REX_BLOCK=block:Y; long_rex
+put_lock w1 one block:A; run flow-start --here one
+DETAIL="$OUT"; check "long list: flow-start sees the holder" has "$OUT" "already running"
+check "long list: the holder's lock stays" test "$(lock one | jq -r .block)" = block:A
+run flow-next --repo w1; check "long list: flow-next keeps the lock" test -f "$STATE/w1/one.json"
+wt -C "$MAIN" switch --create gone >/dev/null; git -C "$H/worktrees/w1/gone" push -q origin gone 2>/dev/null; mkdir -p "$STATE/w1/done"
+jq -n --arg wt "$H/worktrees/w1/gone" --arg m "$MAIN" '{block:"block:A", branch:"gone", worktree:$wt, main:$m, merged:true}' > "$STATE/w1/done/gone.json"
+run flow-cleanup; DETAIL="$OUT"; check "long list: flow-cleanup keeps the worktree and the record" test -d "$H/worktrees/w1/gone" -a -f "$STATE/w1/done/gone.json"
+{ echo "chat C1"; for i in $(seq 400); do printf 'chat %01000d\n' "$i"; done; } > "$FAKE_ORCA_AGENTS"; put_lock w1 two orca:C1
+run flow-panes; check "long list: flow-panes lists the session" has "$OUT" "^orca orca:C1 flow:two -$"
+unset REX_BLOCK
+
+fresh w2; orca_env; no_host; epic e1 one; export ORCA_PANE_KEY=t1:p1
+put_lock w2 a block:A; put_lock w2 b block:B; put_lock other c block:C
+printf 'session:A block:A flow:a\nsession:B block:B flow:b\n' > "$FAKE_REX_PANES"
+run flow-panes; DETAIL="$OUT"; check "Rex answers: its labelled panes, not the locks" test "$(wc -l <<<"$OUT" | tr -d ' ')" = 2
+run flow-panes flow:b; DETAIL="$OUT"; check "Rex answers: one label" test "$OUT" = "session:B block:B flow:b -"
+three() { [ "$(sort <<<"$OUT" | cut -d' ' -f2-4 | tr '\n' '|')" = "block:A flow:a -|block:B flow:b -|block:C flow:c -|" ]; }
+rex_is 'exit 1'; run flow-panes
+DETAIL="$OUT"; check "Rex fails: its sessions come from their locks" three
+run flow-start --new-session --host claude one
+DETAIL="$OUT"; check "Rex fails: they count for the limit" test "$RC" = 3 -a ! -e "$H/worktrees/w2/one"
+rex_is 'exec sleep 30'; t0=$(date +%s); FLOW_ASK_S=1 run flow-panes; t1=$(date +%s)
+DETAIL="$((t1 - t0)) s: $OUT"; check "Rex hangs: its sessions come from their locks" three
+check "Rex hangs: flow-panes does not wait for it" test $((t1 - t0)) -lt 20
+rex_is 'case "$1 $4" in "block session:B") exit 1 ;; esac; exec "$HOME/rex.ok" "$@"'; run flow-panes
+DETAIL="$OUT"; check "Rex fails for one of its sessions: all come from their locks" three
+rex_is 'case "$1 $4" in "block session:B") exec sleep 30 ;; esac; exec "$HOME/rex.ok" "$@"'; FLOW_ASK_S=2 run flow-panes
+DETAIL="$OUT"; check "Rex hangs for one of its sessions: all come from their locks" three
+rm "$H/stubs/rex"; PATH="$H/stubs:$NOREX_PATH" run flow-panes
+DETAIL="$OUT"; check "no rex on PATH: its sessions come from their locks" three
+unset ORCA_PANE_KEY
+
+fresh w3; orca_env; host_is claude; epic e1 one; epic e2 two; export ORCA_AGENT_SESSION_ID=C1
+echo "chat C1" > "$FAKE_ORCA_AGENTS"; rex_is 'exec sleep 30'; t0=$(date +%s)
+FLOW_ASK_S=1 run flow-start --new-session one; t1=$(date +%s)
+DETAIL="$((t1 - t0)) s: $OUT"; check "Rex hangs: a start in Orca goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 25
+unset ORCA_AGENT_SESSION_ID; no_host; : > "$FAKE_LOG"
+for how in 'exec sleep 30' 'exit 1'; do
+  rex_is "$how"; FLOW_ASK_S=1 run flow-start --new-session two
+  DETAIL="rc=$RC $OUT"; check "Rex: $how: no start in Rex, said so" test "$RC" = 1 -a -n "$(grep 'Rex does not answer' <<<"$OUT")"
+  check "Rex: $how: nothing created" test ! -e "$H/worktrees/w3/two" -a ! -e "$STATE/w3/two.json" -a -z "$(grep 'rex new' "$FAKE_LOG")"
+done
+host_is claude; export REX_BLOCK=block:Y; rex_is 'exec sleep 30'; t0=$(date +%s); FLOW_ASK_S=1 run flow-start --here two; t1=$(date +%s)
+DETAIL="$((t1 - t0)) s: $OUT"; check "Rex hangs: --here takes the change without waiting for the label" test "$RC" = 0 -a $((t1 - t0)) -lt 25
+unset REX_BLOCK; no_host; rm "$STATE/w3/"*.json
+rex_is 'case "$1 $2" in "block ls") [ ! -e "$HOME/new" ] || exec sleep 30 ;; "new "*) : > "$HOME/new" ;; esac; exec "$HOME/rex.ok" "$@"'
+echo "session:A block:A shell" > "$FAKE_REX_PANES"; FLOW_ASK_S=1 run flow-start --new-session two
+DETAIL="rc=$RC $OUT"; check "Rex hangs after the start: the lock is written, the missing pane said" test "$RC" = 0 -a -f "$STATE/w3/two.json" -a -n "$(grep 'found no pane' <<<"$OUT")"
+rex_ok; rm "$STATE/w3/two.json"
+
+fresh w4; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
+for v in abc -1 1.5 10000 "3 " "$(printf '3\n4')"; do
+  FLOW_MAX_SESSIONS="$v" run flow-start --ticket T1 --new-session new
+  DETAIL="rc=$RC $OUT"; check "FLOW_MAX_SESSIONS=$(tr '\n' '|' <<<"$v"): exit 2, named" test "$RC" = 2 -a -n "$(grep 'FLOW_MAX_SESSIONS' <<<"$OUT")"
+done
+check "an invalid limit: nothing created" test "$(jq length "$FAKE_BD_DB")" = 1 -a ! -e "$H/worktrees/w4"
+for v in 0 0000; do FLOW_MAX_SESSIONS="$v" run flow-start --new-session one; DETAIL="$OUT"; check "FLOW_MAX_SESSIONS=$v: refused at the limit" test "$RC" = 3; done
+for v in "" 0008 9999; do FLOW_MAX_SESSIONS="$v" run flow-start --new-session one; DETAIL="$OUT"; check "FLOW_MAX_SESSIONS='$v': started" test "$RC" = 0; rm -f "$STATE/w4/one.json"; done
+for i in 1 2 3 4 5 6 7 8; do put_lock w4 "s$i" "" orca:C1; done
+FLOW_MAX_SESSIONS=0008 run flow-start --new-session one; DETAIL="$OUT"; check "FLOW_MAX_SESSIONS=0008 is eight" test "$RC" = 3
+FLOW_MAX_SESSIONS=abc run flow-start --here one; DETAIL="$OUT"; check "--here does not read the limit" test "$RC" = 0
+unset ORCA_AGENT_SESSION_ID
 
 echo
 echo "flow-scripts: $pass passed, $fail failed"

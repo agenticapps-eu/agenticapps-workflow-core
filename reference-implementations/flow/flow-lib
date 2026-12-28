@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.3.0
+# flow-version: 1.4.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -154,29 +154,38 @@ lock_of_block() {
   return 0
 }
 
-# rex_blocks — the block of every Rex pane; fails when rex is not on PATH or any
-# of its answers is missing.
-rex_blocks() {
+# rexc <args…> — rex, given up after ten seconds. Not for `rex new`: what is left
+# of the process group is killed, and that may be a server it started.
+rexc() { local deadline; deadline=$(($(date +%s) + ${FLOW_ASK_S:-10})); by_deadline rex "$@"; }
+
+# rex_panes — "<session> <block> <label>" of every Rex pane; fails when rex is not
+# on PATH or any of its answers is missing.
+rex_panes() {
   local l s b out="" deadline; deadline=$(($(date +%s) + ${FLOW_ASK_S:-10}))
   command -v rex >/dev/null 2>&1 || return 1
   l="$(by_deadline rex ls --json 2>/dev/null)" && l="$(printf '%s' "$l" | jq -er '.sessions | map(.session_id) | join("\n")' 2>/dev/null)" || return 1
   for s in $l; do
-    b="$(by_deadline rex block ls -s "$s" --json 2>/dev/null)" && b="$(printf '%s' "$b" | jq -er '.blocks | map(.block_id) | join("\n")' 2>/dev/null)" || return 1
+    b="$(by_deadline rex block ls -s "$s" --json 2>/dev/null)" && b="$(printf '%s' "$b" | jq -er --arg s "$s" '.blocks | map("\($s) \(.block_id) \(.label // "" | gsub("\\s"; "_"))") | join("\n")' 2>/dev/null)" || return 1
     out="$out$b"$'\n'
   done
   printf '%s' "$out"
 }
+rex_blocks() { local p; p="$(rex_panes)" || return 1; awk 'NF { print $2 }' <<<"$p"; }
 
 # live_blocks — every live block id, one per line. Orca is asked only when a lock
 # or record names one of its blocks. A terminal that does not answer says nothing
 # about its sessions: then every block of it that a lock or record names counts
 # as live. Callers delete locks and worktrees on what is missing here.
+orca_live() { local o; o="$(named_blocks orca)"; [ -z "$o" ] || orca_blocks || printf '%s\n' "$o"; }
 live_blocks() {
-  local o; o="$(named_blocks orca)"
-  [ -z "$o" ] || orca_blocks || printf '%s\n' "$o"
+  orca_live
   rex_blocks || named_blocks rex
   return 0
 }
+
+# is_live <block> <list> — compared in bash: grep -q leaves a pipe at the first
+# match, the writer gets SIGPIPE, and under pipefail a live block counts as gone.
+is_live() { [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]; }
 
 # starting <lock> — flow-start asked Orca for this change's session less than
 # three minutes ago and the session has not named itself yet.

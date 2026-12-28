@@ -9,7 +9,8 @@ SHALL go on. The command that opens the Rex session itself has no deadline.
 
 #### Scenario: Rex hangs and the session starts in Orca
 
-- **WHEN** an agent in Orca runs `flow-start --new-session` and Rex hangs
+- **WHEN** an agent in Orca with fewer sessions than the limit runs
+  `flow-start --new-session` and Rex hangs
 - **THEN** the session SHALL be started
 
 #### Scenario: Rex hangs and the session would start in Rex
@@ -57,7 +58,8 @@ refusal SHALL say which of the two it counted. A session Orca gives no answer
 about SHALL count, and when Rex gives no answer, every session whose lock names a
 Rex block.
 
-For a new session `FLOW_MAX_SESSIONS` SHALL be one to four digits. `flow-start`
+For a new session `FLOW_MAX_SESSIONS` SHALL be one to four digits, read as a
+decimal number; unset or empty means the default. `flow-start`
 SHALL refuse any other value with exit 2 and a message that names the variable and
 the value, before it creates anything.
 
@@ -125,6 +127,12 @@ sessions from their locks.
   hangs
 - **THEN** `flow-panes` SHALL list the three
 - **AND** a start from a plain shell in Orca SHALL be refused with exit 3
+
+#### Scenario: Rex answers only in part
+
+- **WHEN** Rex lists its sessions but fails or hangs when asked for the panes of one
+- **THEN** `flow-panes` SHALL list the sessions of all locks that name a Rex block
+- **AND** all questions together SHALL take ten seconds at most
 
 #### Scenario: The limit is no number
 
