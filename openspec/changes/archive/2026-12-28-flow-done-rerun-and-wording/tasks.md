@@ -4,5 +4,5 @@
       sets `merged: false`. Tests first in `tools/flow-scripts.test.sh`.
 - [x] 1.2 `--blocked` and an open PR, with and without `--no-wait`, get their own
       closing text. Tests first.
-- [ ] 1.3 Version 1.1.3, skill and `CHANGELOG.md`. Suites green, shellcheck clean.
-- [ ] 1.4 Code and security review of the diff.
+- [x] 1.3 Version 1.1.3, skill and `CHANGELOG.md`. Suites green, shellcheck clean.
+- [x] 1.4 Code and security review of the diff.

@@ -623,6 +623,8 @@ jq -n '{branch:"other", epic:"e2", worktree:"/other", database:"d"}' > "$R"; CWD
 DETAIL="$(cat "$R")"; check "a record of another branch: a new one" test "$(jq -r '[.branch,.worktree,.database]|join(" ")' "$R")" = "one $(git -C "$d" rev-parse --show-toplevel) "
 echo '{broken' > "$R"; CWD="$d" run flow-done --change one --no-wait
 DETAIL="$(cat "$R")"; check "a record that is no JSON: a new one" test "$(jq -r .branch "$R" 2>/dev/null)" = one
+printf '{"branch":"one"}\n{broken' > "$R"; CWD="$d" run flow-done --change one --no-wait
+DETAIL="$OUT"; check "a record that is broken after its start: a new one" test "$RC" = 0 -a "$(jq -r .epic "$R" 2>/dev/null)" = e1
 check "no temporary file is left" test "$(find "$STATE/v1/done" -type f ! -name "*.log")" = "$R"
 jq -n --arg wt "$d" '{block:"orca:C2", epic:"e1", branch:"one", worktree:$wt}' > "$L"; rec="$(cat "$R")"; chmod 555 "$STATE/v1/done"; CWD="$d" run flow-done --no-wait
 DETAIL="$OUT"; check "the record cannot be written: lock kept, exit 1, said" test "$RC" = 1 -a -f "$L" -a -n "$(grep 'could not write' <<<"$OUT")" -a "$(cat "$R")" = "$rec"

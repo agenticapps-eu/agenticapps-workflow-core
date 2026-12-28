@@ -150,7 +150,7 @@ if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
   mkdir -p "$(dirname "$record")"
   # The lock, else the record of an earlier run on this branch, else a new one.
   from="$lock"; [ -f "$lock" ] || from="$record"
-  if [ -f "$lock" ] || [ "$(jq -r '.branch // empty' "$record" 2>/dev/null)" = "$branch" ]; then
+  if [ -f "$lock" ] || { was="$(jq -r '.branch // empty' "$record" 2>/dev/null)" && [ "$was" = "$branch" ]; }; then
     jq --arg main "$main" '. + {main:$main, merged:false}' "$from" > "$record.tmp"
   else jq -n --arg wt "$wtpath" --arg branch "$branch" --arg main "$main" --arg block "$FLOW_BLOCK" --arg epic "$epic" \
     '{worktree:$wt, branch:$branch, main:$main, block:$block, epic:$epic, database:"", merged:false}' > "$record.tmp"; fi

@@ -43,3 +43,8 @@ vendor reviewed this delta, not two.
 - Write failure: in the delta, with a test. The lock and the old record stay.
 - The background text: it now names the wait limit and promises no closed epic.
   The ends "timed out" and "epic stays open" have their requirements already.
+
+## Code and security review of the diff
+
+codex, on the diff against `origin/main` without `openspec/`: one finding, a done
+record that starts with valid JSON and is broken after it. Fixed, with a test.
