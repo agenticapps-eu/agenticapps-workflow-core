@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.0
+# flow-version: 1.1.1
 #
 # flow-cleanup — remove the worktrees of finished flow changes once no session
 # works in them any more.
@@ -37,7 +37,7 @@ for rec in "$FLOW_STATE"/*/done/*.json; do
   repo="$(basename "$(dirname "$(dirname "$rec")")")"
   wt="$(jq -r .worktree "$rec")"; branch="$(jq -r .branch "$rec")"; main="$(jq -r .main "$rec")"
   db="$(jq -r '.database // empty' "$rec")"; block="$(jq -r '.block // empty' "$rec")"
-  gone=1; [ -n "$block" ] && printf '%s\n' "$live" | grep -qxF "$block" && gone=0
+  gone=1; [ -n "$block" ] && is_live "$block" "$live" && gone=0
   mine=0; [ -n "$block" ] && [ "$block" = "$FLOW_BLOCK" ] && mine=1
   if [ "$gone" = 0 ]; then
     [ "$mine" = 1 ] || continue

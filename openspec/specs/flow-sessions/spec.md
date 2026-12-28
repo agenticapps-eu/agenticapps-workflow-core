@@ -332,11 +332,22 @@ in part, every block of it
 that a lock or done record names SHALL count as live. No script SHALL remove a
 lock, a worktree, a database or a record on such an answer.
 
+A block that is in the list of live blocks SHALL be found there whatever the
+length of the list and the load of the machine.
+
 #### Scenario: rex is not on PATH
 
 - **WHEN** `flow-cleanup` runs without `rex` on PATH and a merged record names a
   Rex pane
 - **THEN** the worktree, its database and the record SHALL stay
+
+#### Scenario: A long list of live blocks
+
+- **WHEN** the list of live blocks is longer than a pipe holds and a lock names the
+  first one
+- **THEN** `flow-start` SHALL refuse the change as running, `flow-next` SHALL keep
+  the lock, `flow-panes` SHALL list the session and `flow-cleanup` SHALL keep its
+  worktree
 
 ### Requirement: A session started from an agent in Orca reports back
 
@@ -509,14 +520,24 @@ Orca sessions of every repository whose lock names it as `reports_to`, and no
 others. Without one, it SHALL count the sessions that report to nobody, and no
 others: the live and the starting ones in Orca and every labelled Rex pane. The
 refusal SHALL say which of the two it counted. A session Orca gives no answer
-about SHALL count.
+about SHALL count, and when Rex gives no answer, every session whose lock names a
+Rex block.
+
+For a new session `FLOW_MAX_SESSIONS` SHALL be one to four digits, read as a
+decimal number; unset or empty means the default. `flow-start`
+SHALL refuse any other value with exit 2 and a message that names the variable and
+the value, before it creates anything.
 
 `--here` SHALL NOT be limited, nor a start outside Orca without `rex`, which
 starts no session. The count is taken once, at the call: starts that overlap do
 not see each other and MAY together exceed the limit.
 
 `flow-panes` SHALL print the `reports_to` of each session as its fourth column,
-and `-` when there is none or it is not a plain word.
+and `-` when there is none or it is not a plain word. When Rex gives no answer
+within ten seconds, for all its sessions together, `flow-panes` SHALL list the Rex
+sessions from their locks. An answer without an id for each session and pane is no
+answer. A live Rex pane without a `flow:` label that a lock names SHALL be listed
+from that lock.
 
 #### Scenario: Another orchestrator is busy
 
@@ -566,6 +587,29 @@ and `-` when there is none or it is not a plain word.
 - **WHEN** a session reports to `orca:C1` and a Rex pane is labelled `flow:c`
 - **THEN** the line of the first SHALL end in `orca:C1` and that of the second in
   `-`
+
+#### Scenario: Rex fails or hangs
+
+- **WHEN** three locks without an orchestrator name Rex blocks and Rex fails or
+  hangs
+- **THEN** `flow-panes` SHALL list the three
+- **AND** a start from a plain shell in Orca SHALL be refused with exit 3
+
+#### Scenario: Rex answers only in part
+
+- **WHEN** Rex lists its sessions but fails or hangs when asked for the panes of one
+- **THEN** `flow-panes` SHALL list the sessions of all locks that name a Rex block
+- **AND** all questions together SHALL take ten seconds at most
+
+#### Scenario: A Rex pane never got its label
+
+- **WHEN** a lock names a live Rex pane that has no `flow:` label
+- **THEN** `flow-panes` SHALL list it with the change of the lock
+
+#### Scenario: The limit is no number
+
+- **WHEN** `FLOW_MAX_SESSIONS` is `abc` and `flow-start --new-session` runs
+- **THEN** it SHALL exit 2, name the variable and create nothing
 
 ### Requirement: flow-done calls an epic closed only when Beads closed it
 
@@ -668,4 +712,22 @@ every case.
 - **WHEN** `flow-done` finds the PR open and starts the background process
 - **THEN** the closing text SHALL say that the PR is not merged yet and how long
   the background process waits to close the epic, not that the change is done
+
+### Requirement: flow-start does not wait for a Rex that does not answer
+
+`flow-start` SHALL give each question to Rex at most ten seconds. When the new
+session would run in Rex and Rex gives no answer, `flow-start` SHALL exit 1 before
+it creates a worktree or a lock, and say that Rex does not answer. A start in Orca
+SHALL go on. The command that opens the Rex session itself has no deadline.
+
+#### Scenario: Rex hangs and the session starts in Orca
+
+- **WHEN** an agent in Orca with fewer sessions than the limit runs
+  `flow-start --new-session` and Rex hangs
+- **THEN** the session SHALL be started
+
+#### Scenario: Rex hangs and the session would start in Rex
+
+- **WHEN** `flow-start --new-session` runs outside Orca and Rex hangs or fails
+- **THEN** it SHALL exit 1, say that Rex does not answer and create no worktree
 
