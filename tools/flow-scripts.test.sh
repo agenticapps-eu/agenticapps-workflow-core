@@ -598,6 +598,45 @@ detached; check "nothing is open: the epic is closed and the orchestrator told s
 rec_u ""; CWD="$d" run flow-done; DETAIL="$OUT"; check "nothing is open: said to the user" test -n "$(grep 'epic e1 closed' <<<"$OUT")" -a -n "$(grep 'the change is done' <<<"$OUT")"
 unset FAKE_GH_PR
 
+echo "V. a second flow-done keeps the record; only a finished change is called done (flow-done-rerun-and-wording)"
+fresh v1; orca_env; host_is claude; epic e1 one
+wt -C "$MAIN" switch --create one >/dev/null; d="$H/worktrees/v1/one"; L="$STATE/v1/one.json"; R="$STATE/v1/done/one.json"; git -C "$d" push -q origin one 2>/dev/null
+mkdir -p "$STATE/v1/done"
+export FAKE_GH_PR='{"number":7,"state":"OPEN","mergeCommit":null,"autoMergeRequest":null,"url":"u"}'
+jq -n --arg wt "$d" '{block:"orca:C2", epic:"e1", branch:"one", worktree:$wt, reports_to:"orca:C1", database:"postgres://u@h:1/db", extra:"x"}' > "$L"
+CWD="$d" run flow-done --no-wait; first="$(cat "$R")"
+CWD="$d" run flow-done --no-wait
+DETAIL="$(cat "$R")"; check "a second run: the record is unchanged" test "$RC" = 0 -a "$(cat "$R")" = "$first"
+check "a second run: reports_to and database are there" test "$(jq -r '[.reports_to,.database,.extra,.merged]|join(" ")' "$R")" = "orca:C1 postgres://u@h:1/db x false"
+CWD="$d" FLOW_RETRY_S=0 run flow-done --max-wait 0
+for _ in $(seq 50); do grep -q 'orca agent send' "$FAKE_LOG" && break; sleep 0.2; done
+DETAIL="$(cat "$FAKE_LOG")"; check "a second run: its background process tells the orchestrator" has "$DETAIL" "orca agent send orca_session_id:C1 flow: one (v1) is not merged"
+jq '.merged = true' "$R" > "$R.t" && mv "$R.t" "$R"; CWD="$d" run flow-done --no-wait
+check "a record marked merged: not merged while the PR is open" test "$(jq -r .merged "$R")" = false
+jq -n --arg wt "$d" '{block:"orca:C2", epic:"e1", branch:"one", worktree:$wt, reports_to:"orca:C9"}' > "$L"; CWD="$d" run flow-done --no-wait
+check "a lock wins over the record" test "$(jq -r '[.reports_to,.extra // "none"]|join(" ")' "$R")" = "orca:C9 none"
+rm "$R"; CWD="$d" run flow-done --no-wait
+DETAIL="$(cat "$R")"; check "neither lock nor record: a new one" test "$(jq -r '[.branch,.epic,.merged,.reports_to // "none"]|join(" ")' "$R")" = "one e1 false none"
+check "open PR, --no-wait: not called done" hasnt "$OUT" "the change is done"
+DETAIL="$OUT"; check "open PR, --no-wait: the user is told what is open" has "$OUT" "Tell the user .*#7 is not merged yet.*flow-done.*again after the merge.*/clear.*/compact"
+jq -n '{branch:"other", epic:"e2", worktree:"/other", database:"d"}' > "$R"; CWD="$d" run flow-done --change one --no-wait
+DETAIL="$(cat "$R")"; check "a record of another branch: a new one" test "$(jq -r '[.branch,.worktree,.database]|join(" ")' "$R")" = "one $(git -C "$d" rev-parse --show-toplevel) "
+echo '{broken' > "$R"; CWD="$d" run flow-done --change one --no-wait
+DETAIL="$(cat "$R")"; check "a record that is no JSON: a new one" test "$(jq -r .branch "$R" 2>/dev/null)" = one
+printf '{"branch":"one"}\n{broken' > "$R"; CWD="$d" run flow-done --change one --no-wait
+DETAIL="$OUT"; check "a record that is broken after its start: a new one" test "$RC" = 0 -a "$(jq -r .epic "$R" 2>/dev/null)" = e1
+check "no temporary file is left" test "$(find "$STATE/v1/done" -type f ! -name "*.log")" = "$R"
+jq -n --arg wt "$d" '{block:"orca:C2", epic:"e1", branch:"one", worktree:$wt}' > "$L"; rec="$(cat "$R")"; chmod 555 "$STATE/v1/done"; CWD="$d" run flow-done --no-wait
+DETAIL="$OUT"; check "the record cannot be written: lock kept, exit 1, said" test "$RC" = 1 -a -f "$L" -a -n "$(grep 'could not write' <<<"$OUT")" -a "$(cat "$R")" = "$rec"
+chmod 755 "$STATE/v1/done"; rm "$L"
+CWD="$d" run flow-done --max-wait 0
+check "open PR, background process: not called done" hasnt "$OUT" "the change is done"
+DETAIL="$OUT"; check "open PR, background process: the user is told what is open" has "$OUT" "Tell the user .*#7 is not merged yet.*waits up to 0 minutes.*/clear.*/compact"
+CWD="$d" run flow-done --blocked
+check "--blocked: not called done" hasnt "$OUT" "the change is done"
+DETAIL="$OUT"; check "--blocked: the user is told that it is paused" has "$OUT" "Tell the user .*paused.*blocked beads.*/clear.*/compact"
+unset FAKE_GH_PR
+
 echo "T. the session limit counts per orchestrator (flow-start-limit-per-orchestrator)"
 # put_lock <repo> <change> <block> [reports_to] - a lock; an empty block is a start under way.
 put_lock() { mkdir -p "$STATE/$1"; jq -n --arg b "$3" --arg r "${4:-}" --argjson n "$(date +%s)" \

@@ -92,7 +92,8 @@ A change gets a fresh context; Beads carry everything across.
   background when it has not), and lists the ready changes. When Beads refuses
   to close the epic, as it does while a `discovered` bead is open, it says so and
   the epic stays open. It finds the change from the branch; when the
-  branch is not named after it, pass `--change <id>`. Then tell the user the change is done and offer:
+  branch is not named after it, pass `--change <id>`. Then tell the user what it says about the
+  change (done, paused, or not merged yet) and offer:
   clear the context for the next change, or compact to stay on this one. Do not
   close the session.
 - **Blocked:** a session with only blocked beads left (needs-decision) lands
