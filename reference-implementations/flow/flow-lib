@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.4.0
+# flow-version: 1.5.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -193,6 +193,10 @@ starting() {
   local t; t="$(jq -r '.starting // 0' "$1" 2>/dev/null)"
   [[ "$t" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - t)) -lt 180 ]
 }
+
+# detach <cmd…> — run it in the background, in a process session of its own, with
+# the caller's directory and output: Orca ends the processes of a worker it releases.
+detach() { nohup perl -MPOSIX=setsid -e 'setsid(); exec @ARGV; exit 127' "$@" </dev/null & }
 
 # new_token — random enough to tell two acquisitions apart.
 new_token() { openssl rand -hex 8 2>/dev/null || printf '%s%s%s' "$RANDOM" "$$" "$(date +%s)"; }
