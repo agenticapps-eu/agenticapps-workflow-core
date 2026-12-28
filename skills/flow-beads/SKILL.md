@@ -87,9 +87,9 @@ A change gets a fresh context; Beads carry everything across.
   (`discovered`, or a `planned` epic), not a detour here.
 - **The end:** when the change is archived and its PR is set to auto-merge,
   land the plane, then run `~/.agenticapps/bin/flow-done` from the worktree. It
-  refuses while work is uncommitted or unpushed, releases the lock, closes the
-  epic once the PR merged (waiting in the background when it has not), and
-  lists the ready changes. It finds the change from the branch; when the
+  refuses while work is uncommitted or unpushed or there is no PR (the lock
+  stays), releases the lock, closes the epic once the PR merged (waiting in the
+  background when it has not), and lists the ready changes. It finds the change from the branch; when the
   branch is not named after it, pass `--change <id>`. Then tell the user the change is done and offer:
   clear the context for the next change, or compact to stay on this one. Do not
   close the session.

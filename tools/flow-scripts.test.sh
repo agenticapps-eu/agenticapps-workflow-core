@@ -46,7 +46,7 @@ fresh() {
          FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp"
   mkdir -p "$TMPDIR"; : > "$FAKE_LOG"; : > "$FAKE_REX_PANES"; echo '[]' > "$FAKE_BD_DB"
   unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY ORCA_CLI_COMMAND CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID REX_BLOCK REX_SESSION \
-        CLAUDE_ENV_FILE FLOW_CHANGE FLOW_EPIC FLOW_REPO FLOW_MAIN FLOW_STATE_DIR FLOW_PERSONAL_BIN FAKE_GH_PR
+        CLAUDE_ENV_FILE FLOW_CHANGE FLOW_EPIC FLOW_REPO FLOW_MAIN FLOW_STATE_DIR FLOW_PERSONAL_BIN FAKE_GH_PR FAKE_GH_ERR
   STATE="$H/.local/state/flow"
 }
 BASEPATH="$PATH"
@@ -515,6 +515,39 @@ printf 's1:\n  path: %s\n' "$MAIN" | repos_yaml; run flow-store-link s1
 DETAIL="$OUT"; check "path in repos.yaml decides" test "$RC" = 0 -a -f "$MAIN/.beads/redirect"
 git -C "$MAIN" worktree add -q "$H/lw" -b lw; printf 's1:\n  path: %s\n' "$H/lw" | repos_yaml; run flow-store-link s1
 DETAIL="$OUT"; check "a linked worktree is not linked" test "$RC" = 1 -a ! -e "$H/lw/.beads"
+
+echo "S. flow-done releases nothing before it knows the PR"
+fresh t1; host_is claude; epic e1 one
+wt -C "$MAIN" switch --create one >/dev/null; d="$H/worktrees/t1/one"; L="$STATE/t1/one.json"; R="$STATE/t1/done/one.json"
+git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m w; git -C "$d" push -q origin one 2>/dev/null
+mkdir -p "$STATE/t1"; jq -n --arg wt "$d" '{block:"", epic:"e1", branch:"one", worktree:$wt}' > "$L"; before="$(cat "$L")"
+held() { [ "$RC" = 1 ] && [ "$(cat "$L" 2>/dev/null)" = "$before" ] && [ ! -e "$R" ]; }
+CWD="$d" run flow-done; DETAIL="$OUT"; check "no PR: exit 1, lock kept, no done record" held
+check "no PR: the message says both" has "$OUT" "no PR for one.*lock is kept"
+CWD="$d" run flow-done --no-wait; DETAIL="$OUT"; check "no PR with --no-wait: the same" held
+export FAKE_GH_ERR="HTTP 401: Bad credentials"; CWD="$d" run flow-done
+DETAIL="$OUT"; check "gh fails: exit 1, lock kept, no done record" held
+check "gh fails: its error is shown" has "$OUT" "401: Bad"
+check "gh fails: the lock is named" has "$OUT" "lock is kept"
+check "gh fails: nothing on stdout" test -z "$(cd "$d" && "$H/.agenticapps/bin/flow-done" 2>/dev/null)"
+check "gh fails: not reported as a missing PR" hasnt "$OUT" "no PR"
+FAKE_GH_ERR="$(printf '\033[2Kl1\nl2\nl3\nl4\nl5\nl6\n')"; CWD="$d" run flow-done
+DETAIL="$OUT"; check "gh's error: five lines, no control characters" test "$(tail -n +2 <<<"$OUT" | tr '\n' ' ')" = "[2Kl1 l2 l3 l4 l5 "
+FAKE_GH_ERR="$(printf '%05000d' 0)"; CWD="$d" run flow-done
+check "gh's error: a long line is cut" test "${#OUT}" -lt 1000
+check "no temporary file is left" test -z "$(ls -A "$TMPDIR")"
+unset FAKE_GH_ERR; export FAKE_GH_PR='{}'; CWD="$d" run flow-done
+DETAIL="$OUT"; check "an answer without number and state: the same" held
+export FAKE_GH_PR='{"number":7,"state":"OPEN","mergeCommit":null,"autoMergeRequest":null,"url":"u"}'; CWD="$d" run flow-done --no-wait
+DETAIL="$OUT"; check "open PR: lock released, done record not merged, exit 0" test "$RC" = 0 -a ! -e "$L" -a "$(jq -r .merged "$R")" = false
+check "open PR: the epic stays open" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" != closed
+rec="$(cat "$R")"; unset FAKE_GH_PR; CWD="$d" run flow-done
+DETAIL="$OUT"; check "a later run without an answer: record unchanged" test "$RC" = 1 -a "$(cat "$R")" = "$rec"
+check "a later run without an answer: no lock claimed" hasnt "$OUT" "lock is kept"
+export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'; CWD="$d" run flow-done
+DETAIL="$OUT"; check "after the merge: epic closed, record merged" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = closed -a "$(jq -r .merged "$R")" = true
+unset FAKE_GH_PR; rm "$R"; echo "$before" > "$L"; : > "$FAKE_LOG"; CWD="$d" run flow-done --blocked
+DETAIL="$OUT"; check "--blocked: released without asking GitHub" test "$RC" = 0 -a ! -e "$L" -a "$(grep -c '^gh ' "$FAKE_LOG")" = 0
 
 echo
 echo "flow-scripts: $pass passed, $fail failed"
