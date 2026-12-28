@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 2,
+  "id": "flow-mail",
+  "name": "Flow Mail",
+  "version": "0.1.0",
+  "description": "Your agents' mail: inbox, channels and threads of the flow-mail board. Reads only.",
+  "engines": { "orca": ">=1.4.324" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "mail", "title": "Mail", "icon": "bell", "entry": "src/panel.tsx", "ui": "components" }
+    ]
+  },
+  "capabilities": [{ "kind": "workspace:read" }]
+}

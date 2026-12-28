@@ -20,6 +20,12 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Donald's mail in Orca.** A sidebar panel for Orca shows the inbox, the channels
+and the threads of the mail board, and only reads. It gets its data from the new
+`flow-mail-ui --json`. `install.sh` does not install it: see
+`reference-implementations/flow-mail/orca-panel/README.md`. Conformance impact for
+hosts: none.
+
 **Beads finds a flow store without `BEADS_DIR`.** `flow-store-link` writes bd's
 pointer file `.beads/redirect` into the main checkouts of repositories with a
 store, once the machine's git ignore file has `.beads`. The stores stay in
