@@ -1,38 +1,45 @@
 # ADR-0039: What Mistral Vibe and OpenCode need to run as Orca workers
 
-**Status:** Proposed (the report back of both hosts is not tested yet)
+**Status:** Proposed (Vibe has not reported back yet)
 **Date:** 2026-12-28
 **Linear:** -
 **Change:** `flow-host-probe`
 
 ## Context
 
-`flow-start` starts only Claude Code and Codex. Before it learns two more hosts,
-both were started in a throwaway repository on Orca, with no change to flow, the
-gate or any hook. Versions: Vibe 3.2.9, OpenCode 1.19.6.
+Vibe and OpenCode are to go through the whole workflow as Claude Code and Codex
+do. `flow-start` starts only the latter two. Before any change to the workflow,
+both new hosts were started in a throwaway repository on Orca. Versions: Vibe
+3.2.9, OpenCode 1.19.6.
 
 | Check | Vibe (`mistral-vibe`) | OpenCode (`opencode`) |
 |---|---|---|
 | `worker-start --agent` in the right worktree | yes, as a terminal | yes, as a chat |
-| Task reaches the agent | no, stops at "Trust this folder?" | yes |
-| Model chosen at the start | not with `--model` of Orca; yes with `vibe --model` | `--model` accepted; no answer from the model |
-| Model answers | open | no, the API key has expired |
-| `AGENTS.md` loaded in a new worktree | open | open |
-| `worker_done` reaches the caller | open | open |
+| Task reaches the agent | no, stops at "Trust this folder?"; with `--trust` Orca reports it as entered, then Vibe asks for a sign-in | yes |
+| Model chosen at the start | not with `--model` of Orca; yes with `vibe --model` | yes, with `--model` |
+| Model answers | open, waits for the sign-in | not with the stored key, which has expired; yes with a free model and no key |
+| `AGENTS.md` loaded in a new worktree | open | yes, the marker line was in context without a file read |
+| `worker_done` reaches the caller | open | yes |
 
 - Vibe asks for trust in each new worktree, and Orca does not type the task while
   the question is open. "Trust folder" saves to `~/.vibe/trusted_folders.toml`.
   `vibe --trust` shows no question and is not saved. According to its
   documentation, Vibe ignores the project's `AGENTS.md` without trust.
 - The expired key affects both OpenCode entries, "OpenCode" and "OpenCode Go".
-  Without a key, `opencode/deepseek-v4.1-flash-free` answered in `opencode run`.
-- Orca refuses `worker-start --terminal` to a session that is itself a worker.
+  The last three OpenCode results come from a terminal with its own
+  `XDG_DATA_HOME`, so without a key, and `opencode/deepseek-v4.1-flash-free`.
+- Vibe asked for a sign-in ("Legacy Vibe API keys are retiring") only after it had
+  started, while Orca already reported the worker as ready. A ready worker is not
+  proof that Vibe works on the task.
+- Orca refuses `worker-start --terminal` to a session that is itself a worker. The
+  coordinator started both terminal runs.
 
 ## Decision
 
-Open until both hosts have reported back. What the results so far require: Vibe
-is started with `--trust` and `--model` on its own command line, because
-`worker-start --agent mistral-vibe` passes neither.
+Open until Vibe has reported back. What the results so far require: Vibe is
+started with `--trust` and `--model` on its own command line, because
+`worker-start --agent mistral-vibe` passes neither. OpenCode is started with
+`worker-start --model`.
 
 ## Rejected alternatives
 
@@ -43,6 +50,10 @@ is started with `--trust` and `--model` on its own command line, because
 
 ## Consequences
 
+- Neither host gets a gate hook. The gate runs at `git commit` and in CI, for
+  every host alike.
+- `workflow-host-vibe` does not depend on how Orca starts Vibe.
 - `flow-host-vibe` needs a start that carries Vibe's own flags.
 - `flow-start-model` cannot pass one option to Orca for every host.
-- `flow-host-opencode` can use `worker-start --model`, and needs a valid key.
+- `flow-host-opencode` can use `worker-start --model`. Models that are not free need a
+  valid key.
