@@ -44,3 +44,19 @@ error", which is wrong for this case.
 - Partial answer: scenario added.
 
 The digest above is of the plan the reviewer read, before these repairs.
+
+## Diff review (step 4)
+
+Reviewer: codex, read-only, 20 114 bytes, the whole input. REQUEST-CHANGES, two
+findings, both confirmed in the code, both older than this change.
+
+- An answer of Rex without a block id passed as complete: fixed, with tests.
+- A session in Rex that is started but whose pane is not found or not labelled is
+  not counted. The unlabelled pane: fixed, with a test. A pane that is not found
+  leaves a lock without a block: not fixed here, it needs the SessionStart hook to
+  take the lock in Rex, and is parked. Before this change `flow-start` ended there
+  without any lock.
+
+These repairs were not reviewed again. Security, checked by the author: ids and
+labels reach the shell only quoted, as `awk -v` or `jq --arg` values, and an id with
+whitespace is refused; nothing Rex says is run; no secrets.

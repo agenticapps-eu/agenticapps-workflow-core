@@ -26,6 +26,9 @@ Without an answer `flow-panes` prints a line for each lock that names a Rex bloc
 as `live_blocks` does, also when `rex` is not on PATH. A lock of a pane that is
 gone counts until Rex answers again: too many is the safe side.
 
+When Rex answers, a live pane whose `rex block rename` failed is listed from its
+lock, so the deadline on renaming does not make the limit count too few.
+
 ## D3. flow-start and a hanging Rex
 
 `flow-start` asks for the panes once for the first look and the limit, and again

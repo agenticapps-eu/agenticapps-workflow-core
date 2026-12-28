@@ -732,6 +732,12 @@ rex_is 'case "$1 $4" in "block session:B") exit 1 ;; esac; exec "$HOME/rex.ok" "
 DETAIL="$OUT"; check "Rex fails for one of its sessions: all come from their locks" three
 rex_is 'case "$1 $4" in "block session:B") exec sleep 30 ;; esac; exec "$HOME/rex.ok" "$@"'; FLOW_ASK_S=2 run flow-panes
 DETAIL="$OUT"; check "Rex hangs for one of its sessions: all come from their locks" three
+for bad in '{"label":"flow:a"}' '{"block_id":"","label":"flow:a"}' '{"block_id":"block:A x"}'; do
+  rex_is "case \"\$1\" in block) echo '{\"blocks\":[$bad]}'; exit ;; esac; exec \"\$HOME/rex.ok\" \"\$@\""; run flow-panes
+  DETAIL="$OUT"; check "Rex answers $bad: no answer, all come from their locks" three
+done
+rex_ok; printf 'session:A block:A zsh\nsession:B block:B flow:b\n' > "$FAKE_REX_PANES"; run flow-panes
+DETAIL="$OUT"; check "a live pane that never got its label comes from its lock, a gone one does not" test "$(sort <<<"$OUT" | tr '\n' '|')" = "rex block:A flow:a -|session:B block:B flow:b -|"
 rm "$H/stubs/rex"; PATH="$H/stubs:$NOREX_PATH" run flow-panes
 DETAIL="$OUT"; check "no rex on PATH: its sessions come from their locks" three
 unset ORCA_PANE_KEY

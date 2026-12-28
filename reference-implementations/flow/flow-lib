@@ -159,13 +159,13 @@ lock_of_block() {
 rexc() { local deadline; deadline=$(($(date +%s) + ${FLOW_ASK_S:-10})); by_deadline rex "$@"; }
 
 # rex_panes — "<session> <block> <label>" of every Rex pane; fails when rex is not
-# on PATH or any of its answers is missing.
+# on PATH or any of its answers is missing or lacks an id.
 rex_panes() {
-  local l s b out="" deadline; deadline=$(($(date +%s) + ${FLOW_ASK_S:-10}))
+  local l s b out="" id='def id: if type == "string" and test("^\\S+$") then . else error("no id") end;' deadline; deadline=$(($(date +%s) + ${FLOW_ASK_S:-10}))
   command -v rex >/dev/null 2>&1 || return 1
-  l="$(by_deadline rex ls --json 2>/dev/null)" && l="$(printf '%s' "$l" | jq -er '.sessions | map(.session_id) | join("\n")' 2>/dev/null)" || return 1
+  l="$(by_deadline rex ls --json 2>/dev/null)" && l="$(printf '%s' "$l" | jq -er "$id"'.sessions | map(.session_id | id) | join("\n")' 2>/dev/null)" || return 1
   for s in $l; do
-    b="$(by_deadline rex block ls -s "$s" --json 2>/dev/null)" && b="$(printf '%s' "$b" | jq -er --arg s "$s" '.blocks | map("\($s) \(.block_id) \(.label // "" | gsub("\\s"; "_"))") | join("\n")' 2>/dev/null)" || return 1
+    b="$(by_deadline rex block ls -s "$s" --json 2>/dev/null)" && b="$(printf '%s' "$b" | jq -er --arg s "$s" "$id"'.blocks | map("\($s) \(.block_id | id) \(.label // "" | gsub("\\s"; "_"))") | join("\n")' 2>/dev/null)" || return 1
     out="$out$b"$'\n'
   done
   printf '%s' "$out"

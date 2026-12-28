@@ -70,7 +70,9 @@ not see each other and MAY together exceed the limit.
 `flow-panes` SHALL print the `reports_to` of each session as its fourth column,
 and `-` when there is none or it is not a plain word. When Rex gives no answer
 within ten seconds, for all its sessions together, `flow-panes` SHALL list the Rex
-sessions from their locks.
+sessions from their locks. An answer without an id for each session and pane is no
+answer. A live Rex pane without a `flow:` label that a lock names SHALL be listed
+from that lock.
 
 #### Scenario: Another orchestrator is busy
 
@@ -133,6 +135,11 @@ sessions from their locks.
 - **WHEN** Rex lists its sessions but fails or hangs when asked for the panes of one
 - **THEN** `flow-panes` SHALL list the sessions of all locks that name a Rex block
 - **AND** all questions together SHALL take ten seconds at most
+
+#### Scenario: A Rex pane never got its label
+
+- **WHEN** a lock names a live Rex pane that has no `flow:` label
+- **THEN** `flow-panes` SHALL list it with the change of the lock
 
 #### Scenario: The limit is no number
 

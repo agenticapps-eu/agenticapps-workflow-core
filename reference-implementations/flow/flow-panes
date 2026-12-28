@@ -11,8 +11,8 @@
 # An Orca session carries no label: its line comes from the change's lock,
 # "orca <block> flow:<change> <orchestrator>", with the block "starting" until it
 # has one. The orchestrator is the block the session reports to, "-" for none.
-# When Rex does not answer, its lines come from the locks too, with "rex" as the
-# session. Without rex and without a lock it prints nothing.
+# When Rex does not answer, or a live pane never got its label, the line comes from
+# the lock too, with "rex" as the session. Without rex and without a lock it prints nothing.
 set -uo pipefail
 . "$(dirname "$0")/flow-lib"
 {
@@ -24,7 +24,8 @@ for f in "$FLOW_STATE"/*/*.json; do
   case "$b" in
     orca:*) is_live "$b" "$live" || continue ;;
     "") starting "$f" || continue; b=starting ;;
-    *) [ "$rex" = 0 ] || continue; t=rex ;;
+    # Rex answers: only a live pane that never got its label.
+    *) [ "$rex" = 0 ] || awk -v b="$b" '$2 == b && $3 !~ /^flow:/ { f = 1 } END { exit !f }' <<<"$panes" || continue; t=rex ;;
   esac
   o="$(jq -r '.reports_to // empty' "$f")"
   [[ "$o" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]] || o=-
