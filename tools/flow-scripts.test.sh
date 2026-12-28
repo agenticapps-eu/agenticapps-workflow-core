@@ -549,6 +549,55 @@ DETAIL="$OUT"; check "after the merge: epic closed, record merged" test "$(jq -r
 unset FAKE_GH_PR; rm "$R"; echo "$before" > "$L"; : > "$FAKE_LOG"; CWD="$d" run flow-done --blocked
 DETAIL="$OUT"; check "--blocked: released without asking GitHub" test "$RC" = 0 -a ! -e "$L" -a "$(grep -c '^gh ' "$FAKE_LOG")" = 0
 
+echo "U. flow-done reports the true state (flow-done-report-true-state)"
+kid() { jq --arg id "$1" --arg l "$2" '. + [{id:$id, title:"k", type:"task", status:"open", labels:[$l], parent:"e1"}]' \
+  "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"; }
+note() { jq -r '.[0].notes // ""' "$FAKE_BD_DB"; }
+rec_u() { mkdir -p "$STATE/u1/done"; jq -n --arg wt "$d" --arg r "$1" '{block:"orca:C2", epic:"e1", branch:"one", worktree:$wt, reports_to:$r, merged:false}' > "$R"; }
+detached() { rec_u "${1-orca:C1}"; : > "$FAKE_LOG"; (cd "$d" && FLOW_RETRY_S=0 FLOW_DONE_DETACHED=1 FLOW_REPO=u1 FLOW_CHANGE=one FLOW_EPIC=e1 FLOW_MAIN="$MAIN" \
+  "$H/.agenticapps/bin/flow-done" --max-wait 0) >/dev/null 2>&1; RC=$?; SENT="$(grep 'orca agent send' "$FAKE_LOG")"; }
+fresh u1; orca_env; host_is claude; epic e1 one; kid k1 discovered
+wt -C "$MAIN" switch --create one >/dev/null; d="$H/worktrees/u1/one"; R="$STATE/u1/done/one.json"; git -C "$d" push -q origin one 2>/dev/null
+unset FAKE_GH_PR; export FAKE_GH_ERR="HTTP 401: Bad credentials"; detached
+DETAIL="$SENT"; check "gh fails at the end: the orchestrator is told" has "$SENT" "C1 flow: one (u1): .*not known.*e1.*done/one.log"
+check "gh fails at the end: its text is not sent" hasnt "$SENT" "401"
+check "gh fails at the end: noted on the epic, without its text" test -n "$(note | grep 'not known')" -a -z "$(note | grep 401)"
+check "gh fails at the end: exit 1, record not merged" test "$RC" = 1 -a "$(jq -r .merged "$R")" = false
+unset FAKE_GH_ERR; export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+detached
+DETAIL="$SENT"; check "Beads refuses: the orchestrator learns that the epic stays open, and why" has "$SENT" "epic e1 stays open.*1 open child"
+check "Beads refuses: no word of a closed epic" hasnt "$SENT" "closed"
+CWD="$d" run flow-done
+DETAIL="$OUT"; check "Beads refuses: said with the reason, exit 0" test "$RC" = 0 -a -n "$(grep 'epic e1 stays open.*1 open child' <<<"$OUT")"
+check "Beads refuses: not called done or closed" hasnt "$OUT" "e1 \(done\|closed\)"
+check "Beads refuses: the reason is on the epic" has "$(note)" "1 open child"
+check "Beads refuses: no note calls the change closed" hasnt "$(note)" "closed the change"
+check "Beads refuses: the record is merged" test "$(jq -r .merged "$R")" = true
+check "Beads refuses: --force is not used" hasnt "$(cat "$FAKE_LOG")" "^bd close.*--force"
+check "Beads refuses: the epic is open" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = open
+rec_u ""; CWD="$d" run flow-done
+DETAIL="$OUT"; check "Beads refuses, no orchestrator: the user is not told that it is done" test -z "$(grep -i 'is done\|epic e1 closed' <<<"$OUT")" -a -n "$(grep 'Tell the user .*epic e1 stays open' <<<"$OUT")"
+FAKE_BD_WHY="$(printf 'a\nb\r\tc\033[2K\302\233%05000d' 0)"; export FAKE_BD_WHY; detached; unset FAKE_BD_WHY
+DETAIL="$SENT"; check "Beads' reason: one quoted line without control characters" has "$SENT" 'did not close it: "cannot close e1: 1 open child issue(s); a bc\[2K0*"\. What'
+check "Beads' reason: 600 bytes at most" test "$(grep -o '"[^"]*"' <<<"$SENT" | tr -d '\n' | wc -c)" -eq 602
+FAKE_BD_BLOCKED="$(printf ' \n\r\n')" detached
+DETAIL="$SENT"; check "Beads gives no reason: said so" has "$SENT" "did not close it: no reason given"
+closed_kids() { jq 'map(if .parent == "e1" then .status = "closed" else . end)' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"; }
+closed_kids; FAKE_BD_BLOCKED="cannot close blocked issue: e1 is blocked by [x]" detached
+DETAIL="$SENT"; check "Beads refuses without an open child: said with the reason" has "$SENT" "epic e1 stays open.*is blocked by"
+kid k2 implement; detached
+DETAIL="$SENT"; check "another bead is open: the orchestrator is told how many" has "$SENT" "epic e1 stays open: 1 beads are not done"
+check "another bead is open: noted, bd close not tried" test -n "$(note | grep '1 beads are not done')" -a -z "$(grep '^bd close' "$FAKE_LOG")"
+rec_u ""; CWD="$d" run flow-done
+DETAIL="$OUT"; check "another bead is open: how many are not done" has "$OUT" "epic e1 stays open: 1 beads are not done"
+check "another bead is open: not called done or closed" test -z "$(grep -i 'is done\|epic e1 closed' <<<"$OUT")"
+closed_kids; FAKE_GH_PR='{}'; detached ""
+check "no answer and no orchestrator: noted, nothing sent" test -z "$SENT" -a "$RC" = 1 -a "$(note | grep -c 'not known')" = 2
+FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+detached; check "nothing is open: the epic is closed and the orchestrator told so" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = closed -a -n "$(grep 'epic e1 closed' <<<"$SENT")"
+rec_u ""; CWD="$d" run flow-done; DETAIL="$OUT"; check "nothing is open: said to the user" test -n "$(grep 'epic e1 closed' <<<"$OUT")" -a -n "$(grep 'the change is done' <<<"$OUT")"
+unset FAKE_GH_PR
+
 echo "T. the session limit counts per orchestrator (flow-start-limit-per-orchestrator)"
 # put_lock <repo> <change> <block> [reports_to] - a lock; an empty block is a start under way.
 put_lock() { mkdir -p "$STATE/$1"; jq -n --arg b "$3" --arg r "${4:-}" --argjson n "$(date +%s)" \

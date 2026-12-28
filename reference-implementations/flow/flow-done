@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.1
+# flow-version: 1.1.2
 #
 # flow-done — the last step of a change in a flow session.
 #
@@ -14,9 +14,9 @@
 #   2. asks GitHub for the PR, and without one keeps the lock and exits 1. Then it
 #      releases the change's lock and writes a done record
 #      (~/.local/state/flow/<repo>/done/<change>.json);
-#   3. merged PR: closes the epic with the PR and its squash commit. Open PR: a
-#      background process waits for the merge (default up to 180 minutes;
-#      --no-wait skips it) and then does the same;
+#   3. merged PR: closes the epic with the PR and its squash commit, or says why
+#      it stays open. Open PR: a background process waits for the merge (default
+#      up to 180 minutes; --no-wait skips it) and then does the same;
 #      A session with an orchestrator (Orca) has the merge sent there too;
 #   4. prints the ready epics and tells the session to offer /clear (next change)
 #      or /compact (stay on this one).
@@ -71,6 +71,7 @@ record="$FLOW_STATE/$repo/done/$change.json"
 reports="$(jq -r '.reports_to // empty' "$lock" 2>/dev/null || jq -r '.reports_to // empty' "$record" 2>/dev/null)"
 [ -n "$epic" ] || { echo "flow-done: no epic for change $change; if the branch is not named after the change, run flow-done --change <id>" >&2; exit 2; }
 
+# offer [text] - what the user is to be told, when it is not that the change is done.
 offer() {
   # The pane's context now holds a finished change: flow-start --here refuses the next one until /clear.
   [ -n "$FLOW_BLOCK" ] && mkdir -p "$FLOW_STATE/.finished" && date +%s > "$FLOW_STATE/.finished/$FLOW_BLOCK"
@@ -82,7 +83,7 @@ offer() {
   echo "Ready for a next change (start it in this session with: flow-start <change>):"
   "$FLOW_BIN/flow-next" --repo "$repo" 2>/dev/null | sed 's/^/  /'
   echo
-  echo "Tell the user the change is done and offer: /clear for the next change (in this session; flow-start refuses it before /clear), or /compact to stay on this one. Do not close the session."
+  echo "Tell the user ${1:-the change is done} and offer: /clear for the next change (in this session; flow-start refuses it before /clear), or /compact to stay on this one. Do not close the session."
 }
 
 # tell_orchestrator <text> — a message to the chat that started this session. It
@@ -136,6 +137,10 @@ if ! pr="$(gh pr view "$branch" --json number,state,mergeCommit,autoMergeRequest
     "no pull requests found"*) echo "flow-done: no PR for $branch; open it first.$kept" >&2 ;;
     *) printf 'flow-done: could not ask GitHub for the PR of %s; run flow-done again.%s\n%s\n' "$branch" "$kept" "$why" >&2 ;;
   esac
+  if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
+    bd note "$epic" "flow-done $(date -u +%FT%TZ): the state of the PR of $branch is not known; epic not closed. Run flow-done again." >/dev/null
+    tell_orchestrator "flow: $change ($repo): the state of its PR is not known. Its epic $epic was not closed; ask the user. Why: $FLOW_STATE/$repo/done/$change.log"
+  fi
   exit 1
 fi
 
@@ -172,14 +177,20 @@ if [ "$state" != MERGED ]; then
 fi
 sha="$(printf '%s' "$pr" | jq -r '.mergeCommit.oid[0:8]')"
 
-bd note "$epic" "Merged as #$number ($sha) $(date -u +%FT%TZ); flow-done closed the change, the session stays open." >/dev/null
 open_kids="$(bd list --parent "$epic" --status open,in_progress,blocked --json 2>/dev/null | jq -r '[.[] | select((.labels // []) | index("discovered") | not)] | length')"
-if [ "${open_kids:-0}" = 0 ]; then bd close "$epic" -r "Merged as #$number ($sha)" >/dev/null; else
-  bd note "$epic" "flow-done: $open_kids beads still open; epic left open." >/dev/null; fi
+kept=""   # why the epic stays open; bd close decides, its exit code is 1 on every refusal
+if [ "${open_kids:-0}" != 0 ]; then kept="$open_kids beads are not done"
+elif ! said="$(bd close "$epic" -r "Merged as #$number ($sha)" 2>&1)"; then
+  # Printable ASCII only and in quotes: it is also sent to a chat.
+  said="$(printf '%s' "$said" | LC_ALL=C tr '\n"' " '" | LC_ALL=C tr -cd '\040-\176' | sed 's/^ *//; s/ *$//' | head -c 600)"
+  kept="Beads did not close it: no reason given"; [ -z "$said" ] || kept="Beads did not close it: \"$said\""
+fi
+end="epic $epic closed"; [ -z "$kept" ] || end="epic $epic stays open: $kept"
+bd note "$epic" "Merged as #$number ($sha) $(date -u +%FT%TZ); $end. The session stays open." >/dev/null
 [ -f "$record" ] && { jq '.merged = true' "$record" > "$record.tmp" && mv "$record.tmp" "$record"; }
-echo "flow-done: #$number merged as $sha; epic $epic done. The worktree goes once this session has left it (flow-cleanup)."
-if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then offer
-elif [ "${open_kids:-0}" = 0 ]; then tell_orchestrator "flow: $change ($repo) merged as #$number, epic $epic closed. Run $FLOW_BIN/flow-next --repo $repo and start what is ready."
-else tell_orchestrator "flow: $change ($repo) merged as #$number, but epic $epic stays open: $open_kids beads are not done. What waits on it is not ready."
+echo "flow-done: #$number merged as $sha; $end. The worktree goes once this session has left it (flow-cleanup)."
+if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then offer "${kept:+that #$number is merged but $end,}"
+elif [ -z "$kept" ]; then tell_orchestrator "flow: $change ($repo) merged as #$number, $end. Run $FLOW_BIN/flow-next --repo $repo and start what is ready."
+else tell_orchestrator "flow: $change ($repo) merged as #$number, but $end. What waits on it is not ready."
 fi
 exit 0
