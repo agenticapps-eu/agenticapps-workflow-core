@@ -38,13 +38,14 @@ orchestrator may still have its own finished worktree open.
 - A failing `git status` counted as clean. It now keeps the worktree.
 - A change taken up again has a lock with the same worktree. It keeps the worktree.
 - The record was deleted even when `wt remove` failed, and the worktree was then
-  forgotten for good. It now stays until the directory is gone.
+  forgotten for good. It now stays until the directory is gone, and the database is
+  dropped after the worktree went, not before.
 - The records are read before the terminals are asked, as `flow-next` does it: a
   session that began in between is missing from the answer.
 
 ## D4. Errors and time
 
-`flow-start` and `flow-done` start the clean-up detached, last, and without looking
+`flow-start`, also with `--here`, and `flow-done` start the clean-up detached, last, and without looking
 at its result: neither can fail or hang on it. It gets a process session of its own
 (`setsid`), and so does the wait for the merge, because Orca ends the worker's
 processes two minutes after its report. It runs in `/`, not in the worktree it
@@ -52,10 +53,16 @@ removes. The process of `flow-done` writes to `done/<change>.log`.
 
 ## D5. Against a change that is taken up again
 
-The last look (record still merged, no lock on the worktree, nothing local) and the
-removal happen under the repository's mutex, the one `flow-start` writes its lock
-under. So a lock is either seen, or `flow-start` comes second, finds the worktree gone
-and ends with exit 1 before it writes a lock. The containers are stopped before the
-mutex, because that takes long. `wt remove` renames the directory and deletes it in
-the background (1.5 s for 3000 files), short enough for the ten seconds a
-`flow-start` waits. Two passes at once take turns the same way.
+A pass reads every record before it asks the terminals. Under the repository's mutex,
+the one `flow-start` writes its lock under, it then checks that the record still reads
+the same, that no lock names the worktree and that nothing in it is local, and marks
+the record (`removing`, with the time). Only then, outside the mutex, it stops the
+containers, removes the worktree and drops the database, each for two minutes at most.
+`flow-start` looks for the mark under the mutex and ends with exit 1 before it writes a
+lock. So either the lock is seen, or the mark is.
+
+A mark counts for ten minutes, longer than the three steps can take, so a clean-up that
+was killed blocks nothing for good. Two clean-ups at once: the second sees the mark.
+
+Rejected: the slow steps under the mutex. It is taken for dead after a minute, and a
+`flow-start` for any other change of the repository would fail after ten seconds.

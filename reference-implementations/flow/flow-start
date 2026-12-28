@@ -185,8 +185,10 @@ trap 'flow_unmutex "$repo"' EXIT
 panes="$("$FLOW_BIN/flow-panes")" || true
 hblock="$(held_elsewhere)"; [ -z "$hblock" ] || refuse_held "$hblock"
 
-# flow-cleanup removes a merged change's worktree under this mutex.
-[ -d "$wtpath" ] || { echo "flow-start: $wtpath was just removed by flow-cleanup; run flow-start again" >&2; exit 1; }
+# flow-cleanup marks a merged change under this mutex before it removes its worktree.
+if removing "$FLOW_STATE/$repo/done/$change.json" || [ ! -d "$wtpath" ]; then
+  echo "flow-start: flow-cleanup is removing the earlier worktree $wtpath; run flow-start again in a minute" >&2; exit 1
+fi
 
 # A database of its own on the repo's shared database service, when repos.yaml names one.
 dburl=""
@@ -232,7 +234,7 @@ if [ "$mode" = here ]; then
   write_lock "$FLOW_BLOCK" "${REX_SESSION:-}" "$host"
   flow_unmutex "$repo"; trap - EXIT
   mark_epic "$host session in $FLOW_TERM, $label ($FLOW_BLOCK)"
-  "$FLOW_BIN/flow-cleanup" >/dev/null 2>&1 || true
+  detach "$FLOW_BIN/flow-cleanup" >/dev/null 2>&1
   echo "flow-start: $change is this session's change now (pane $label)."
   case "$host" in
     claude) echo "Next: EnterWorktree({path: \"$wtpath\"}), then work from epic $epic (flow-beads)." ;;

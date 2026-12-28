@@ -7,7 +7,7 @@ removed after the session named in the record has ended, without another `flow-s
 within minutes while the process below runs, else when the next session ends.
 After a merge `flow-done` SHALL leave a process behind that looks every minute, for
 up to 180 minutes, and the background process that waited for the merge SHALL do the
-same. `flow-start --new-session` SHALL clean up after it started the session. The
+same. `flow-start` SHALL clean up after it started a session or took the change. The
 SessionEnd hook in an Orca chat SHALL clean up for up to five minutes, except with
 `reason: clear`. A clean-up that fails or hangs SHALL NOT change the output, the exit
 code or the duration of these commands.
@@ -65,9 +65,10 @@ exception. In every mode `flow-cleanup` SHALL keep the worktree, the database an
 record when the worktree has uncommitted work, when its state cannot be read, when a
 commit is not on the remote branch, or when a lock names the worktree. Without a
 remote branch only the commit that `flow-done` recorded as pushed SHALL count as
-pushed. When the worktree cannot be removed, the record SHALL stay. The last check
-and the removal SHALL happen under the repository's mutex, and `flow-start` SHALL
-write no lock when it finds the worktree gone under it.
+pushed. When the worktree cannot be removed, the record SHALL stay. Before it stops
+containers, removes or drops anything, `flow-cleanup` SHALL check under the
+repository's mutex that the record has not changed since it was read and nothing keeps
+the worktree, and mark the record as being removed. A mark SHALL count for ten minutes.
 
 #### Scenario: The caller's own open session
 
@@ -87,8 +88,15 @@ write no lock when it finds the worktree gone under it.
 
 #### Scenario: A change is taken up while its worktree is removed
 
-- **WHEN** the worktree goes between the first look of `flow-start` and its mutex
-- **THEN** `flow-start` SHALL exit 1 without a lock and say that it can be run again
+- **WHEN** `flow-start` takes up a change whose record is marked as being removed, or
+  finds under its mutex that the worktree is gone
+- **THEN** it SHALL exit 1 without a lock and say that it can be run again
+
+#### Scenario: A change is taken up while the terminals are asked
+
+- **WHEN** a lock names the worktree, or the record is replaced, after `flow-cleanup`
+  read the records
+- **THEN** the worktree, its containers and its database SHALL stay
 
 #### Scenario: The remote branch is gone
 

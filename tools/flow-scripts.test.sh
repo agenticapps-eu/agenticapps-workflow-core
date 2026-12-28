@@ -843,6 +843,9 @@ for how in 'echo broken; echo broken >&2; exit 1' 'exec sleep 20'; do
   DETAIL="$OUT"; check "clean-up: $how: flow-start goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 15 -a -z "$(grep broken <<<"$OUT")"
   for _ in $(seq 50); do [ ! -e "$H/called" ] || break; sleep 0.1; done
   check "and had started it" test -s "$H/called"; rm -f "$STATE/x4/one.json" "$H/called"
+  rm -rf "$STATE/.finished"; t0=$(date +%s); run flow-start --here one; t1=$(date +%s)
+  DETAIL="$OUT"; check "clean-up: $how: flow-start --here goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 15 -a -n "$(grep 'Next:' <<<"$OUT")"
+  for _ in $(seq 50); do [ ! -e "$H/called" ] || break; sleep 0.1; done; rm -f "$STATE/x4/one.json" "$H/called"
   [ -d "$H/worktrees/x4/two" ] || merged two orca:C1
   t0=$(date +%s); CWD="$H/worktrees/x4/two" run flow-done; t1=$(date +%s)
   DETAIL="$OUT"; check "clean-up: $how: flow-done goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 15 -a -z "$(grep broken <<<"$OUT")"
@@ -869,11 +872,19 @@ DETAIL="$OUT"; check "a lock names the worktree: it stays" there broken
 rm "$STATE/x5/again.json"; mv "$H/stubs/wt" "$H/wt.ok"; printf '#!/bin/sh\nexit 1\n' > "$H/stubs/wt"; chmod 755 "$H/stubs/wt"; run flow-cleanup --gone
 DETAIL="$OUT"; check "wt fails: worktree and record stay, said so" test -d "$d" -a -f "$STATE/x5/done/broken.json" -a -n "$(grep 'could not remove' <<<"$OUT")"
 mv "$H/wt.ok" "$H/stubs/wt"; run flow-cleanup --gone; DETAIL="$OUT"; check "the next pass removes it" gone broken
-merged busy orca:C9; cp "$H/stubs/docker" "$H/docker.ok"   # the containers stop between the first look and the mutex
-printf '#!/bin/sh\necho "{\\"block\\":\\"orca:C1\\",\\"worktree\\":\\"%s\\"}" > "%s"\n' "$d" "$STATE/x5/again.json" > "$H/stubs/docker"; run flow-cleanup --gone
-DETAIL="$OUT"; check "taken up again while the containers stop: it stays" test -f "$STATE/x5/again.json" -a -d "$d" -a -f "$STATE/x5/done/busy.json"
-check "the mutex is free again" test ! -e "$STATE/x5/.mutex"; rm "$STATE/x5/again.json"; cp "$H/docker.ok" "$H/stubs/docker"
-epic e1 busy   # flow-panes is asked a second time under the mutex: the worktree goes there
+merged busy orca:C9; epic e1 busy; cp "$H/stubs/docker" "$H/docker.ok"
+printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n"%s" --new-session busy > "%s" 2>&1; echo "rc $?" >> "%s"\n' "$H/.agenticapps/bin/flow-start" "$H/taken" "$H/taken" > "$H/stubs/docker"
+(cd "$MAIN" && "$H/.agenticapps/bin/flow-cleanup" --gone) >/dev/null 2>&1; DETAIL="$(cat "$H/taken")"
+check "taken up while it is removed: refused, said so, no lock" test -n "$(grep 'rc 1' "$H/taken")" -a -n "$(grep 'run flow-start again' "$H/taken")" -a ! -e "$STATE/x5/busy.json"
+check "and the removal is finished" gone busy; check "the mutex is free again" test ! -e "$STATE/x5/.mutex"
+printf '#!/bin/sh\nexec sleep 30\n' > "$H/stubs/docker"; merged hang orca:C9; t0=$(date +%s); FLOW_CLEAN_S=1 run flow-cleanup --gone; t1=$(date +%s)
+DETAIL="$((t1 - t0)) s $OUT"; check "docker hangs: given up in time, the worktree goes" test ! -d "$d" -a $((t1 - t0)) -lt 15
+cp "$H/docker.ok" "$H/stubs/docker"
+merged marked orca:C9; jq --argjson n "$(date +%s)" '.removing = $n' "$STATE/x5/done/marked.json" > "$H/t"; cp "$H/t" "$STATE/x5/done/marked.json"; run flow-cleanup --gone
+check "another clean-up is at it: left to it" there marked
+jq '.removing = 1' "$H/t" > "$STATE/x5/done/marked.json"; run flow-cleanup --gone; DETAIL="$OUT"; check "a mark of ten minutes ago counts no more" gone marked
+merged busy orca:C9
+# flow-panes is asked a second time under the mutex: the worktree goes there
 printf '#!/bin/sh\n[ -e "$HOME/asked" ] && git -C "%s" worktree remove --force "%s"\n: > "$HOME/asked"\n' "$MAIN" "$d" > "$H/.agenticapps/bin/flow-panes"; run flow-start --new-session busy
 DETAIL="$OUT"; check "flow-start finds the worktree gone under the mutex: exit 1, no lock, said so" test "$RC" = 1 -a ! -e "$STATE/x5/busy.json" -a -n "$(grep 'run flow-start again' <<<"$OUT")"
 cp "$SRC/flow-panes" "$H/.agenticapps/bin/flow-panes"
@@ -882,8 +893,14 @@ merged late orca:C1; t0=$(date +%s); run flow-cleanup --wait 0; t1=$(date +%s)
 DETAIL="$OUT"; check "--wait ends when the time is over" test "$RC" = 0 -a $((t1 - t0)) -lt 5 -a -d "$d"
 run flow-cleanup --wait x; check "--wait needs minutes" test "$RC" = 2
 rm "$H/stubs/rex"; printf '#!/bin/sh\necho "{\\"sessions\\":[]}"\n[ -e "%s" ] || cp "%s" "%s"\n' "$STATE/x5/done/new.json" "$H/new.json" "$STATE/x5/done/new.json" > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"
-merged new block:N; mv "$STATE/x5/done/new.json" "$H/new.json"; run flow-cleanup --gone
+merged new block:N; mv "$STATE/x5/done/new.json" "$H/new.json"; merged other block:O; run flow-cleanup --gone
 DETAIL="$OUT"; check "a record written while the terminals are asked stays" there new
+rm "$STATE/x5/done/new.json"; merged two block:O; jq '.block = "block:N"' "$STATE/x5/done/two.json" > "$H/new.json"
+printf '#!/bin/sh\necho "{\\"sessions\\":[]}"\ncp "%s" "%s"\n' "$H/new.json" "$STATE/x5/done/two.json" > "$H/stubs/rex"; run flow-cleanup --gone
+DETAIL="$OUT"; check "a record replaced while the terminals are asked stays" there two
+rm "$STATE/x5/done/two.json"; merged held block:O; jq -n --arg wt "$d" '{block:"block:N", worktree:$wt}' > "$H/new.json"; : > "$FAKE_LOG"
+printf '#!/bin/sh\necho "{\\"sessions\\":[]}"\ncp "%s" "%s"\n' "$H/new.json" "$STATE/x5/held.json" > "$H/stubs/rex"; run flow-cleanup --gone
+DETAIL="$OUT"; check "taken up while the terminals are asked: it stays, its containers run on" test -d "$d" -a -z "$(grep 'compose down' "$FAKE_LOG")"
 unset FLOW_SWEEP_S
 
 echo
