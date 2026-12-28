@@ -81,7 +81,8 @@ the order is affected.
 
 Drawn with `Text`, one per line, because Orca's `Text` joins lines (seen in the first
 PNG). Orca refuses more than 5,000 nodes and a line takes two of them, so a thread of
-more than 2,000 lines is drawn with `CodeView`, which is plain text in a box. No
+more than 2,000 lines, or of more than 20,000 columns of indentation, is drawn with
+`CodeView`, which is plain text in a box. No
 `Markdown`, no `Link`, no HTML panel, no `shell.openExternal`. The script removes
 control characters except newline and tab, and the characters that reverse text
 direction. Names, times and labels pass a pattern. A mention

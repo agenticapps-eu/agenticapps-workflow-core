@@ -26,7 +26,7 @@ The second command prints the access and the command with `--approve`.
 `tools/flow-mail-panel.test.sh` checks the manifest and runs `orca plugin test` and
 `orca plugin check`. CI has no Orca and skips those two.
 
-The scenarios `live`, `live-channels` and `live-kontor` show the real board. Orca runs
+The scenarios `live`, `live-channels` and `live-channel` show the real board. Orca runs
 them with a HOME of their own, so name the paths, and hide Orca's window for `shot`:
 
 ```sh

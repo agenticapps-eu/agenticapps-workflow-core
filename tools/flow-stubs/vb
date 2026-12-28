@@ -3,6 +3,7 @@
 # text of post and reply (stdin for --file -, else the file) as
 # "vb-stdin <text>" with newlines shown as \n.
 #   FAKE_VB_FAIL=<word>        exit 1 when <word> is among the arguments
+#   FAKE_VB_FAIL_TEXT=<text>   what it then says on stderr
 #   FAKE_VB_PRINCIPAL=<id>     whoami's principal; EMPTY prints {}
 #   FAKE_VB_JSON=<json>        what inbox --json prints
 #   FAKE_VB_THREAD=<text>      what read <id> --json prints
@@ -19,7 +20,7 @@ set -uo pipefail
 echo "vb $*" >> "${FAKE_LOG:-/dev/null}"
 for a in "$@"; do
   if [ -n "${FAKE_VB_FAIL:-}" ] && [ "$a" = "$FAKE_VB_FAIL" ]; then
-    echo "error: board unreachable" >&2; exit 1
+    echo "${FAKE_VB_FAIL_TEXT:-error: board unreachable}" >&2; exit 1
   fi
   if [ -n "${FAKE_VB_FLOOD:-}" ] && [ "$a" = "$FAKE_VB_FLOOD" ]; then
     yes '{"items":[]}' & echo "$!" >> "${FAKE_PIDS:-/dev/null}"

@@ -27,9 +27,10 @@ check "install.sh does not touch it" bash -c '! grep -q orca-panel "$1"' _ "$ROO
 
 if command -v orca >/dev/null 2>&1; then
   out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
+  # Without FLOW_BIN the live scenarios find no script, so no board is read.
   orca plugin types "$P" >/dev/null 2>&1
   orca plugin test "$P" > "$out/test" 2>&1 & t=$!
-  orca plugin check "$P" > "$out/check" 2>&1 & c=$!
+  env -u FLOW_BIN orca plugin check "$P" > "$out/check" 2>&1 & c=$!
   wait "$t"; tr=$?; wait "$c"; cr=$?
   [ "$tr" -eq 0 ] || cat "$out/test"; [ "$cr" -eq 0 ] || cat "$out/check"
   check "orca plugin test" test "$tr" -eq 0

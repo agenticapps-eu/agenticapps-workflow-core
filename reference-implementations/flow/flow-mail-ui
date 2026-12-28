@@ -71,7 +71,7 @@ def at: .createdAt | str | if test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]
 def thread($i; $first; $last; $unread; $replies):
   {id: $i, channel: ($first.channel | channel), subject: ($first.text | subject), from: ($last | from), at: ($last | at),
    unread: ($unread | count), replies: ($replies | count), labels: ($first.labels | labels)};
-def threads($older): sort_by(.at // "") | reverse | {threads: .[:50], more: (length > 50 or ($older | . != null and . != false))};
+def threads($older): sort_by(.at // "" | rtrimstr("Z")) | reverse | {threads: .[:50], more: (length > 50 or ($older | . != null and . != false))};
 def message: (.text | clean) as $t | (.deleted == true) as $d
   | {id: (.id | id), from: from, at: at, text: (if $d then "" else $t[:12000] end), cut: ($d | not and ($t | length) > 12000),
      deleted: $d, labels: (.labels | labels)};
@@ -102,12 +102,12 @@ JQ
 # json <what> [arg] - the board's answer, reduced to what a program shows.
 json() {
   local what="${1:-}" arg="${2:-}" args t rc err
+  case "$what $#" in "inbox 1"|"inbox 2"|"channels 1"|"channel 2"|"thread 2") ;; *) jdie 2 "bad arguments for --json: $*" ;; esac
   case "$what" in
-    inbox) args=(inbox -n 50); [ "$arg" = --all ] || args+=(--unread) ;;
+    inbox) args=(inbox -n 50 --unread); [ $# -eq 1 ] || { [ "$arg" = --all ] || jdie 2 "unknown argument '$arg'"; args=(inbox -n 50); } ;;
     channels) args=(channels -n 200) ;;
     channel) valid_channel "$arg" || jdie 2 "bad channel '$arg'"; args=(read "$arg" -n 50) ;;
     thread) valid_id "$arg" || jdie 2 "bad thread id '$arg'"; args=(read "$arg") ;;
-    *) jdie 2 "unknown --json '$what'" ;;
   esac
   for t in jq curl perl; do command -v "$t" >/dev/null 2>&1 || jdie 1 "$t is required and is not on PATH"; done
   [ -x "$MAIL_VB" ] || jdie 1 "the board CLI is not installed at $MAIL_VB"
@@ -121,8 +121,10 @@ json() {
   out="$(deadline="$deadline" by_deadline "$MAIL_VB" "${args[@]}" --json --url "$URL" 2>"$err")"; rc=$?
   if [ "$rc" -eq 124 ]; then
     [ "$(date +%s)" -lt "$deadline" ] || jdie 3 "the board does not answer"
-    jdie 1 "the board's answer is larger than 1 MiB"
+    jdie 1 "the board CLI printed over 1 MiB or left a process behind"
   fi
+  # With --json the CLI words its error in JSON.
+  [ "$rc" -eq 0 ] || { t="$(jq -er '.message | strings' "$err" 2>/dev/null)" && jdie 1 "$t"; }
   [ "$rc" -eq 0 ] || jdie 1 "the board CLI failed ($rc): $(head -c 400 "$err")"
   out="$(jq -cs --arg what "$what" --arg arg "$arg" "$JSON_PROG" <<<"$out" 2>/dev/null)" || jdie 1 "the board CLI answered something unexpected"
   printf '%s\n' "$out"

@@ -37,11 +37,11 @@ async function pass(seconds: number): Promise<void> {
   await panel!.settled()
 }
 type Requests = NonNullable<NonNullable<Parameters<typeof mockHost>[0]>['requests']>
-async function open(requests: Requests): Promise<{ panel: TestPanel; calls: string[] }> {
+async function open(requests: Requests, visible = true): Promise<{ panel: TestPanel; calls: string[] }> {
   const calls: string[] = []
   const defaults: Requests = {
     'mail.inbox': ({ all }) => ({ threads: all ? [thread('7'), thread('3', { unread: 0 })] : [thread('7')], more: false }),
-    'mail.channels': () => ({ channels: [{ name: 'core', threads: 1 }, { name: 'kontor', threads: 6 }], more: false, current: 'kontor' }),
+    'mail.channels': () => ({ channels: [{ name: 'core', threads: 1 }, { name: 'app', threads: 6 }], more: false, current: 'app' }),
     'mail.channel': ({ name }) => ({ threads: [thread('9', { channel: name, unread: null })], more: true }),
     'mail.thread': ({ id }) => conversation(id)
   }
@@ -49,9 +49,11 @@ async function open(requests: Requests): Promise<{ panel: TestPanel; calls: stri
   const logged = Object.fromEntries(
     Object.entries(all).map(([name, run]) => [name, (input: never) => (calls.push(name), run(input))])
   )
-  panel = await mount(panelModule, { host: mockHost({ capabilities: ['workspace:read'], requests: logged as Requests }) })
+  panel = await mount(panelModule, { host: mockHost({ capabilities: ['workspace:read'], requests: logged as Requests }), visible })
   return { panel, calls }
 }
+/** Redraws, also while a request is open; settled() alone would wait for it. */
+const redraw = () => Promise.race([panel!.settled(), new Promise((done) => setTimeout(done, 50))])
 const shows = (text: string | RegExp) => panel!.find({ text }) !== null
 const clean = () => {
   assert.deepEqual(panel!.errors, [])
@@ -94,10 +96,10 @@ test('channels: the workspace first, then its threads, and back to that list', a
   await open({})
   await panel!.select({ type: 'Tabs' }, 'channels')
   const names = panel!.findAll({ type: 'ListItem' }).map((item) => item.text)
-  assert.match(names[0]!, /kontor/)
+  assert.match(names[0]!, /app/)
   assert.match(names[0]!, /this workspace/)
   assert.match(names[1]!, /core/)
-  await panel!.press({ role: 'button', text: /kontor/ })
+  await panel!.press({ role: 'button', text: /app/ })
   assert.ok(shows(/subject 9/))
   assert.ok(shows(/more threads/i))
   await panel!.press({ role: 'button', text: /subject 9/ })
@@ -113,7 +115,7 @@ test('an unreachable board keeps the list and says so', async () => {
   let down = false
   await open({
     'mail.inbox': () => {
-      if (down) throw hostError('unreachable', 'flow-mail-ui: the board does not answer')
+      if (down) throw hostError('action_failed', 'The board does not answer.')
       return { threads: [thread('7')], more: false }
     }
   })
@@ -129,7 +131,7 @@ test('an unreachable board keeps the list and says so', async () => {
 test('an older script shows its own message, not an empty inbox', async () => {
   await open({
     'mail.inbox': () => {
-      throw hostError('failed', 'flow-mail-ui: unknown argument --json')
+      throw hostError('action_failed', 'flow-mail-ui: unknown argument --json')
     }
   })
   assert.ok(shows(/unknown argument --json/))
@@ -154,6 +156,37 @@ test('refreshes every 30 s while visible, never while hidden', async () => {
   panel = undefined
 })
 
+test('opened hidden, it loads when it is shown', async () => {
+  const { calls } = await open({}, false)
+  await pass(60)
+  assert.deepEqual(calls, [])
+  await panel!.setVisible(true)
+  await pass(1)
+  assert.deepEqual(calls, ['mail.inbox'])
+})
+
+test('another workspace reorders the channels, also while they load', async () => {
+  const waiting: ReturnType<typeof later<{ channels: { name: string; threads: number }[]; more: boolean; current: string }>>[] = []
+  await open({ 'mail.channels': () => (waiting.push(later()), waiting.at(-1)!.promise) })
+  const soon = () => new Promise((done) => setTimeout(done, 30))
+  const focus = (workspaceId: string) =>
+    void panel!.emit('workspace.changed', { context: { workspaceId, branch: 'b', displayName: 'd', terminals: [] } }).catch(() => {})
+  void panel!.select({ type: 'Tabs' }, 'channels').catch(() => {})
+  await soon()
+  focus('w1')
+  await soon()
+  assert.equal(waiting.length, 1)
+  focus('w2')
+  await soon()
+  assert.equal(waiting.length, 2)
+  const channels = [{ name: 'core', threads: 1 }, { name: 'app', threads: 6 }]
+  waiting[1]!.resolve({ channels, more: false, current: 'app' })
+  await soon()
+  waiting[0]!.resolve({ channels, more: false, current: 'core' })
+  await panel!.settled()
+  assert.match(panel!.findAll({ type: 'ListItem' })[0]!.text, /app/)
+})
+
 test('one request at a time, and late answers are dropped', async () => {
   const waiting: { id: string; answer: ReturnType<typeof later<ReturnType<typeof conversation>>> }[] = []
   await open({
@@ -176,16 +209,18 @@ test('one request at a time, and late answers are dropped', async () => {
   await step(panel!.press({ role: 'button', text: 'Back' }))
   await step(panel!.press({ role: 'button', text: /subject 7/ }))
   assert.equal(waiting.length, 2)
-  waiting[0]!.answer.reject(new Error('the abandoned request'))
-  await new Promise((done) => setTimeout(done, 30))
+  waiting[0]!.answer.resolve(conversation('7', [message('7', { text: 'abandoned' })]))
+  await redraw()
   assert.ok(!shows(/abandoned/))
   await step(panel!.press({ role: 'button', text: 'Back' }))
   await step(panel!.press({ role: 'button', text: /subject 8/ }))
-  waiting[1]!.answer.resolve(conversation('7'))
   waiting[2]!.answer.resolve(conversation('8'))
+  await redraw()
+  assert.ok(shows(/text 8/))
+  waiting[1]!.answer.reject(new Error('abandoned'))
   await panel!.settled()
   assert.ok(shows(/text 8/))
-  assert.ok(!shows(/text 7/))
+  assert.ok(!shows(/abandoned/))
 })
 
 test('markup stays text', async () => {
@@ -214,6 +249,25 @@ test('a thread of many lines is drawn, up to 2,000 line by line', async () => {
     await panel!.press({ role: 'button', text: /subject 7/ })
     assert.equal(panel!.findAll({ type: 'Text', text: 'x' }).length, extra ? 0 : 2000)
     assert.equal(panel!.findAll({ type: 'CodeView' }).length, extra ? 50 : 0)
+    clean()
+    await panel!.press({ role: 'button', text: 'Back' })
+    await panel!.unmount()
+  }
+  panel = undefined
+})
+
+test('text that grows when drawn still fits', async () => {
+  const heavy = {
+    'one line of tabs': [message('1', { text: '\t'.repeat(4000) })],
+    'tabs only': Array.from({ length: 17 }, (_, i) => message(String(i + 1), { text: '\t'.repeat(11764) })),
+    'indented lines': Array.from({ length: 50 }, (_, i) => message(String(i + 1), { text: Array(40).fill(' '.repeat(99)).join('\n') })),
+    'quotes': Array.from({ length: 50 }, (_, i) => message(String(i + 1), { text: Array(40).fill('"'.repeat(99)).join('\n') }))
+  }
+  for (const [name, messages] of Object.entries(heavy)) {
+    await open({ 'mail.thread': ({ id }) => conversation(id, messages) })
+    await panel!.press({ role: 'button', text: /subject 7/ })
+    assert.equal(panel!.findAll({ type: 'Card' }).length, messages.length, name)
+    for (const { text } of panel!.findAll({ type: 'Text' })) assert.ok(text.length <= 4000, name)
     clean()
     await panel!.press({ role: 'button', text: 'Back' })
     await panel!.unmount()

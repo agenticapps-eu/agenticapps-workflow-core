@@ -1,12 +1,21 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { afterEach, assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
+
+const bin = process.env.FLOW_BIN
+const made: string[] = []
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+  if (bin === undefined) delete process.env.FLOW_BIN
+  else process.env.FLOW_BIN = bin
+})
 
 /** A stand-in for flow-mail-ui: logs its arguments, one per line, then runs `body`. */
 function script(body: string): () => string[] {
   const dir = mkdtempSync(join(tmpdir(), 'mail-'))
+  made.push(dir)
   const file = join(dir, 'flow-mail-ui')
   writeFileSync(join(dir, 'log'), '')
   writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$#" "$@" >> "${dir}/log"\n${body}\n`)
@@ -14,11 +23,8 @@ function script(body: string): () => string[] {
   process.env.FLOW_BIN = dir
   return () => readFileSync(join(dir, 'log'), 'utf8').split('\n').slice(0, -1)
 }
-const rejects = (run: Promise<unknown>, code: string, message: RegExp) =>
-  assert.rejects(run, (error) => {
-    const { code: got, message: text } = error as { code?: string; message: string }
-    return got === code && message.test(text)
-  })
+// Orca replaces a code it does not know, so only the message counts.
+const rejects = (run: Promise<unknown>, message: RegExp) => assert.rejects(run, (error) => message.test((error as Error).message))
 
 test('passes each request on as arguments, without a shell', async () => {
   const log = script(`echo '{"threads":[],"more":false}'`)
@@ -40,15 +46,15 @@ test('passes each request on as arguments, without a shell', async () => {
 test('tells an unreachable board from other failures', async () => {
   const worker = await mountWorker(main)
   script('echo "flow-mail-ui: the board does not answer" >&2; exit 3')
-  await rejects(worker.request('mail.inbox', { all: false }), 'unreachable', /does not answer/)
+  await rejects(worker.request('mail.inbox', { all: false }), /^The board does not answer\.$/)
   script('echo "flow-mail-ui: unknown argument --json" >&2; exit 2')
-  await rejects(worker.request('mail.inbox', { all: false }), 'failed', /unknown argument --json/)
+  await rejects(worker.request('mail.inbox', { all: false }), /unknown argument --json/)
   script('echo nonsense')
-  await rejects(worker.request('mail.inbox', { all: false }), 'failed', /unexpected/)
+  await rejects(worker.request('mail.inbox', { all: false }), /unexpected/)
   script(`printf 'x%.0s' $(seq 1 3000) >&2; exit 1`)
-  await rejects(worker.request('mail.inbox', { all: false }), 'failed', /^x{300}$/)
+  await rejects(worker.request('mail.inbox', { all: false }), /^x{300}$/)
   process.env.FLOW_BIN = '/nonexistent'
-  await rejects(worker.request('mail.inbox', { all: false }), 'failed', /not installed at \/nonexistent/)
+  await rejects(worker.request('mail.inbox', { all: false }), /not installed at \/nonexistent/)
   await worker.deactivate()
 })
 
@@ -66,7 +72,7 @@ test('equal requests share one running script', async () => {
   await worker.deactivate()
 })
 
-const channels = `echo '{"channels":[{"name":"core","threads":1},{"name":"kontor","threads":6}],"more":false}'`
+const channels = `echo '{"channels":[{"name":"core","threads":1},{"name":"app","threads":6}],"more":false}'`
 const focused = (project: string | null) => ({
   'workspace.readContext': { workspaceId: 'w1', branch: 'b', displayName: 'd', terminals: [] },
   'workspace.list': {
@@ -84,7 +90,7 @@ test('names the channel of the active workspace', async () => {
     await worker.deactivate()
     return answer.current
   }
-  assert.equal(await current(focused('kontor')), 'kontor')
+  assert.equal(await current(focused('app')), 'app')
   assert.equal(await current(focused('unknown')), null)
   assert.equal(await current(focused(null)), null)
   assert.equal(await current({ 'workspace.readContext': null }), null)

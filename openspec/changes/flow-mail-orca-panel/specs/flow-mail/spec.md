@@ -46,7 +46,7 @@ The URL SHALL match `^https?://[^[:space:]]+$`; a bad URL and a missing `jq`,
 `curl` or `perl` SHALL exit 1. Before a CLI call it SHALL probe the URL for at most
 1 s, without reading `~/.curlrc`; any HTTP answer counts. When the probe fails, or
 the CLI has not finished within 8 s, it SHALL exit 3 and leave no process behind.
-When the CLI fails otherwise, prints more than 1 MiB or prints something else than
+When the CLI fails otherwise, prints more than 1 MiB, leaves a process that holds its output, or prints something else than
 the expected object, it SHALL exit 1. Every failure SHALL print one line of at most
 300 characters without control characters on stderr, and nothing on stdout.
 
@@ -56,7 +56,6 @@ the expected object, it SHALL exit 1. Every failure SHALL print one line of at m
 - **THEN** stdout is one object whose `threads` holds 7 with its sender, channel,
   subject and unread count
 - **AND** the CLI was called with `--unread` and without `--as`
-
 - **AND** with `--all` the CLI was called without `--unread`
 
 #### Scenario: Donald's own message
@@ -135,7 +134,7 @@ message: that the board does not answer for exit code 3, else the script's own
 message.
 
 Text from the board SHALL be drawn as plain text: no Markdown, no HTML, no links.
-Line breaks and indentation of a message SHALL be kept.
+Line breaks and indentation of a message SHALL be kept, a tab as four columns.
 A single text SHALL have at most 4,000 characters; a longer message is drawn in
 pieces, never split inside a character. The largest thread the script can print
 SHALL stay within Orca's drawing limits. When the panel closes, its timer SHALL end.
@@ -161,8 +160,8 @@ SHALL stay within Orca's drawing limits. When the panel closes, its timer SHALL 
 
 #### Scenario: The repository's channel
 
-- **WHEN** the active workspace belongs to project `kontor` and that channel exists
-- **THEN** `kontor` is first in the channel list and marked
+- **WHEN** the active workspace belongs to project `app` and that channel exists
+- **THEN** `app` is first in the channel list and marked
 - **AND** when Orca cannot name the workspace, the channels are shown in the board's
   order
 

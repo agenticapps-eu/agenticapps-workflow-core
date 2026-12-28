@@ -9,6 +9,8 @@ const REFRESH_MS = 30_000
 const PIECE = 4000
 /** Orca takes 5,000 nodes: a line is two, and 50 messages with all labels need up to 800. */
 const MAX_LINES = 2000
+/** Hard spaces are two bytes, and Orca takes 512 KiB per drawing. */
+const MAX_INDENT = 20_000
 
 type View = { tab: 'inbox' | 'channels'; channel?: string; thread?: string }
 type Data =
@@ -46,8 +48,7 @@ async function load(): Promise<void> {
     set(problem, null)
   } catch (error) {
     if (mine !== visit) return
-    const { code, message } = error as { code?: string; message?: string }
-    set(problem, code === 'unreachable' ? 'The board does not answer.' : (message || 'Unknown error').slice(0, 300))
+    set(problem, ((error as { message?: string }).message || 'Unknown error').slice(0, 300))
   } finally {
     if (loadingVisit === mine) loadingVisit = -1
   }
@@ -66,7 +67,8 @@ function go(next: View): Promise<void> {
 }
 
 export function setup(ctx: PanelContext): void {
-  let wasVisible = true
+  visit++
+  let wasVisible = read(ctx.visible)
   let workspace: string | null | undefined
   const timer = setInterval(() => {
     const visible = read(ctx.visible)
@@ -80,10 +82,13 @@ export function setup(ctx: PanelContext): void {
       const moved = workspace !== undefined && workspace !== id
       workspace = id
       const { tab, channel, thread } = read(view)
-      if (moved && tab === 'channels' && !channel && !thread && read(ctx.visible)) void load()
+      if (moved && tab === 'channels' && !channel && !thread && read(ctx.visible)) {
+        visit++
+        void load()
+      }
     })
   )
-  void load()
+  if (wasVisible) void load()
 }
 
 /** Never cuts inside a character. */
@@ -98,16 +103,18 @@ function pieces(text: string): string[] {
   return [...out, rest]
 }
 
+const indent = (text: string) =>
+  text.replace(/^[ \t]+/gm, (space) => '\u00a0'.repeat(space.replaceAll('\t', '    ').length))
+const indentation = (text: string) => (indent(text).match(/^\u00a0+/gm) ?? []).reduce((sum, { length }) => sum + length, 0)
+
 /** Text joins lines and drops indentation, so each line is one, with hard spaces in front. */
 function Body({ text, boxed }: { text: string; boxed: boolean }) {
   if (boxed) return <Stack gap="none">{pieces(text).map((piece, i) => <CodeView key={String(i)} code={piece} wrap />)}</Stack>
-  const lines = text.split('\n').flatMap(pieces)
+  const lines = indent(text).split('\n').flatMap(pieces)
   return (
     <Stack gap="none">
       {lines.map((line, i) => (
-        <Text key={String(i)}>
-          {line.replace(/^[ \t]+/, (space) => '\u00a0'.repeat(space.replaceAll('\t', '    ').length)) || '\u00a0'}
-        </Text>
+        <Text key={String(i)}>{line || '\u00a0'}</Text>
       ))}
     </Stack>
   )
@@ -182,7 +189,8 @@ function ChannelList({ value }: { value: Channels & { current: string | null } }
 
 function ThreadView({ value }: { value: Conversation }) {
   const [first, ...replies] = value.messages
-  const boxed = value.messages.reduce((sum, { text }) => sum + text.split('\n').length, 0) > MAX_LINES
+  const total = (count: (text: string) => number) => value.messages.reduce((sum, { text }) => sum + count(text), 0)
+  const boxed = total((text) => text.split('\n').length) > MAX_LINES || total(indentation) > MAX_INDENT
   const card = (message: Conversation['messages'][number]) => (
     <Card key={message.id} title={message.from}>
       <Stack gap="xs">

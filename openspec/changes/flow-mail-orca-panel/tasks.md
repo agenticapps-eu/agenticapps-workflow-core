@@ -15,7 +15,7 @@
 
 ## 3. Checks
 
-- [ ] 3.1 All suites, `flow-mail-panel.test.sh` with Orca (output into the PR), shellcheck, type check, `openspec validate --all`.
-- [ ] 3.2 A PNG against the real board and one with the board unreachable;
+- [x] 3.1 All suites, `flow-mail-panel.test.sh` with Orca (output into the PR), shellcheck, type check, `openspec validate --all`.
+- [x] 3.2 A PNG against the real board and one with the board unreachable;
   `orca plugin inspect`.
-- [ ] 3.3 Code review of the diff and a security check.
+- [x] 3.3 Code review of the diff and a security check.

@@ -12,7 +12,7 @@ const at_thread = { persisted: { plugin: { view: { tab: 'inbox', thread: '12' } 
 export default defineCheck({
   live: {},
   'live-channels': { persisted: { plugin: { view: { tab: 'channels' } } } },
-  'live-kontor': { persisted: { plugin: { view: { tab: 'channels', channel: 'kontor' } } } },
+  'live-channel': { persisted: { plugin: { view: { tab: 'channels', channel: 'donald' } } } },
   inbox: { requests: { 'mail.inbox': () => ({ threads, more: true }) } },
   empty: { requests: { 'mail.inbox': () => ({ threads: [], more: false }) } },
   thread: {
@@ -33,7 +33,7 @@ export default defineCheck({
   unreachable: {
     requests: {
       'mail.inbox': () => {
-        throw hostError('unreachable', 'flow-mail-ui: the board does not answer')
+        throw hostError('action_failed', 'The board does not answer.')
       }
     }
   }
