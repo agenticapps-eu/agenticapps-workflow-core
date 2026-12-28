@@ -6,6 +6,9 @@
 #   FAKE_VB_PRINCIPAL=<id>     whoami's principal; EMPTY prints {}
 #   FAKE_VB_JSON=<json>        what inbox --json prints
 #   FAKE_VB_THREAD=<text>      what read <id> --json prints
+#   FAKE_VB_THREAD_FILE=<f>    the same from a file, for a long one
+#   FAKE_VB_CHANNEL=<json>     what read <channel> --json prints
+#   FAKE_VB_CHANNELS=<json>    what channels --json prints
 #   FAKE_VB_HANG=<word>        when <word> is among the arguments, start a child
 #                              that holds stdout, write both pids to
 #                              $FAKE_PIDS, and never return
@@ -39,9 +42,11 @@ case "${1:-}" in
     echo '{"message":{"id":"42"},"outcome":"posted"}' ;;
   read)
     case "${2:-}" in
-      [0-9]*) case " $* " in *" --json "*) t='{"message":{"id":"'"$2"'"},"replies":[]}'; printf '%s\n' "${FAKE_VB_THREAD:-$t}" ;; *) echo "#$2  thread text" ;; esac ;;
-      *) echo '{"threads":[{"message":{"id":"5","by":{"profile":"codex-app"}}},{"message":{"id":"6","by":{"profile":"claude-core"}}}]}' ;;
+      [0-9]*) case " $* " in *" --json "*) [ -z "${FAKE_VB_THREAD_FILE:-}" ] || { cat "$FAKE_VB_THREAD_FILE"; exit 0; }; t='{"message":{"id":"'"$2"'"},"replies":[]}'; printf '%s\n' "${FAKE_VB_THREAD:-$t}" ;; *) echo "#$2  thread text" ;; esac ;;
+      *) c='{"threads":[{"message":{"id":"5","by":{"profile":"codex-app"}}},{"message":{"id":"6","by":{"profile":"claude-core"}}}]}'
+         printf '%s\n' "${FAKE_VB_CHANNEL:-$c}" ;;
     esac ;;
+  channels) c='{"channels":[],"next":null}'; printf '%s\n' "${FAKE_VB_CHANNELS:-$c}" ;;
   inbox)
     case "${2:-}" in
       follow) echo '{"outcome":"followed"}' ;;

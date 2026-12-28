@@ -23,8 +23,8 @@ else `null`. A field of another type than expected SHALL be treated as missing. 
 thread whose root is not the one asked for SHALL be a failure. Entries without a valid id or channel name SHALL be
 dropped and not counted. `more` is a boolean: the board has further entries, or
 the bound below dropped some. `left_out` is the number of valid messages the
-bounds dropped. Lists keep the board's order (threads: the latest change first),
-and the bound takes the first ones.
+bounds dropped. Threads are sorted by their latest message, newest first;
+channels keep the board's order. The bound takes the first ones.
 
 It SHALL call the board without `--as` and SHALL NOT mark anything as read. A
 thread id SHALL match `^[0-9]{1,12}$`. A channel name SHALL match

@@ -476,6 +476,77 @@ OUT="$( (cd "$CWD" && PATH="$P" FLOW_MAIL_UI_PATH='' "$H/.agenticapps/bin/flow-m
 DETAIL="$OUT"; check "no fzf: exit 1 naming fzf" bash -c '[ "$1" -eq 1 ] && grep -q fzf <<<"$2"' _ "$RC" "$OUT"
 check "ui: flow-version marker" grep -q '^# flow-version: ' "$SRC/flow-mail-ui"
 
+# ── flow-mail-ui --json (flow-mail-orca-panel 1.1) ──────────────────────────
+echo "O2. flow-mail-ui --json"
+JS() { OUT="$( (cd "$CWD" && FLOW_MAIL_UI_PATH='' "$H/.agenticapps/bin/flow-mail-ui" --json "$@") 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; DETAIL="rc=$RC out=${OUT:0:300} err=$ERR"; }
+jj() { [ "$RC" -eq 0 ] && [ "$(jq -s length <<<"$OUT")" = 1 ] && jq -e "$1" <<<"$OUT" >/dev/null; }
+failed() { [ "$RC" -eq "$1" ] && [ -z "$OUT" ] && [ "$(wc -l <<<"$ERR")" -eq 1 ] && [ -n "$ERR" ] && [ "${#ERR}" -le 300 ] && ! LC_ALL=C grep -q '[[:cntrl:]]' <<<"$ERR"; }
+quiet() { ! grep -q '^vb \|^curl ' <<<"$LOG"; }
+# msg <id> <profile> <text> [labels] [at] - one message as the board prints it
+msg() { jq -cn --arg i "$1" --arg p "$2" --arg t "$3" --argjson l "${4:-{\}}" --arg a "${5:-2026-12-22T10:00:00.000Z}" \
+  '{id:$i,channel:"core",text:$t,labels:$l,createdAt:$a,deleted:false,by:{principal:"tailscale:user:don@example.com",profile:(if $p == "" then null else $p end)}}'; }
+fresh
+export FAKE_VB_JSON="$(jq -cn --argjson f "$(msg 7 claude-core $'the subject\nbody' '{"repo":"core","change":"x y","other":"z"}')" \
+  --argjson l "$(msg 9 codex-app later '{}' 2026-12-22T11:00:00.000Z)" \
+  '{items:[{thread:"7",first:$f,last:$l,unread:2},{thread:"8; x",first:$f,last:$l,unread:1},"junk"],older:null}')"
+JS inbox
+check "json inbox: thread, sender, channel, subject, unread" jj '.threads == [{id:"7",channel:"core",subject:"the subject",from:"codex-app",at:"2026-12-22T11:00:00.000Z",unread:2,replies:null,labels:{repo:"core"}}] and .more == false'
+check "json inbox: unread, as Donald" bash -c 'grep "^vb inbox" <<<"$1" | grep -q -- "--unread" && ! grep -q -- "--as" <<<"$1"' _ "$LOG"
+check "json inbox: probed first, without curlrc" bash -c 'head -1 <<<"$1" | grep -q "^curl -q .*--max-time 1 "' _ "$LOG"
+JS inbox --all; check "json inbox --all: without --unread" bash -c 'grep "^vb inbox" <<<"$1" | grep -qv -- "--unread"' _ "$LOG"
+export FAKE_VB_JSON="$(jq -cn --argjson m "$(msg 7 a t)" '{items:[range(60)|{thread:(.+100|tostring),first:$m,last:$m,unread:1}],older:null}')"
+JS inbox; check "json inbox: 50 threads, more" jj '(.threads|length) == 50 and .more == true'
+export FAKE_VB_JSON='{"items":[],"older":"abc"}'; JS inbox; check "json inbox: the board has more" jj '.threads == [] and .more == true'
+unset FAKE_VB_JSON
+export FAKE_VB_CHANNELS='{"channels":[{"path":"core","threads":1},{"path":"kontor","threads":"x"},{"path":"a b","threads":1},{"path":"../x"}],"next":null}'
+JS channels; check "json channels" jj '. == {channels:[{name:"core",threads:1},{name:"kontor",threads:null}],more:false}'
+export FAKE_VB_CHANNEL="$(jq -cn --argjson a "$(msg 5 codex-app old)" --argjson b "$(msg 6 '' "$(printf 's%.0s' $(seq 1 300))")" --argjson c "$(msg 9 claude-app r '{}' 2026-12-23T10:00:00.000Z)" '{threads:[{message:$b,replies:0,last:null},{message:$a,replies:2,last:$c}],older:null}')"
+JS channel core; check "json channel: newest first, last sender, replies" jj '.channel == "core" and [.threads[]|[.id,.from,.replies,.unread]] == [["5","claude-app",2,null],["6","don",0,null]]'
+check "json channel: a long subject ends in ..." jj '.threads[1].subject | length == 200 and endswith("...")'
+check "json channel: asks for that channel" has "$LOG" "vb read core"
+EVIL="$(printf 'one\033[31m\007\ttab\nt\u202Ewo <img src=x> @[tailscale:user:don@example.com] @[tailscale:user:don@example.com+codex-app] @[tailscale:user:owner]')"
+export FAKE_VB_THREAD="$(jq -cn --argjson r "$(msg 7 '' "$EVIL" '{"repo":"core","bead":"b 1"}')" --argjson a "$(msg 8 codex-app gone)" '{message:$r,replies:[($a|.deleted=true),($a|.id="x")],older:null}')"
+JS thread 7
+check "json thread: root and replies, unmarked" jj '.thread == "7" and .channel == "core" and .left_out == 0 and [.messages[].id] == ["7","8"]'
+check "json thread: never marks" hasnt "$LOG" "inbox mark"
+check "json thread: hostile text cleaned, breaks kept" jj '.messages[0].text == "one[31m\ttab\ntwo <img src=x> @don @codex-app @owner"'
+check "json thread: only plain labels" jj '.messages[0].labels == {repo:"core"}'
+check "json thread: Donald by name, no address" bash -c 'jq -e ".messages[0].from == \"don\"" <<<"$1" && ! grep -q example.com <<<"$1"' _ "$OUT"
+check "json thread: a deleted message has no text" jj '.messages[1] | .deleted == true and .text == ""'
+export FAKE_VB_THREAD='{"message":{"id":"7","text":5,"by":"x","labels":[],"createdAt":"<b>","channel":{}},"replies":"no"}'
+JS thread 7; check "json thread: wrong types count as missing" jj '.channel == null and .messages == [{id:"7",from:"?",at:null,text:"",cut:false,deleted:false,labels:{}}]'
+unset FAKE_VB_THREAD; export FAKE_VB_THREAD_FILE="$H/long.json"
+jq -cn --argjson r "$(msg 7 a root)" '{message:$r,replies:[range(80)|. as $i|$r|.id=($i+100|tostring)]}' > "$FAKE_VB_THREAD_FILE"
+JS thread 7; check "json thread: 80 replies, first and newest 49" jj '(.messages|length) == 50 and .messages[0].id == "7" and .messages[1].id == "131" and .messages[49].id == "179" and .left_out == 31'
+jq -cn --argjson r "$(msg 7 a root)" '{message:$r,replies:[range(20)|. as $i|$r|.id=($i+100|tostring)|.text=("\ud83d\ude00"*12000)]}' > "$FAKE_VB_THREAD_FILE"
+JS thread 7; check "json thread: 200,000 bytes of text" jj '([.messages[].text|utf8bytelength]|add) <= 200000 and [.messages[].id] == ["7","116","117","118","119"] and .left_out == 16'
+jq -cn --argjson r "$(msg 7 a root)" '{message:($r|.text=("w"*20000)),replies:[]}' > "$FAKE_VB_THREAD_FILE"
+JS thread 7; check "json thread: a long message is cut" jj '.messages[0] | (.text|length) == 12000 and .cut == true'
+jq -cn --argjson r "$(msg 7 a root)" '{message:$r,replies:[$r|.text=("w"*1200000)]}' > "$FAKE_VB_THREAD_FILE"
+JS thread 7; check "json thread: over 1 MiB is a failure, not a timeout" failed 1
+unset FAKE_VB_THREAD_FILE
+export FAKE_VB_THREAD='{"message":{"id":"8"},"replies":[]}'; JS thread 7; check "json thread: another thread is a failure" failed 1
+for v in 'not json' '[]' '{}' '{"message":{"id":"7"}}{"a":1}'; do export FAKE_VB_THREAD="$v"; JS thread 7; check "json thread: rubbish '$v' is a failure" failed 1; done
+unset FAKE_VB_THREAD
+export FAKE_VB_JSON='{"items":{}}'; JS inbox; check "json inbox: rubbish is a failure" failed 1; unset FAKE_VB_JSON
+for a in '7; touch x' $'7\nrm' '' -1; do JS thread "$a"; check "json thread '$a': exit 2, nothing called" bash -c '[ "$1" -eq 2 ] && [ -z "$2" ]' _ "$RC" "$OUT$LOG"; done
+for a in --help ../x a/../b a//b a/ ./a 18 '' 'a b' $'a\nb'; do JS channel "$a"; check "json channel '$a': exit 2, nothing called" bash -c '[ "$1" -eq 2 ] && [ -z "$2" ]' _ "$RC" "$OUT$LOG"; done
+JS frob; check "json: unknown word" failed 2
+export FAKE_CURL_FAIL=1; T0="$(now)"; JS inbox; T1="$(now)"; unset FAKE_CURL_FAIL
+check "json: board down: exit 3" failed 3
+check "json: board down: no CLI, within 2 s" bash -c '! grep -q "^vb " <<<"$1" && perl -e "exit(\$ARGV[1]-\$ARGV[0] < 2 ? 0 : 1)" "$2" "$3"' _ "$LOG" "$T0" "$T1"
+export FAKE_VB_HANG=inbox FAKE_PIDS="$H/pids" FLOW_ASK_S=2; JS inbox; unset FAKE_VB_HANG FLOW_ASK_S
+check "json: a hanging CLI: exit 3" failed 3
+check "json: a hanging CLI is gone" bash -c 'sleep 0.2; [ -s "$1" ] && while read -r p; do ! kill -0 "$p" 2>/dev/null || exit 1; done < "$1"' _ "$H/pids"
+export FAKE_VB_FAIL=inbox; JS inbox; unset FAKE_VB_FAIL
+check "json: a failing CLI: exit 1 with its words" bash -c '[ "$1" -eq 1 ] && [ -z "$2" ] && grep -q "board unreachable" <<<"$3"' _ "$RC" "$OUT" "$ERR"
+check "json: a failing CLI: one line" failed 1
+printf 'write-out = "x"\n' > "$H/.curlrc"; JS channels; check "json: ~/.curlrc is not read" jj '.channels|length == 2'
+printf 'url: ftp://x y\n' > "$H/.config/flow/mail.yaml"; JS inbox; check "json: a bad url" failed 1; check "json: a bad url calls nothing" quiet
+for t in jq curl perl; do fresh; [ $t != curl ] || rm "$H/stubs/curl"; P="$(nopath $t)"
+  OUT="$( (cd "$CWD" && PATH="$P" FLOW_MAIL_UI_PATH='' "$H/.agenticapps/bin/flow-mail-ui" --json inbox) 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; DETAIL="rc=$RC $ERR"
+  check "json: without $t: exit 1 naming it" bash -c '[ "$1" -eq 1 ] && [ -z "$2" ] && grep -q "$3" <<<"$4"' _ "$RC" "$OUT" "$t" "$ERR"; done
+
 # ── mail binder ───────────────────────────────────────────────────────────
 echo "G. mail binder"
 BIND="$MAILSRC/bind-flow-mail.sh"
