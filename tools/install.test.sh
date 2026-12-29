@@ -1180,7 +1180,9 @@ host_exec omp; host_exec vibe
 mkdir -p "$CASE_HOME/.vibe"; printf 'mine\n' > "$CASE_HOME/.vibe/AGENTS.md"
 run_install --host auto
 if ! require_ran; then :
-elif ! printf '%s' "$RUN_OUT" | grep -q '\.agents/skills (read by omp, vibe)'; then
+elif [ "$RUN_RC" -ne 0 ]; then
+  bad "$CASE_NAME" "exit $RUN_RC" "$(printf '%s' "$RUN_OUT" | grep SKIPPED)"
+elif [ "$(printf '%s' "$RUN_OUT" | grep -c '\.agents/skills (read by omp, vibe)')" -ne 1 ]; then
   bad "$CASE_NAME" "the shared directory was not reported once for both" "$(printf '%s' "$RUN_OUT" | grep agents)"
 elif [ ! -L "$CASE_HOME/.agents/skills/agentic-apps-workflow" ]; then
   bad "$CASE_NAME" "the workflow skill was not bound"
@@ -1198,18 +1200,22 @@ host_exec claude; mkdir -p "$CASE_HOME/.vibe/skills"
 PATH_OVERRIDE="$CASE_BIN:$(farm_without vibe)"
 run_install --host auto
 if ! require_ran; then :
-elif printf '%s' "$RUN_OUT" | grep '^detected hosts' | grep -q vibe; then
+elif [ "$RUN_RC" -ne 0 ] || ! printf '%s' "$RUN_OUT" | grep '^detected hosts' | grep -q claude; then
+  bad "$CASE_NAME" "exit $RUN_RC, or detection did not run" "$(printf '%s' "$RUN_OUT" | tail -4)"
+elif printf '%s' "$RUN_OUT" | grep '^detected hosts' | grep -q vibe || [ -n "$(ls -A "$CASE_HOME/.vibe/skills")" ]; then
   bad "$CASE_NAME" "vibe was bound on the evidence of a directory" "$(printf '%s' "$RUN_OUT" | grep '^detected')"
 else
   ok "$CASE_NAME"
 fi
 finish_case
 
-bind_case "vibe alone gets the workflow's skills"
+bind_case "vibe alone gets the workflow's and the openspec skills, none of them twice"
 run_install --host vibe
 if ! require_ran; then :
-elif [ ! -L "$CASE_HOME/.agents/skills/agentic-apps-workflow" ]; then
-  bad "$CASE_NAME" "nothing was bound for vibe" "$(printf '%s' "$RUN_OUT" | tail -4)"
+elif [ "$RUN_RC" -ne 0 ] || [ ! -L "$CASE_HOME/.agents/skills/agentic-apps-workflow" ] || [ ! -L "$CASE_HOME/.vibe/skills/openspec-propose" ]; then
+  bad "$CASE_NAME" "exit $RUN_RC, or not everything was bound for vibe" "$(printf '%s' "$RUN_OUT" | tail -4)"
+elif [ -n "$(ls "$CASE_HOME/.agents/skills" "$CASE_HOME/.vibe/skills" | grep -v ':$' | grep . | sort | uniq -d)" ]; then
+  bad "$CASE_NAME" "a skill is bound into both directories"
 else
   ok "$CASE_NAME"
 fi

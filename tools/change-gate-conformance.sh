@@ -864,8 +864,8 @@ score_gate() {
   rm -rf "$fx"
 
   fx="$(make_fixture 0)"; reviewers_host "$fx/repo/openspec/changes/add-thing" claude vibe
-  run_row_stderr_has "a section headed 'vibe' is not a reviewer -> noted" 0 \
-    "not blocking" "$fx" "$(p_claude src/main.go)"
+  run_row_stderr_has "a section headed 'vibe' is not a reviewer -> counts zero" 0 \
+    "0/1 reviewers" "$fx" "$(p_claude src/main.go)"
   rm -rf "$fx"
 
   # Staleness: the review must stop counting when the artifacts move.

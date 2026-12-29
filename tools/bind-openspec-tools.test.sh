@@ -351,6 +351,11 @@ rm -rf "$STORE/vibe/.vibe/skills/openspec-sync-specs"
 check_mode --host vibe
 says vibe 3 && ok "a dangling link is not counted" || bad "a dangling link is not counted" "$OUT"
 
+mkdir -p "$STORE/vibe/.vibe/skills/openspec-extra"; printf 'x\n' > "$STORE/vibe/.vibe/skills/openspec-extra/SKILL.md"
+ln -s "$STORE/vibe/.vibe/skills/openspec-extra" "$D/openspec-extra"
+check_mode --host vibe
+says vibe 3 && ok "a seventh skill does not hide a missing one" || bad "a seventh skill does not hide a missing one" "$OUT"
+
 CASE_N=$((CASE_N + 1)); HOME_DIR="$TMP/home-$CASE_N"; STORE="$TMP/store-$CASE_N"; mkdir -p "$HOME_DIR"
 CHECK_PATH="/usr/bin:/bin" check_mode
 n=0; for h in claude codex opencode pi omp vibe; do says "$h" 0 && n=$((n + 1)); done

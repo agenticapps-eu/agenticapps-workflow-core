@@ -1,12 +1,12 @@
 # How it fits together
 
-The machine-level view: five agents, where their files live, what binds them,
+The machine-level view: six agents, where their files live, what binds them,
 and what the installer does. **The loop itself is not here** — that is
 `docs/WORKFLOW.md` and `workflow.mmd`. This document is the topology under it.
 
 ## One sentence
 
-Five AI coding agents run on this machine, they should all follow the same
+Six AI coding agents run on this machine, they should all follow the same
 development workflow, and that workflow should live in exactly one place — this
 repo — with every agent pointed at it by symlink, so `git pull` updates all six
 at once.

@@ -7,4 +7,4 @@
 - [x] 1.4 Docs and `CHANGELOG.md`.
 - [x] 1.5 Vibe's own loader finds every skill once in a scratch HOME; a commit is
       refused while `openspec validate --all` is red and passes afterwards.
-- [ ] 1.6 Code and security review of the diff.
+- [x] 1.6 Code and security review of the diff.

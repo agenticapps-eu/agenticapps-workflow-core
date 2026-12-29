@@ -55,3 +55,29 @@ digest: sha256:2323c0ebcc704a8d89d938336fdcca0b2d898e433025776b727328c3b6b8baf2
 producer-version: 1.3.2
 tasks-digest: sha256:1e4954d586241fcda88139cfaef24560aca7815a9375eac4d0d9781389af2ab8
 -->
+
+## What came of it
+
+Plan review: one round, both asked for changes. What was taken up and what was
+left is in design D5. The delta was changed afterwards and not reviewed again, so
+the digest above no longer matches.
+
+## Diff review (step 4)
+
+codex and gemini, in parallel, on the 24503 bytes of the diff without `openspec/`.
+Both read `the-pragmatic-programmer` and `refactoring` and asked for changes.
+
+- Fixed: the check counted any `openspec-*` link into the store, so a seventh one
+  could hide a missing one (codex). It now looks for the six names.
+- Fixed: tests that could pass for another reason. The gate row now reads
+  `0/1 reviewers`; the installer cases check the exit code, one report of the
+  shared directory, and that no name is bound twice; the producer has a row for
+  `vibe` as a reviewer. "Five agents" in the docs.
+- Left: the gate does not name an unknown reviewer (D5). One variable for the
+  identities in `run-plan-review.sh`: a refactoring of its own. A trailing slash
+  on `--store`: `install.sh` passes none.
+
+Security: `--check` only reads. The bind writes symlinks under `~/.vibe/skills` and
+`~/.agents/skills`, never over an existing entry of the user. No new input reaches
+a shell. gemini found no path or symlink problem. The fixes after this review were
+not reviewed again.

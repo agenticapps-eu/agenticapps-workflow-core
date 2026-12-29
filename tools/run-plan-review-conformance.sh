@@ -598,6 +598,11 @@ score_producer() {
     0 "$WORK" add-thing --implementing-host claude,vibe gemini
   rm -rf "$WORK"
 
+  WORK="$(make_fixture)"
+  STUB_vibe=unknown run_row "vibe named as a reviewer adds no counted review" \
+    1 "$WORK" add-thing --implementing-host claude vibe
+  rm -rf "$WORK"
+
   # AGENT_SELF still works as an explicit input — it just has no default.
   WORK="$(make_fixture)"
   AGENT_SELF=gemini run_row "AGENT_SELF is honoured when set explicitly" \

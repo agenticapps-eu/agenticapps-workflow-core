@@ -31,7 +31,7 @@
 #   omp       nothing established                     -> unverified
 #   vibe      none generated (openspec 1.6.0)         -> nothing to bind
 #
-# A binder that applied one pattern to five hosts would be wrong on three of
+# A binder that applied one pattern to every host would be wrong on three of
 # them, and wrong silently, because a symlink into a directory a host does not
 # read succeeds and then resolves nothing. That is the defect that left pi bound
 # to ~/.agents/skills for as long as the mapping existed.
@@ -136,10 +136,12 @@ for host in $HOSTS; do
   esac
 
   if [ "$CHECK" = 1 ]; then
-    # By name and target: core's own openspec-change-review lives here too.
+    # By name and target: core's own openspec-change-review lives here too. The
+    # six are what openspec 1.6.0 generates; the check must not call it.
     n=0
-    for s in "$BIND_HOME/$skills"/openspec-*; do
-      [ "$(readlink "$s")" = "$STORE/$host/$src/skills/$(basename "$s")" ] && [ -f "$s/SKILL.md" ] && n=$((n + 1))
+    for s in apply-change archive-change explore propose sync-specs update-change; do
+      s="$BIND_HOME/$skills/openspec-$s"
+      [ "$(readlink "$s")" = "$STORE/$host/$src/skills/${s##*/}" ] && [ -f "$s/SKILL.md" ] && n=$((n + 1))
     done
     note "$host: $n of 6 openspec skills bound in ~/$skills"
     continue
@@ -148,7 +150,7 @@ for host in $HOSTS; do
   printf '%s\n' "$host"
 
   # There was a `[ -z "$skills" ]` branch here, reporting "no established
-  # directory, nothing bound". Every one of the five arms above sets a non-empty
+  # directory, nothing bound". Every one of the arms above sets a non-empty
   # `skills`, and an unknown host has already `continue`d — so it could not run,
   # and its comment described a state omp is not in. Dead text is read as a live
   # guarantee, which is why install.sh:108 deletes its own dead consent rule
