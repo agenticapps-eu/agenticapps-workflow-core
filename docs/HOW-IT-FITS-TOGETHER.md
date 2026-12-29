@@ -8,12 +8,12 @@ and what the installer does. **The loop itself is not here** — that is
 
 Five AI coding agents run on this machine, they should all follow the same
 development workflow, and that workflow should live in exactly one place — this
-repo — with every agent pointed at it by symlink, so `git pull` updates all five
+repo — with every agent pointed at it by symlink, so `git pull` updates all six
 at once.
 
 Everything below is machinery for that sentence.
 
-## The five hosts
+## The six hosts
 
 A *host* is an agent CLI that reads skills.
 
@@ -22,10 +22,16 @@ A *host* is an agent CLI that reads skills.
 | claude | `~/.claude/skills` |
 | codex | `~/.codex/skills` |
 | opencode | `~/.config/opencode/skills` |
-| pi | `~/.agents/skills` |
+| pi | `~/.pi/agent/skills` |
 | omp | `~/.agents/skills` |
+| vibe | `~/.agents/skills` |
 
-pi and omp share one directory, so five hosts need four directories.
+omp and vibe share one directory, so six hosts need five directories. The
+OpenSpec CLI's own skills are generated per host, so those two keep them apart:
+omp in `~/.omp/agent/skills`, vibe in `~/.vibe/skills`. `install.sh --check` shows
+both: whether a host has the workflow, and how many of the six OpenSpec skills.
+
+Vibe reads a project's `AGENTS.md` only in a trusted folder (`vibe --trust`).
 
 **No host gets a hook, and every host is treated identically.** There is
 deliberately no per-host branch anywhere in the binding path — the moment one

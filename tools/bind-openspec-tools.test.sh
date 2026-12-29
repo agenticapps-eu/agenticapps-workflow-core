@@ -299,6 +299,65 @@ for flag in --host --store --home; do
     || bad "a bare $flag names the flag that was incomplete" "$(printf '%s' "$OUT" | head -1)"
 done
 
+# ---------------------------------------------------------------------------
+echo
+echo "K. vibe - its own skill directory, no commands"
+# ---------------------------------------------------------------------------
+SIX="apply-change archive-change explore propose sync-specs update-change"
+fresh vibe
+[ "$RC" -eq 0 ] && ok "exits zero" || bad "exits zero" "got $RC" "$(printf '%s' "$OUT" | head -3)"
+miss=""; for s in $SIX; do [ -e "$HOME_DIR/.vibe/skills/openspec-$s/SKILL.md" ] || miss="$miss $s"; done
+[ -z "$miss" ] && ok "all six skills resolve in ~/.vibe/skills" || bad "all six skills resolve in ~/.vibe/skills" "missing:$miss"
+[ "$(ls -A "$HOME_DIR")" = .vibe ] && [ "$(ls -A "$HOME_DIR/.vibe")" = skills ] \
+  && ok "nothing else is written, ~/.agents/skills included" \
+  || bad "nothing else is written, ~/.agents/skills included" "$(cd "$HOME_DIR" && find . -maxdepth 2 | head -5)"
+printf '%s' "$OUT" | grep -q 'none generated for vibe' \
+  && ok "the empty command surface is reported for vibe" \
+  || bad "the empty command surface is reported for vibe" "$OUT"
+
+fresh vibe omp
+[ -L "$HOME_DIR/.omp/agent/skills/openspec-propose" ] && [ -L "$HOME_DIR/.vibe/skills/openspec-propose" ] \
+  && [ ! -e "$HOME_DIR/.agents/skills" ] \
+  && ok "with omp, each host has its own set and the shared directory none" \
+  || bad "with omp, each host has its own set and the shared directory none" "$OUT"
+
+mkdir -p "$HOME_DIR/.vibe/skills/mine"; printf 'x\n' > "$HOME_DIR/.vibe/AGENTS.md"; printf 'y\n' > "$HOME_DIR/.vibe/skills/mine/SKILL.md"
+rerun vibe
+[ "$RC" -eq 0 ] && [ "$(cat "$HOME_DIR/.vibe/AGENTS.md" "$HOME_DIR/.vibe/skills/mine/SKILL.md")" = "$(printf 'x\ny')" ] \
+  && ok "the user's own files under ~/.vibe stay as they are" || bad "the user's own files under ~/.vibe stay as they are" "$OUT"
+
+# ---------------------------------------------------------------------------
+echo
+echo "L. --check counts what is bound and writes nothing"
+# ---------------------------------------------------------------------------
+check_mode() { OUT=$( PATH="${CHECK_PATH:-$PATH}" "$BINDER" --check --home "$HOME_DIR" --store "$STORE" "$@" 2>&1 ); RC=$?; }
+says() { printf '%s\n' "$OUT" | grep -qE "^ *$1: $2 of 6 openspec skills bound"; }
+for h in claude codex opencode pi omp vibe; do
+  fresh "$h"; check_mode --host "$h"
+  [ "$RC" -eq 0 ] && says "$h" 6 && ok "$h: 6 of 6 after a bind" || bad "$h: 6 of 6 after a bind" "exit $RC" "$OUT"
+done
+
+fresh vibe
+D="$HOME_DIR/.vibe/skills"
+mkdir -p "$TMP/other"; printf 'x\n' > "$TMP/other/SKILL.md"
+ln -s "$TMP/other" "$D/openspec-change-review"
+check_mode --host vibe
+says vibe 6 && ok "openspec-change-review is not counted" || bad "openspec-change-review is not counted" "$OUT"
+rm "$D/openspec-propose"; ln -s "$TMP/other" "$D/openspec-propose"
+rm "$D/openspec-explore"; mkdir "$D/openspec-explore"; printf 'x\n' > "$D/openspec-explore/SKILL.md"
+check_mode --host vibe
+says vibe 4 && ok "a foreign link and a copy are not counted" || bad "a foreign link and a copy are not counted" "$OUT"
+rm -rf "$STORE/vibe/.vibe/skills/openspec-sync-specs"
+check_mode --host vibe
+says vibe 3 && ok "a dangling link is not counted" || bad "a dangling link is not counted" "$OUT"
+
+CASE_N=$((CASE_N + 1)); HOME_DIR="$TMP/home-$CASE_N"; STORE="$TMP/store-$CASE_N"; mkdir -p "$HOME_DIR"
+CHECK_PATH="/usr/bin:/bin" check_mode
+n=0; for h in claude codex opencode pi omp vibe; do says "$h" 0 && n=$((n + 1)); done
+[ "$RC" -eq 0 ] && [ "$n" = 6 ] && ok "without a host it reports all six, needs no openspec and exits 0" \
+  || bad "without a host it reports all six, needs no openspec and exits 0" "exit $RC, $n hosts" "$OUT"
+[ -z "$(ls -A "$HOME_DIR")" ] && [ ! -e "$STORE" ] && ok "the check writes nothing" || bad "the check writes nothing" "$(ls -A "$HOME_DIR")"
+
 echo
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

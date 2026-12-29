@@ -20,6 +20,14 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Mistral Vibe is a host of the workflow.** `install.sh --host vibe` binds the
+workflow's skills into `~/.agents/skills`, shared with omp, and the OpenSpec skills
+into `~/.vibe/skills`. `run-plan-review.sh` 1.4.0 and `openspec-change-gate.sh`
+2.3.0 accept `vibe` as an implementing host, so a change made with Vibe can carry
+review evidence; Vibe is no reviewer. `install.sh --check` now also says for every
+host how many of its six OpenSpec skills are bound. Conformance impact for hosts:
+none.
+
 **`flow-start` does not hang on Rex, and no live session is lost.** On a busy
 machine a live session could count as gone: `flow-start` then gave its change to a
 second session, `flow-next` dropped its lock and `flow-cleanup` could remove its

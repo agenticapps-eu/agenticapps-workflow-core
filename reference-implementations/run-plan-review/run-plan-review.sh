@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# run-plan-review-version: 1.3.2
+# run-plan-review-version: 1.4.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. Installers MUST refuse to overwrite a higher
 # version (treat an unmarked file as 0.0.0). Bump whenever behaviour changes.
 #
+#   1.4.0 — `vibe` is an implementing host. It has no reviewer arm.
 #   1.3.2 — `opencode` leaves the DEFAULT reviewer set, which is now gemini,
 #           codex, claude minus the implementing host. Its arm is unchanged and
 #           it still runs when named. Also: the "is it installed" check for
@@ -132,7 +133,7 @@ REVIEWERS=("$@"); [ ${#REVIEWERS[@]} -gt 0 ] || REVIEWERS=(gemini codex claude)
 [ -n "$SELF_RAW" ] || {
   echo "the implementing host is required and has no default" >&2
   echo "pass --implementing-host <vendor>[,<vendor>...] (or set AGENT_SELF)" >&2
-  echo "hosts: claude | codex | gemini | opencode | pi" >&2
+  echo "hosts: claude | codex | gemini | opencode | pi | vibe" >&2
   exit 2
 }
 case "$SELF_RAW" in
@@ -152,16 +153,16 @@ esac
 # invisible from one side and asymmetric from the other.
 #
 # One grammar, checked once, in the form the gate checks it.
-printf '%s' "$SELF_RAW" | LC_ALL=C grep -qE '^(claude|codex|gemini|opencode|pi)(,(claude|codex|gemini|opencode|pi))*$' || {
-  echo "invalid --implementing-host '$SELF_RAW': expected <host>[,<host>...] over claude|codex|gemini|opencode|pi, with no leading, trailing or repeated comma" >&2
+printf '%s' "$SELF_RAW" | LC_ALL=C grep -qE '^(claude|codex|gemini|opencode|pi|vibe)(,(claude|codex|gemini|opencode|pi|vibe))*$' || {
+  echo "invalid --implementing-host '$SELF_RAW': expected <host>[,<host>...] over claude|codex|gemini|opencode|pi|vibe, with no leading, trailing or repeated comma" >&2
   exit 2
 }
 # THE HOST SET IS NOT THE REVIEWER SET, and conflating them locks a host out.
 #
-#   hosts that author changes : claude · codex · opencode · pi
+#   hosts that author changes : claude · codex · opencode · pi · vibe
 #   vendors with reviewer arms: claude · codex · gemini · opencode
 #
-# `pi` is a host with no reviewer arm; `gemini` is a reviewer with no host.
+# `pi` and `vibe` are hosts with no reviewer arm; `gemini` is a reviewer with no host.
 # An earlier revision of this change validated the implementing host against
 # the REVIEWER set, which made a pi-authored change unreviewable: the producer
 # refused the identity, and had one been written by hand the gate would have
@@ -175,9 +176,9 @@ SELF_HOSTS=()
 _ifs_save="$IFS"; IFS=','
 for _h in $SELF_RAW; do
   case "$_h" in
-    claude|codex|gemini|opencode|pi) SELF_HOSTS+=("$_h") ;;
+    claude|codex|gemini|opencode|pi|vibe) SELF_HOSTS+=("$_h") ;;
     "")  IFS="$_ifs_save"; echo "invalid --implementing-host '$SELF_RAW': empty vendor in list" >&2; exit 2 ;;
-    *)   IFS="$_ifs_save"; echo "invalid --implementing-host '$_h': not one of claude|codex|gemini|opencode|pi" >&2; exit 2 ;;
+    *)   IFS="$_ifs_save"; echo "invalid --implementing-host '$_h': not one of claude|codex|gemini|opencode|pi|vibe" >&2; exit 2 ;;
   esac
 done
 IFS="$_ifs_save"

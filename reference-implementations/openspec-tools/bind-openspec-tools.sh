@@ -2,11 +2,13 @@
 # bind-openspec-tools.sh — bind the openspec CLI's skills and commands into a
 # host's MACHINE-level directories, so no repository has to carry them.
 #
-# bind-openspec-tools-version: 1.0.0
+# bind-openspec-tools-version: 1.1.0
 #
 #   bind-openspec-tools.sh --host claude --host opencode
 #     [--store DIR]   where generated files persist (default ~/.agenticapps/openspec-tools)
 #     [--home DIR]    the home to bind into (default $HOME)
+#     [--check]       report what is bound, for every host when none is named;
+#                     writes nothing and needs no openspec
 #
 # WHY THIS EXISTS
 #
@@ -27,6 +29,7 @@
 #   codex     none generated at all                   -> nothing to bind
 #   pi        .pi/prompts/opsx-*.md (in-repo only)    -> no machine directory exists
 #   omp       nothing established                     -> unverified
+#   vibe      none generated (openspec 1.6.0)         -> nothing to bind
 #
 # A binder that applied one pattern to five hosts would be wrong on three of
 # them, and wrong silently, because a symlink into a directory a host does not
@@ -42,6 +45,7 @@ set -uo pipefail
 STORE="${HOME}/.agenticapps/openspec-tools"
 BIND_HOME="$HOME"
 HOSTS=""
+CHECK=0
 rc=0
 
 # `set -u` is on, so an arm that shifts 2 without checking $# aborts on an unset
@@ -55,13 +59,15 @@ while [ $# -gt 0 ]; do
     --host)  need $# --host  "a host name";  HOSTS="$HOSTS $2"; shift 2 ;;
     --store) need $# --store "a directory";  STORE="$2";        shift 2 ;;
     --home)  need $# --home  "a directory";  BIND_HOME="$2";    shift 2 ;;
+    --check) CHECK=1; shift ;;
     *) printf 'bind-openspec-tools: unknown argument: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
 
+[ "$CHECK" = 1 ] && [ -z "$HOSTS" ] && HOSTS="claude codex opencode pi omp vibe"
 [ -n "$HOSTS" ] || { printf 'bind-openspec-tools: no --host given\n' >&2; exit 2; }
 
-command -v openspec >/dev/null 2>&1 || {
+[ "$CHECK" = 1 ] || command -v openspec >/dev/null 2>&1 || {
   printf 'bind-openspec-tools: openspec is not installed, and it generates what this binds\n' >&2
   exit 1
 }
@@ -123,8 +129,21 @@ for host in $HOSTS; do
     # so it would inherit opsx from a neighbour — it gets its own regardless, or
     # omp works only on machines where some other host was also requested.
     omp)      src=.omp; tool=oh-my-pi; skills=.omp/agent/skills;      cmds=.agents/commands;           style=flat ;;
+    # Vibe loads ~/.vibe/skills and ~/.agents/skills (3.2.9, user_skills_dirs).
+    # The first is its own: omp reads the second and would see a second set.
+    vibe)     src=.vibe;            skills=.vibe/skills;             cmds="";                         style=none ;;
     *) note "$host: unknown host, skipped"; rc=1; continue ;;
   esac
+
+  if [ "$CHECK" = 1 ]; then
+    # By name and target: core's own openspec-change-review lives here too.
+    n=0
+    for s in "$BIND_HOME/$skills"/openspec-*; do
+      [ "$(readlink "$s")" = "$STORE/$host/$src/skills/$(basename "$s")" ] && [ -f "$s/SKILL.md" ] && n=$((n + 1))
+    done
+    note "$host: $n of 6 openspec skills bound in ~/$skills"
+    continue
+  fi
 
   printf '%s\n' "$host"
 
@@ -164,7 +183,7 @@ for host in $HOSTS; do
     none)
       # ~/.codex/prompts is real and other tools populate it. The CLI simply
       # emits no codex commands, so the gap is the generator's, not the host's.
-      note "commands: none generated for codex — nothing to bind, not a failure" ;;
+      note "commands: none generated for $host — nothing to bind, not a failure" ;;
     unverified)
       note "commands: unverified — no machine-level directory established for $host" ;;
   esac
