@@ -62,13 +62,18 @@ code or the duration of these commands.
 `flow-cleanup --gone`, and `--wait` which implies it, SHALL remove only what belongs
 to a merged record that names a session which is gone; the caller's own record is no
 exception. In every mode `flow-cleanup` SHALL keep the worktree, the database and the
-record when the worktree has uncommitted work, when its state cannot be read, when a
-commit is not on the remote branch, or when a lock names the worktree. Without a
+record when the worktree has uncommitted work, when another branch or none is checked
+out in it, when its state cannot be read, when a commit is not on the remote branch, or
+when a lock names the worktree or cannot be read. Without a
 remote branch only the commit that `flow-done` recorded as pushed SHALL count as
-pushed. When the worktree cannot be removed, the record SHALL stay. Before it stops
+pushed. When the worktree cannot be removed or the database not dropped, the record
+SHALL stay. A database that a lock or another record names SHALL NOT be dropped.
+The removal SHALL be over when `flow-cleanup` goes on. Before it stops
 containers, removes or drops anything, `flow-cleanup` SHALL check under the
 repository's mutex that the record has not changed since it was read and nothing keeps
-the worktree, and mark the record as being removed. A mark SHALL count for ten minutes.
+the worktree, and mark the record as being removed. A mark SHALL count for ten minutes,
+and for up to a day while the process that set it runs. A script that lost the mutex
+SHALL NOT write what it protects.
 
 #### Scenario: The caller's own open session
 
@@ -111,5 +116,21 @@ the worktree, and mark the record as being removed. A mark SHALL count for ten m
 
 #### Scenario: The removal fails
 
-- **WHEN** `wt` does not remove the worktree
+- **WHEN** `wt` does not remove the worktree, or the database cannot be dropped
 - **THEN** the record SHALL stay and the next clean-up SHALL try again
+
+#### Scenario: Another branch is checked out
+
+- **WHEN** the worktree of a merged record has another branch checked out, and the
+  record's branch is checked out elsewhere
+- **THEN** both worktrees SHALL stay
+
+#### Scenario: Two changes have the same database
+
+- **WHEN** a lock of another change names the database of a merged record
+- **THEN** the worktree SHALL be removed and the database SHALL stay
+
+#### Scenario: A clean-up was held up
+
+- **WHEN** a mark is older than ten minutes and the process that set it still runs
+- **THEN** `flow-start` and other clean-ups SHALL leave the change to it

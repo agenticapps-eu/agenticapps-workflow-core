@@ -115,7 +115,7 @@ fi
 head="$(git rev-parse HEAD)"
 dirty="$(git status --porcelain)"
 git fetch -q origin "$branch" 2>/dev/null || true
-unpushed="$(git log --oneline "origin/$branch..HEAD" 2>/dev/null || git log --oneline -5)"
+unpushed="$(git log --oneline "origin/$branch..$head" 2>/dev/null || git log --oneline -5)"
 if [ -n "$dirty" ] || [ -n "$unpushed" ]; then
   bd note "$epic" "flow-done refused $(date -u +%FT%TZ): uncommitted ($(printf '%s' "$dirty" | grep -c .) files) or unpushed ($(printf '%s' "$unpushed" | grep -c .) commits) work in $wtpath. Commit and push, then run flow-done again." >/dev/null
   [ "${FLOW_DONE_DETACHED:-0}" != 1 ] || tell_orchestrator "flow: $change ($repo) could not be closed: $wtpath has work that is not pushed. Its epic $epic stays open; ask the user."
@@ -151,15 +151,17 @@ fi
 # Release the lock, record the change as done (merged once GitHub merged it).
 if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
   mkdir -p "$(dirname "$record")"
+  flow_mutex "$repo" || { echo "flow-done: could not take the $repo flow mutex; run flow-done again. Nothing was released." >&2; exit 1; }
   # The lock, else the record of an earlier run on this branch, else a new one.
   from="$lock"; [ -f "$lock" ] || from="$record"
   if [ -f "$lock" ] || { was="$(jq -r '.branch // empty' "$record" 2>/dev/null)" && [ "$was" = "$branch" ]; }; then
-    jq --arg main "$main" --arg head "$head" '. + {main:$main, head:$head, merged:false}' "$from" > "$record.tmp"
+    jq --arg main "$main" --arg head "$head" '. + {main:$main, head:$head, merged:false}' "$from" > "$record.$$"
   else jq -n --arg wt "$wtpath" --arg branch "$branch" --arg main "$main" --arg block "$FLOW_BLOCK" --arg epic "$epic" --arg head "$head" \
-    '{worktree:$wt, branch:$branch, main:$main, block:$block, epic:$epic, head:$head, database:"", merged:false}' > "$record.tmp"; fi
+    '{worktree:$wt, branch:$branch, main:$main, block:$block, epic:$epic, head:$head, database:"", merged:false}' > "$record.$$"; fi
   # shellcheck disable=SC2181  # the exit code of whichever jq ran
-  if [ $? != 0 ] || ! mv "$record.tmp" "$record"; then rm -f "$record.tmp"; echo "flow-done: could not write $record; run flow-done again. Nothing was released." >&2; exit 1; fi
+  if [ $? != 0 ] || ! flow_held "$repo" || ! mv "$record.$$" "$record"; then rm -f "$record.$$"; flow_unmutex "$repo"; echo "flow-done: could not write $record; run flow-done again. Nothing was released." >&2; exit 1; fi
   rm -f "$lock"
+  flow_unmutex "$repo"
 fi
 
 # 3. The merge.
@@ -197,7 +199,13 @@ fi
 end="epic $epic closed"; [ -z "$kept" ] || end="epic $epic stays open: $kept"
 bd note "$epic" "Merged as #$number ($sha) $(date -u +%FT%TZ); $end. The session stays open." >/dev/null
 cd "$main" || cd /   # the worktree may go from here on
-[ -f "$record" ] && { jq '.merged = true' "$record" > "$record.tmp" && mv "$record.tmp" "$record"; }
+if [ -f "$record" ]; then
+  if flow_mutex "$repo" || flow_mutex "$repo" || flow_mutex "$repo"; then
+    { jq '.merged = true' "$record" > "$record.$$" && flow_held "$repo" && mv "$record.$$" "$record"; } || rm -f "$record.$$"
+    flow_unmutex "$repo"
+  fi
+  [ "$(jq -r .merged "$record" 2>/dev/null)" = true ] || echo "flow-done: could not record the merge in $record, so the worktree stays; run flow-done again" >&2
+fi
 echo "flow-done: #$number merged as $sha; $end. The worktree goes by itself once this session has ended."
 if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then offer "${kept:+that #$number is merged but $end,}"
 elif [ -z "$kept" ]; then tell_orchestrator "flow: $change ($repo) merged as #$number, $end. Run $FLOW_BIN/flow-next --repo $repo and start what is ready."

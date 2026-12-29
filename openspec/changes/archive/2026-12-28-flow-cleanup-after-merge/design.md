@@ -32,8 +32,8 @@ orchestrator may still have its own finished worktree open.
 
 - `git log origin/<branch>..HEAD` fails when the remote branch was deleted and
   pruned, and that counted as "nothing unpushed". `flow-done` now records the commit
-  it found pushed (`head`): read first, then checked against the fetched remote
-  branch. Without the remote branch only that commit is safe, and a record without
+  it found pushed (`head`): read first, then checked against the remote branch as
+  last fetched. Without the remote branch only that commit is safe, and a record without
   one is kept.
 - A failing `git status` counted as clean. It now keeps the worktree.
 - A change taken up again has a lock with the same worktree. It keeps the worktree.
@@ -62,7 +62,21 @@ containers, removes the worktree and drops the database, each for two minutes at
 lock. So either the lock is seen, or the mark is.
 
 A mark counts for ten minutes, longer than the three steps can take, so a clean-up that
-was killed blocks nothing for good. Two clean-ups at once: the second sees the mark.
+was killed blocks nothing for good. It names the process: while that runs, held up by a
+sleeping Mac for example, the mark counts for up to a day. Two clean-ups at once: the
+second sees the mark.
+
+The mutex names its holder. It is taken over a minute after a dead one, ten after one
+that lives, and whoever holds it asks again before it writes. `flow-done` writes its
+record under it too. `wt remove` runs with `--foreground`: by default its fallback goes
+on after `wt` returned. It gets the path that was looked at, not the branch.
+
+Names of databases are cut and their signs replaced, so two changes can have the same
+one. It is dropped only when no lock and no other record names it, and `flow-start`
+refuses a change whose database is being dropped.
+
+Not covered, as before: files git ignores go with the worktree, and a session that
+works in the worktree without a flow lock is not seen.
 
 Rejected: the slow steps under the mutex. It is taken for dead after a minute, and a
 `flow-start` for any other change of the repository would fail after ten seconds.

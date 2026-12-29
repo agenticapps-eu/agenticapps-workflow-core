@@ -19,7 +19,8 @@
 # a caller that is not the session itself. --wait does that every minute until no
 # record waits for that, or the time is over.
 # A record not merged yet is kept, and so is a worktree with uncommitted or
-# unpushed work, one whose state cannot be read and one a lock names. The database
+# unpushed work or another branch, one whose state cannot be read and one a lock
+# names. Files git ignores are not looked at: they go with the worktree. The database
 # service comes from repos.yaml (db_service).
 set -uo pipefail
 . "$(dirname "$0")/flow-lib"
@@ -37,42 +38,56 @@ while [ $# -gt 0 ]; do
 done
 here="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 
+gitq() { local deadline; deadline=$(($(date +%s) + ${FLOW_GIT_S:-20})); by_deadline git -C "$@" 2>/dev/null; }
 # safe <worktree> <branch> <head> - nothing in it would be lost. No answer of git is no yes.
 safe() {
   local s
-  s="$(git -C "$1" status --porcelain 2>/dev/null)" && [ -z "$s" ] || return 1
-  s="$(git -C "$1" log --oneline "origin/$2..HEAD" 2>/dev/null)" && { [ -z "$s" ]; return; }
+  [ "$(gitq "$1" symbolic-ref -q --short HEAD)" = "$2" ] || return 1
+  s="$(gitq "$1" status --porcelain)" && [ -z "$s" ] || return 1
+  s="$(gitq "$1" log --oneline "origin/$2..HEAD")" && { [ -z "$s" ]; return; }
   # The remote branch is gone: only what flow-done saw pushed is.
-  [ -n "$3" ] && [ "$(git -C "$1" rev-parse HEAD 2>/dev/null)" = "$3" ]
+  [ -n "$3" ] && [ "$(gitq "$1" rev-parse HEAD)" = "$3" ]
 }
-# locked <worktree> - a change taken up again works in it.
-locked() {
-  local f
-  for f in "$FLOW_STATE"/*/*.json; do
-    [ -f "$f" ] && [ "$(jq -r '.worktree // empty' "$f" 2>/dev/null)" = "$1" ] && return 0
+# named <field> <value> <record> <file…> - whether another file than the record has it.
+# One that cannot be read may.
+named() {
+  local k="$1" v="$2" rec="$3" f x; shift 3
+  for f in "$@"; do
+    [ -f "$f" ] && [ "$f" != "$rec" ] || continue
+    x="$(jq -er --arg k "$k" '.[$k] // "-"' "$f" 2>/dev/null)" && [ "$x" != "$v" ] || return 0
   done
   return 1
 }
 
 # kept <worktree> <branch> <head> - whether it has to stay; says why.
 kept() {
-  if locked "$1"; then echo "flow-cleanup: a session has $1 again; kept"
-  elif [ -d "$1" ] && ! safe "$@"; then echo "flow-cleanup: $1 has local work or its state is not known; kept"
+  if named worktree "$1" "" "$FLOW_STATE"/*/*.json; then echo "flow-cleanup: a session has $1 again, or a lock cannot be read; kept"
+  elif [ -d "$1" ] && ! safe "$@"; then echo "flow-cleanup: $1 has local work or another branch, or its state is not known; kept"
   else return 1; fi
 }
 
+# rewrite <record> <jq args…> - all of it or nothing, in a file of its own.
+rewrite() { local r="$1"; shift; if jq "$@" "$r" > "$r.$$"; then mv "$r.$$" "$r"; else rm -f "$r.$$"; return 1; fi; }
 # claim <record> <text> - marks the record as being removed, when it still reads as it
 # did and nothing keeps the worktree. Under the mutex flow-start writes its lock
-# under; flow-start refuses a change with such a mark.
+# under; flow-start refuses a change with such a mark, or with its database. Clears
+# $db when another change has the same one.
 claim() {
-  local repo ok=1
-  repo="$(basename "$(dirname "$(dirname "$1")")")"
+  local ok=1
   flow_mutex "$repo" || { waiting=1; return 1; }
-  if [ "$(cat "$1" 2>/dev/null)" = "$2" ] && ! kept "$wt" "$branch" "$head"; then
-    jq --argjson n "$(date +%s)" '.removing = $n' "$1" > "$1.tmp" && mv "$1.tmp" "$1" && ok=0
+  if [ "$(cat "$1" 2>/dev/null)" = "$2" ] && ! kept "$wt" "$branch" "$head" && flow_held "$repo"; then
+    [ -z "$db" ] || ! named database "$db" "$1" "$FLOW_STATE/$repo"/*.json "$FLOW_STATE/$repo"/done/*.json || db=""
+    # shellcheck disable=SC2016
+    rewrite "$1" --argjson n "$(date +%s)" --argjson p "$$" '. + {removing:$n, remover:$p}' && ok=0
   fi
   flow_unmutex "$repo"
   return "$ok"
+}
+# unclaim <record> - takes the mark off again, for the next time.
+unclaim() {
+  flow_mutex "$repo" || return 0
+  [ "$(jq -r .remover "$1" 2>/dev/null)" != "$$" ] || rewrite "$1" 'del(.removing, .remover)'
+  flow_unmutex "$repo"
 }
 # limited <cmd…> - at most two minutes: a mark counts for ten.
 limited() { local deadline; deadline=$(($(date +%s) + ${FLOW_CLEAN_S:-120})); by_deadline "$@" >/dev/null 2>&1; }
@@ -107,18 +122,21 @@ pass() {
     echo "flow-cleanup: removing $wt"
     if [ -d "$wt" ]; then
       (cd "$wt" && limited docker compose down)
-      limited wt -C "$main" remove "$branch" -y
+      # Not in the background, which goes on after wt returned; by path, the one looked at.
+      limited wt -C "$main" remove "$wt" -y --foreground
     fi
     if [ -d "$wt" ]; then
-      printf '%s\n' "$text" > "$rec"; waiting=1
+      unclaim "$rec"; waiting=1
       echo "flow-cleanup: could not remove $wt; kept for the next time"; continue
     fi
     svc="$(repo_field "$repo" db_service)"
     if [ -n "$db" ] && [ -n "$svc" ] && valid_word "$svc"; then
       # postgres://<user>@<host>:<port>/<name>
       u="${db#postgres://}"; u="${u%%@*}"; name="${db##*/}"
-      valid_word "$u" && valid_word "$name" && \
-        (cd "$main" && limited docker compose exec -T "$svc" dropdb -U "$u" --if-exists "$name")
+      if valid_word "$u" && valid_word "$name" && \
+        ! (cd "$main" && limited docker compose exec -T "$svc" dropdb -U "$u" --if-exists "$name"); then
+        unclaim "$rec"; echo "flow-cleanup: could not drop the database $name; its record is kept for the next time"; continue
+      fi
     fi
     rm -f "$rec"
   done

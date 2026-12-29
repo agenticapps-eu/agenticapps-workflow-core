@@ -187,7 +187,7 @@ hblock="$(held_elsewhere)"; [ -z "$hblock" ] || refuse_held "$hblock"
 
 # flow-cleanup marks a merged change under this mutex before it removes its worktree.
 if removing "$FLOW_STATE/$repo/done/$change.json" || [ ! -d "$wtpath" ]; then
-  echo "flow-start: flow-cleanup is removing the earlier worktree $wtpath; run flow-start again in a minute" >&2; exit 1
+  echo "flow-start: flow-cleanup is removing the earlier worktree $wtpath, or its record $FLOW_STATE/$repo/done/$change.json cannot be read; run flow-start again in a minute" >&2; exit 1
 fi
 
 # A database of its own on the repo's shared database service, when repos.yaml names one.
@@ -200,13 +200,20 @@ if [ -n "$svc" ]; then
   fi
   if [ "$holder" = "$main" ]; then
     db="$prefix$(printf '%s' "$change" | tr -c 'a-z0-9\n' '_' | cut -c1-50)"
+    dburl="postgres://$user@127.0.0.1:$port/$db"
+    for f in "$FLOW_STATE/$repo"/done/*.json; do
+      [ -f "$f" ] && removing "$f" && [ "$(jq -r '.database // empty' "$f" 2>/dev/null)" = "$dburl" ] || continue
+      echo "flow-start: flow-cleanup is dropping the database $db of $(basename "$f" .json); run flow-start again in a minute" >&2; exit 1
+    done
     (cd "$main" && { docker compose exec -T "$svc" psql -U "$user" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" | grep -q 1 \
       || docker compose exec -T "$svc" createdb -U "$user" "$db"; }) >/dev/null 2>&1 || true
-    dburl="postgres://$user@127.0.0.1:$port/$db"
   else
     echo "flow-start: port $port is held by $holder; the session gets no DATABASE_URL" >&2
   fi
 fi
+
+# Docker may have taken longer than the mutex lasts.
+flow_held "$repo" || { echo "flow-start: this took too long and another flow script went on; run flow-start again" >&2; exit 1; }
 
 session=""
 if [ "$mode" = here ]; then

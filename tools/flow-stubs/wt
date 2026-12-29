@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Test stub for worktrunk `wt`: `wt -C <main> switch [--create] <branch> …`
 # makes ~/worktrees/<repo>/<branch> as a real worktree-shaped clone;
-# `wt -C <main> remove <branch>` deletes it.
+# `wt -C <main> remove <branch or path>` deletes it, with --foreground before it
+# returns, else a second later. Like wt it refuses uncommitted work.
 set -uo pipefail
 echo "wt $*" >> "${FAKE_LOG:-/dev/null}"
 main="" ; [ "${1:-}" = -C ] && { main="$2"; shift 2; }
@@ -11,6 +12,15 @@ dst="$HOME/worktrees/$(basename "$main")/$branch"
 case "$op" in
   switch) mkdir -p "$(dirname "$dst")"; git -C "$main" worktree add -q -b "$branch" "$dst" >/dev/null 2>&1 \
             || git -C "$main" worktree add -q "$dst" "$branch" >/dev/null 2>&1 ;;
-  remove) git -C "$main" worktree remove --force "$dst" >/dev/null 2>&1 ;;
+  remove)
+    case "$branch" in
+      /*) dst="$branch" ;;
+      *) dst="$(git -C "$main" worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree /{w=substr($0,10)} $0==b{print w}')" ;;
+    esac
+    [ -z "$(git -C "$dst" status --porcelain)" ] || exit 1
+    case " $* " in
+      *" --foreground "*) git -C "$main" worktree remove "$dst" >/dev/null 2>&1; exit ;;
+      *) perl -MPOSIX=setsid -e 'fork and exit; setsid(); sleep 1; exec @ARGV' git -C "$main" worktree remove "$dst" >/dev/null 2>&1 </dev/null ;;
+    esac ;;
 esac
 exit 0
