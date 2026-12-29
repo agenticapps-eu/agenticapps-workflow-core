@@ -58,8 +58,47 @@ findings, all confirmed in the code and all fixed with tests:
 - The containers of a change taken up again could be stopped. Now only after the mark.
 - `--wait` had no limit for a hanging docker or wt. Each step now ends after two minutes.
 
-Gemini got the repaired diff (34 724 bytes) and gave no answer within 420 s. So nobody
-but the author has read these repairs.
+Gemini got the repaired diff (34 724 bytes) and gave no answer within 420 s.
+
+## Review of the repairs, round 1 (Donald's order, 2026-12-29)
+
+Reviewer: codex, read-only, 5ce2a75 against origin/main, 58 826 bytes. Markers at the
+start, middle and end came back, so it had all of it. REQUEST-CHANGES. Of the five
+repairs above, two held (record replaced, `--here`), two held in part (database, time
+limit), one held only while mutex, lock and mark did (containers). Ten findings:
+
+| Finding | Checked | Result |
+|---|---|---|
+| `wt remove` can go on in the background | source of 0.74: only when the rename to its trash fails | fixed: `--foreground` |
+| A mark expires while its clean-up is held up | confirmed | fixed: the mark names its process |
+| One worktree is checked, removal goes by branch | confirmed | fixed: branch checked, removal by path |
+| Files git ignores go with the worktree | confirmed, as before the change | open, Donald decides (awc-rkt) |
+| Stashes | refuted: the stash is the repository's and survives | none |
+| Two changes with the same database name | confirmed | fixed: not dropped, `flow-start` refuses meanwhile |
+| `flow-done` writes the record without the mutex | confirmed | fixed |
+| The mutex is taken over from a holder that lives | confirmed | fixed, but see round 2 |
+| Orca's list without an id or cut short; unreadable locks | confirmed | fixed: counts as no answer |
+| git without a time limit under the mutex | confirmed | fixed: 20 s each |
+| A failed `dropdb` is forgotten | confirmed | fixed: the record stays, see round 2 |
+| Tests: the Rex stub prints broken JSON | refuted by running it | none |
+| Tests: the `wt` stub is not like `wt` | confirmed | fixed: background, path, refuses local work |
+
+Unlimited docker, gh and bd calls in `flow-start` and `flow-done` are as before.
+
+## Round 2, the last
+
+Reviewer: codex, read-only, f3354ad: the repairs alone and the whole diff, 112 526
+bytes, all markers back. REQUEST-CHANGES, two findings, both confirmed, neither fixed:
+the order was to stop after two rounds. Neither removes a worktree.
+
+- P1, on origin/main too: `rex new` has no time limit. When it hangs for more than ten
+  minutes (before: one), a second `flow-start` can take the mutex, and both write the
+  lock. Two sessions then have one change.
+- P2, from the repair: after a failed `dropdb` the record stays, but the running
+  `--wait` does not try again. The next clean-up does. Before, the database was
+  forgotten.
+
+All code has been read by codex. After f3354ad only this file and the changelog changed.
 
 Security, checked by the author: branch, paths and database come from records that
 `flow-start` and `flow-done` write, are passed as single quoted arguments, and the user
