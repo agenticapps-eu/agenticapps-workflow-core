@@ -17,7 +17,7 @@ both new hosts were started in a throwaway repository on Orca. Versions: Vibe
 | `worker-start --agent` in the right worktree | yes, as a terminal | yes, as a chat |
 | Task reaches the agent | at the start: not shown, see below; as a message through Orca after the sign-in: yes | yes |
 | Model chosen at the start | not with `--model` of Orca; yes with `vibe --model` | yes, with `--model` |
-| Model answers | open | not with the stored key, which has expired; yes with a free model and no key |
+| Model answers | yes, after the sign-in | not with the key stored at the time, which had expired; yes with a free model and no key |
 | `AGENTS.md` loaded in a new worktree | open | yes, the marker line was in context without a file read |
 | `worker_done` reaches the caller | open | yes |
 
@@ -25,14 +25,19 @@ both new hosts were started in a throwaway repository on Orca. Versions: Vibe
   the question is open. "Trust folder" saves to `~/.vibe/trusted_folders.toml`.
   `vibe --trust` shows no question and is not saved. According to its
   documentation, Vibe ignores the project's `AGENTS.md` without trust.
-- The expired key affects both OpenCode entries, "OpenCode" and "OpenCode Go".
-  The last three OpenCode results come from a terminal with its own
-  `XDG_DATA_HOME`, so without a key, and `opencode/deepseek-v4.1-flash-free`.
+- The passed OpenCode run used the free model `opencode/deepseek-v4.1-flash-free`
+  in a terminal with its own `XDG_DATA_HOME`, so without a key. A full worker run
+  through `opencode-go` is not tested. Single short requests to five
+  `opencode-go` models (DeepSeek, Qwen, Kimi, GLM) were answered, in a check
+  outside this change.
 - Vibe asked for a sign-in ("Legacy Vibe API keys are retiring") only after it had
   started. Orca already reported `ready` and `input_accepted`, but the task was
-  gone after the sign-in. The coordinator sent it again as a message to the same
-  dispatch, and Vibe took it up. A ready worker is not proof that Vibe works on
-  the task.
+  gone after the sign-in. A ready worker is not proof that Vibe works on the
+  task.
+- The coordinator then sent the task as a message to the same dispatch. Vibe read
+  it but did not carry it out on its own: it asked at the terminal whether to
+  follow a message from another session. Before that, an approval prompt nobody
+  answered counted as denied after 5 minutes, with `--smart-approve` set.
 - Still open: whether the task given at the start reaches a Vibe that is already
   signed in.
 - With the sign-in, Vibe removed the API key it had stored locally ("Removed your
@@ -45,7 +50,8 @@ both new hosts were started in a throwaway repository on Orca. Versions: Vibe
 Open until Vibe has reported back. What the results so far require: Vibe is
 started with `--trust` and `--model` on its own command line, because
 `worker-start --agent mistral-vibe` passes neither. OpenCode is started with
-`worker-start --model`.
+`worker-start --model` and only with models of the provider `opencode-go`
+(DeepSeek, Qwen, Kimi, GLM), none under `opencode/`.
 
 ## Rejected alternatives
 
@@ -62,5 +68,5 @@ started with `--trust` and `--model` on its own command line, because
 - `flow-host-vibe` needs a start that carries Vibe's own flags. It must first show
   that the task given at the start arrives.
 - `flow-start-model` cannot pass one option to Orca for every host.
-- `flow-host-opencode` can use `worker-start --model`. Models that are not free
-  need a valid key.
+- `flow-host-opencode` can use `worker-start --model`. It must first show a full
+  worker run through `opencode-go`.
