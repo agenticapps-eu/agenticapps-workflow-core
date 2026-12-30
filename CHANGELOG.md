@@ -20,6 +20,10 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Core carries no copies of the OpenSpec commands and skills.** `/opsx:*` and the
+`openspec-*` skills resolve from the machine, as `project-onboarding` already
+requires of every repository. Conformance impact for hosts: none.
+
 **Mistral Vibe is a host of the workflow.** `install.sh --host vibe` binds the
 workflow's skills into `~/.agents/skills`, shared with omp, and the OpenSpec skills
 into `~/.vibe/skills`. `run-plan-review.sh` 1.4.0 and `openspec-change-gate.sh`
