@@ -20,6 +20,12 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**A clean-up keeps a worktree while any session is open in it.** `flow-cleanup` removed
+the worktree of a merged change from under a session opened there without `flow-start`.
+It now asks Orca and Rex where their sessions are and keeps such a worktree until the
+last one has ended. When one of the two does not answer, nothing is removed. It also
+finds Rex when `rex` is not on PATH. Conformance impact for hosts: none.
+
 **A plan review made by the skill is one the gate can verify.** `openspec-change-review`
 2.2.0 has the agent run `run-plan-review.sh` instead of writing `REVIEWS.md` by hand
 without a trailer, and says that the resolution goes above the trailer.
