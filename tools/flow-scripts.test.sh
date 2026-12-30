@@ -494,6 +494,7 @@ echo "VB. Vibe: flow-vibe-hook and its lock (flow-host-vibe)"
 vibe_tree() { printf '9000 9001 sh\n9001 9002 /x/vibe-app-server\n9002 9003 /x/vibe\n9003 1 %s\n' "${1:-zsh}" > "$FAKE_PS"; }
 vh() { local e="$1" p="$2"; shift 2; OUT="$(printf '%s' "$p" | env "$@" "$H/.agenticapps/bin/flow-vibe-hook" "$e" 2>&1)"; RC=$?; }
 vlock() { mkdir -p "$STATE/$REPO"; jq -n --arg wt "$MAIN" --arg s "${1-V1}" --arg d "${2:-}" '{block:"block:V", host:"vibe", session:$s, token:"T1", epic:"e1", branch:"vx", worktree:$wt, database:$d}' > "$STATE/$REPO/vx.json"; }
+# shellcheck disable=SC2329  # called by check
 gone() { local i; for i in $(seq 1 40); do [ -e "$1" ] || return 0; sleep 0.1; done; return 1; }
 ctx() { jq -r '.hook_specific_output.additional_context' <<<"$OUT" 2>/dev/null; }
 fresh v1; epic e1 vx; vibe_tree; mailstub; export REX_BLOCK=block:V FAKE_NOTICE="$NOTICE"
@@ -944,6 +945,7 @@ merged() {
     '{block:$b, epic:"e9", branch:$c, worktree:$wt, main:$m, merged:true} + (if $h == "" then {} else {head:$h} end)' > "$STATE/$REPO/done/$1.json"
 }
 there() { [ -d "$H/worktrees/$REPO/$1" ] && [ -f "$STATE/$REPO/done/$1.json" ]; }
+# shellcheck disable=SC2329  # called by check
 gone() { [ ! -e "$H/worktrees/$REPO/$1" ] && [ ! -e "$STATE/$REPO/done/$1.json" ]; }
 soon_gone() { local i; for i in $(seq 100); do ! gone "$1" || return 0; sleep 0.1; done; return 1; }
 commit() { git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$1"; }

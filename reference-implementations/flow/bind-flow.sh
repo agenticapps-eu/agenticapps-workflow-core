@@ -165,7 +165,7 @@ bind_vibe() {
       # hooks.toml first: its marker makes the directory ours.
       "$SHARED" "$src/$toml" "$dir/$toml" flow-version >/dev/null 2>&1
       case $? in
-        0) if cp "$src/plugin.json" "$dir/plugin.json.tmp" && mv "$dir/plugin.json.tmp" "$dir/plugin.json"; then
+        0) if p="$(mktemp "$dir/.plugin.XXXXXX")" && cat "$src/plugin.json" > "$p" && chmod 644 "$p" && mv "$p" "$dir/plugin.json"; then
              wrote=1; echo "vibe: installed the flow plugin in $dir; Vibe loads it at its next start"
            else echo "vibe: could not write $dir/plugin.json"; rc=1; fi ;;
         3) echo "vibe: $dir is newer; left" ;;

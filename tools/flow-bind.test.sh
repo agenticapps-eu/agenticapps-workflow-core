@@ -232,7 +232,9 @@ bind --host vibe; DETAIL="$OUT"; check "a newer one stays, both files" test "$RC
 bind --remove --host vibe
 DETAIL="$OUT"; check "remove: gone, the others unchanged" test "$RC" -eq 0 -a ! -e "$(VD)" -a "$(vtree)" = "$t0"
 bind --remove --host vibe; check "remove again: exit 0" test "$RC" -eq 0
-bind --host vibe; echo note > "$(VD)/note"; bind --remove --host vibe
+bind --host vibe; echo x > "$H/elsewhere"; echo '# x' >> "$(VD)/plugin.json"; ln -s "$H/elsewhere" "$(VD)/plugin.json.tmp"; bind --host vibe
+check "a symlink at a temporary name is not followed" test "$(cat "$H/elsewhere")" = x -a ! -L "$(VD)/plugin.json" -a -L "$(VD)/plugin.json.tmp"
+rm "$(VD)/plugin.json.tmp"; echo note > "$(VD)/note"; bind --remove --host vibe
 check "remove leaves a file that is not ours" test "$(cd "$(VD)" && find . -type f)" = ./note
 not_ours() {  # not_ours <case> - left, named, exit 1; check and remove agree
   local b; b="$(find "$H" -path "$H/.agenticapps" -prune -o -print -exec cat {} \; 2>/dev/null)"
