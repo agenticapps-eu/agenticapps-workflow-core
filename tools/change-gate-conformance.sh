@@ -854,6 +854,20 @@ score_gate() {
   run_row "'pi' is a valid implementing host -> allow" 0 "$fx" "$(p_claude src/main.go)"
   rm -rf "$fx"
 
+  # `vibe` likewise. The row reads the count: a bad host is a NOTE, never a
+  # block, so an exit code cannot tell the two apart.
+  fx="$(make_fixture 0)"
+  reviewers "$fx/repo/openspec/changes/add-thing" gemini
+  sed -i.bak 's/^implementing-host: .*/implementing-host: vibe/' "$fx/repo/openspec/changes/add-thing/REVIEWS.md"
+  MIN_REVIEWERS=2 run_row_stderr_has "'vibe' is a valid implementing host -> its review counts" 0 \
+    "1/2 reviewers" "$fx" "$(p_claude src/main.go)"
+  rm -rf "$fx"
+
+  fx="$(make_fixture 0)"; reviewers_host "$fx/repo/openspec/changes/add-thing" claude vibe
+  run_row_stderr_has "a section headed 'vibe' is not a reviewer -> counts zero" 0 \
+    "0/1 reviewers" "$fx" "$(p_claude src/main.go)"
+  rm -rf "$fx"
+
   # Staleness: the review must stop counting when the artifacts move.
   fx="$(make_fixture 0)"
   reviewers "$fx/repo/openspec/changes/add-thing" gemini

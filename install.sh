@@ -52,7 +52,8 @@ HOSTS="claude:.claude/skills:claude
 codex:.codex/skills:codex
 opencode:.config/opencode/skills:opencode
 pi:.pi/agent/skills:pi
-omp:.agents/skills:omp"
+omp:.agents/skills:omp
+vibe:.agents/skills:vibe"
 
 # Names this workflow installed under that the archived-symlink sweep cannot
 # see, because they are not symlinks. `agenticapps-workflow` is a real directory
@@ -274,6 +275,9 @@ do_check() {
       say "  $name not bound ($dir absent or unbound)"
     fi
   done
+  # The line above says a host has the workflow, which two hosts can share. The
+  # openspec skills are per host, and the binder knows where each keeps them.
+  "$OPSXBIND" --check
   "$FLOWBIND" --check --host claude --host codex
   "$ROOT/reference-implementations/flow-mail/bind-flow-mail.sh" --check
   "$ROOT/reference-implementations/flow-overview/bind-flow-overview.sh" --check

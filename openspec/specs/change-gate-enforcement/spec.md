@@ -6,9 +6,7 @@ blocks only on `openspec validate --all` not being green, while the reviewer
 count, the verdict grammar, reviewer independence, the trailer format and the
 binding of a review to what it reviewed are computed and reported, never
 enforced.
-
 ## Requirements
-
 ### Requirement: Reviews are reported, never enforced
 
 The gate SHALL NOT block a code edit on the state of `REVIEWS.md`. It SHALL
@@ -396,10 +394,10 @@ evaluating process's environment therefore describes the wrong party.
 
 The gate SHALL read the implementing host's identity from `REVIEWS.md` itself,
 recorded there by the producer at the time the reviews were obtained. Each
-identity SHALL be one of `claude`, `codex`, `gemini`, `opencode`, `pi` — the
-union of hosts and reviewer vendors. `pi` is a host with no reviewer arm and
-MUST be accepted, or every pi-authored change reads as malformed and counts
-zero reviewers forever.
+identity SHALL be one of `claude`, `codex`, `gemini`, `opencode`, `pi`,
+`vibe` — the union of hosts and reviewer vendors. `pi` and `vibe` are hosts with
+no reviewer arm and MUST be accepted, or every change made with them reads as
+malformed and counts zero reviewers forever.
 
 **The reviewer heading name SHALL be constrained to the vendors that can
 actually produce a review** — `claude`, `codex`, `gemini`, `opencode`. This is
@@ -494,6 +492,12 @@ hand-written `REVIEWS.md` may name any host.
 - **THEN** it contributes one to the count and the gate reports
   REQUEST-CHANGES, because at a floor of one the report is the only signal and
   discarding the objection would be the unsafe resolution
+
+#### Scenario: Vibe is the implementing host
+
+- **WHEN** the trailer of `REVIEWS.md` names `implementing-host: vibe`
+- **THEN** the gate counts the reviewers as for any other host
+- **AND** a section headed `## Reviewer: vibe` does not count
 
 ### Requirement: The trailer has a grammar
 
@@ -1084,3 +1088,4 @@ ordinary `git rm` reaches by accident.
 A read is the only check that catches this. Structural inspection reports a
 plausible file for both halves of a symlink cycle, which is how two repositories
 carried unreadable instruction files for about 36 hours with every check green.
+

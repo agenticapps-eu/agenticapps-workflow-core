@@ -5,9 +5,7 @@ Governs the plan-review producer: where its implementation is tracked, how it
 is versioned and downgraded, how the implementing host identity is declared,
 which vendor responses count as reviews, and how the `REVIEWS.md` it writes
 stays self-contained and safe to read as untrusted input.
-
 ## Requirements
-
 ### Requirement: The producer's implementation is tracked in core
 
 The plan-review producer SHALL have a tracked implementation under
@@ -125,16 +123,16 @@ producer SHALL exit with a usage error and write nothing. An implementation MAY
 additionally honour an environment variable, but SHALL NOT give it a default
 value.
 
-**The vocabulary is `claude` | `codex` | `gemini` | `opencode` | `pi` — the
+**The vocabulary is `claude` | `codex` | `gemini` | `opencode` | `pi` | `vibe` — the
 UNION of hosts and reviewer vendors, which are not the same set.**
 
 | set | members |
 |---|---|
-| hosts that author changes | `claude` · `codex` · `opencode` · `pi` |
+| hosts that author changes | `claude` · `codex` · `opencode` · `pi` · `vibe` |
 | vendors with a reviewer arm | `claude` · `codex` · `gemini` · `opencode` |
 
-`pi` is a host with no reviewer arm; `gemini` is a reviewer vendor that is not
-a host. A previous revision of this requirement named the reviewer set alone,
+`pi` and `vibe` are hosts with no reviewer arm; `gemini` is a reviewer vendor
+that is not a host. A previous revision of this requirement named the reviewer set alone,
 which would have **locked `pi` out of the workflow entirely**: the producer
 refuses the identity, and a hand-written trailer reads as malformed, so the
 gate counts zero reviewers on every pi-authored change, permanently. One of the
@@ -156,8 +154,8 @@ pre-commit hook, or another agent reads the artifact without any knowledge of
 the host that wrote it.
 
 A default is not a lesser version of this rule; it is the defect. The producer
-today defaults to `claude` (`AGENT_SELF:-claude`), which is wrong on four of
-the five hosts, and the gate defaults to empty, which applies no self-exclusion
+today defaults to `claude` (`AGENT_SELF:-claude`), which is wrong on every
+host but one, and the gate defaults to empty, which applies no self-exclusion
 at all.
 
 **Two sources, one precedence, no default.** The identity MAY be supplied by the
@@ -189,12 +187,13 @@ for callers that already export it; the flag is the interface.
 
 #### Scenario: The identity is outside the vocabulary
 
-- **WHEN** the producer is given an identity that is not one of the five known
-  **hosts** — `claude`, `codex`, `gemini`, `opencode`, `pi`
+- **WHEN** the producer is given an identity that is not one of the six accepted
+  **identities** — `claude`, `codex`, `gemini`, `opencode`, `pi`, `vibe`
 - **THEN** it exits with a usage error and writes nothing
 
-The set is HOSTS, not reviewer vendors, and the two are different sets. `pi` is
-a host with no reviewer arm; `gemini` is a reviewer vendor with no host. An
+The set is the union of hosts and reviewer vendors, and the two are different
+sets. `pi` and `vibe` are hosts with no reviewer arm; `gemini` is a reviewer
+vendor with no host. An
 earlier revision of this scenario said "the four known vendors", which would
 have made every pi-authored change permanently unreviewable — the producer
 would refuse the only correct identity for it. That is the same defect the
@@ -225,6 +224,17 @@ places rather than one. The implementation is correct; this text was not.
 - **WHEN** more than one agent authored the change
 - **THEN** the producer accepts and records every implementing host, and each is
   excluded from the floor
+
+#### Scenario: A change was made with Vibe
+
+- **WHEN** the producer runs with `--implementing-host vibe` and a reviewer
+  returns a review
+- **THEN** it records `implementing-host: vibe`, and the gate counts that review
+
+#### Scenario: Vibe is named as a reviewer
+
+- **WHEN** a caller names `vibe` among the reviewers
+- **THEN** it adds no counted review, because there is no Vibe reviewer arm
 
 ### Requirement: Downgrading a shared artifact is explicit, scoped and logged
 
@@ -693,3 +703,4 @@ caller names it.
 
 - **WHEN** the producer runs with `--implementing-host claude` and no reviewer arguments, and every vendor CLI is installed
 - **THEN** `REVIEWS.md` carries reviews from `gemini` and `codex` and no entry for `opencode`
+
