@@ -28,6 +28,15 @@ review evidence; Vibe is no reviewer. `install.sh --check` now also says for eve
 host how many of its six OpenSpec skills are bound. Conformance impact for hosts:
 none.
 
+**The worktree of a merged change goes by itself.** It stayed until somebody ran
+`flow-cleanup`, because the session is still open when its PR merges and nothing
+looked again. `flow-done` now leaves a process behind that removes it once the session
+has ended, and `flow-start` cleans up when it starts a new session. An Orca chat that
+ends cleans up after sessions that are gone. A worktree whose git state is unknown or
+whose removal fails is kept with its record, and so is one with another branch checked
+out. A database that another change also uses is not dropped. Conformance impact for
+hosts: none.
+
 **`flow-start` does not hang on Rex, and no live session is lost.** On a busy
 machine a live session could count as gone: `flow-start` then gave its change to a
 second session, `flow-next` dropped its lock and `flow-cleanup` could remove its
