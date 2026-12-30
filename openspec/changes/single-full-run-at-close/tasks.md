@@ -4,4 +4,4 @@
       close with proof. `CHANGELOG.md` entry.
 - [x] 1.2 Same file: a plan from `writing-plans` is the change's `tasks.md`.
 - [x] 1.3 Code and security review of the diff.
-- [ ] 1.4 Full suite and `openspec validate --all` green.
+- [x] 1.4 Full suite and `openspec validate --all` green.

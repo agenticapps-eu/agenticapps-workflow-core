@@ -69,7 +69,7 @@ canonical block of spec section 11.
   run of its own
 - **THEN** the session does not repeat it
 
-#### Scenario: Branch close after a full run that still holds
+#### Scenario: Branch close asks for the suite
 
 - **WHEN** the full suite passed at verification on a commit with nothing uncommitted,
   and only text that no test reads has changed since
