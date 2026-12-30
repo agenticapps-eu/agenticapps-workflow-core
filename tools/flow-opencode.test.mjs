@@ -45,6 +45,7 @@ function hooks({ start = START, prompt = PROMPT, end = END } = {}) {
 const sessions = {
   A: { id: "A", time: { created: Date.now() + 1000 } },
   B: { id: "B", time: { created: Date.now() + 2000 } },
+  FRESH: { id: "FRESH", time: { created: Date.now() + 1000 } },
   OLD: { id: "OLD", time: { created: 1000 } },
   KID: { id: "KID", parentID: "A", time: { created: Date.now() + 1000 } },
 }
@@ -140,7 +141,7 @@ test("a prompt hook that hangs costs three seconds", async () => {
 
 const child = (code) => spawn(process.execPath, ["--input-type=module", "-e", `
   const [P] = Object.values(await import(${JSON.stringify(PLUGIN)}))
-  const p = await P({ client: { session: { get: async () => ({ data: { id: "A", time: { created: 1 } } }) } }, directory: "/w/one" })
+  const p = await P({ client: { session: { get: ({ path }) => path.id === "HANG" ? new Promise(() => {}) : Promise.resolve({ data: { id: "A", time: { created: 1 } } }) } }, directory: "/w/one" })
   ${code}`], { stdio: "inherit" })
 
 test("the end runs after the process is gone, with the last session", async () => {
@@ -156,6 +157,33 @@ test("unloaded while the process goes on: no end", async () => {
   await say(p, "A"); await p.dispose()
   await new Promise((r) => setTimeout(r, 1500))
   assert.doesNotMatch(h.log(), / end /)
+})
+
+test("reloaded, then quit without another message: the end still runs", async () => {
+  above("zsh"); const h = hooks()
+  const c = child(`const o = { message: {}, parts: [] }; await p["chat.message"]({ sessionID: "A" }, o)
+    const [R] = Object.values(await import(${JSON.stringify(PLUGIN + "?reloaded")}))
+    await (await R({ client: {}, directory: "/w/one" })).dispose()`)
+  await new Promise((r) => c.on("exit", r))
+  assert.ok(await until(() => / end --host opencode/.test(h.log())), h.log())
+})
+
+test("the next message after a reload resumes the session", async () => {
+  above("zsh"); const h = hooks()
+  await say(await load(), "FRESH")
+  const p = await load(); await say(p, "FRESH")
+  assert.match(h.log(), /"FRESH","source":"startup"[^]*"FRESH","source":"resume"/)
+  assert.equal((await env(p, "FRESH")).BEADS_DIR, "/s/a b's")
+})
+
+test("a session lookup that hangs costs three seconds and no later message", async () => {
+  above("zsh"); const h = hooks()
+  const c = child(`const say = (id) => p["chat.message"]({ sessionID: id }, { message: {}, parts: [] })
+    await say("HANG"); await say("A")`)
+  const code = await Promise.race([new Promise((r) => c.on("exit", r)), new Promise((r) => setTimeout(r, 8000, "hung"))])
+  c.kill("SIGKILL")
+  assert.equal(code, 0)
+  assert.equal(count(h.log(), " start "), 1)
 })
 
 test("no session, no end", async () => {

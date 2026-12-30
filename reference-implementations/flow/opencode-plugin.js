@@ -47,22 +47,29 @@ async function exported(file) {
   return Object.fromEntries(names.map((name, i) => [name, values[i] ?? ""]))
 }
 
+// Kept by the process, because a reload of the configuration makes a new plugin:
+// directory -> the sessions that started there and the last of them.
+const started = (globalThis[Symbol.for("agenticapps-flow")] ??= new Map())
+
 export const AgenticappsFlow = async ({ client, directory }) => {
   if (nested()) return {}
   const processStart = Date.now() - process.uptime() * 1000
+  if (!started.has(directory)) started.set(directory, { seen: new Set(), last: "" })
+  const own = started.get(directory)
   const context = new Map() // session id -> what flow-session-start printed
   let main = "" // the session whose start ran last
   let env = {}
   let queue = Promise.resolve()
 
   async function start(session) {
-    const source = !context.has(session.id) && session.time.created >= processStart ? "startup" : "resume"
+    const source = !own.seen.has(session.id) && session.time.created >= processStart ? "startup" : "resume"
     const dir = mkdtempSync(join(tmpdir(), "flow-oc."))
     try {
       const file = join(dir, "env")
       writeFileSync(file, "")
       const input = JSON.stringify({ cwd: directory, session_id: session.id, source })
-      main = session.id
+      main = own.last = session.id
+      own.seen.add(main)
       context.set(main, await run(join(BIN, "flow-session-start"), HOST, { input, env: { CLAUDE_ENV_FILE: file }, timeout: 30000 }))
       env = { ...(await exported(file)), FLOW_OPENCODE_SESSION: main }
     } finally {
@@ -71,7 +78,9 @@ export const AgenticappsFlow = async ({ client, directory }) => {
   }
 
   async function message(sessionID, output) {
-    const session = (await client.session.get({ path: { id: sessionID } })).data
+    let timer
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, 3000) })
+    const session = (await Promise.race([client.session.get({ path: { id: sessionID } }), late]).finally(() => clearTimeout(timer)))?.data
     if (!session || session.parentID) return
     if (sessionID !== main) await start(session)
     const input = JSON.stringify({ cwd: directory, session_id: sessionID })
@@ -90,9 +99,9 @@ export const AgenticappsFlow = async ({ client, directory }) => {
     // Also called when OpenCode reloads its configuration: the end counts only
     // once the process is gone.
     dispose: async () => {
-      if (!main) return
+      if (!own.last) return
       const wait = 'n=0; while kill -0 "$1" 2>/dev/null; do n=$((n + 1)); [ "$n" -le 50 ] || exit 0; sleep 0.2; done; printf %s "$3" | "$2" --host opencode'
-      const input = JSON.stringify({ cwd: directory, session_id: main, reason: "other" })
+      const input = JSON.stringify({ cwd: directory, session_id: own.last, reason: "other" })
       spawn("/bin/sh", ["-c", wait, "flow", String(process.pid), join(BIN, "flow-session-end"), input], { cwd: "/", detached: true, stdio: "ignore" }).unref()
     },
   }

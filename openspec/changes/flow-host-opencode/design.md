@@ -60,7 +60,8 @@ no answer about a session, that message goes without flow and the next one asks 
 
 `dispose` also runs when OpenCode reloads its configuration while the session goes on.
 So the detached process first waits for OpenCode to be gone, up to ten seconds, and
-does nothing if it is not. A lock that stays after a crash goes as today: `flow-next`
+does nothing if it is not. The process remembers which session started last, so that the
+plugin loaded after a reload still ends it. A lock that stays after a crash goes as today: `flow-next`
 drops it once the pane is gone.
 
 ## D5. The binder

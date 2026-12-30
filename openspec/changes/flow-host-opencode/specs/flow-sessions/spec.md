@@ -59,6 +59,7 @@ answer.
 
 - **WHEN** the plugin is unloaded and the process goes on
 - **THEN** the lock SHALL stay
+- **AND** when the process ends later, also without another message, the lock SHALL be released in a Rex pane
 
 #### Scenario: A repository without a store
 

@@ -10,4 +10,4 @@
 - [x] 1.5 Real runs with `opencode-go` in a scratch HOME: epic in context, variables,
       lock taken and released; a commit refused while `openspec validate --all` is red
       and accepted after; `run-plan-review.sh --implementing-host opencode`.
-- [ ] 1.6 Code and security review of the diff.
+- [x] 1.6 Code and security review of the diff.

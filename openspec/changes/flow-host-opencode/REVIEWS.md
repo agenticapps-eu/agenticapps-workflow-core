@@ -67,3 +67,32 @@ these repairs.
   those two hosts stay unchanged here. Kept as a follow-up.
 - Real runs, a refused commit and `run-plan-review.sh`: task 1.5, evidence rather than
   requirements.
+
+## Code and security review of the diff
+
+Codex, one external vendor. Gemini did not run: its quota was used up until about
+3 January. Input: 43726 bytes, the whole diff without `openspec/`. Codex read
+`the-pragmatic-programmer` and `refactoring`.
+
+| Finding | Severity | What came of it |
+|---|---|---|
+| After a reload of OpenCode's configuration, quitting without another message left the lock | Important | fixed, with a test |
+| A session lookup that never answers blocked every later message | Important | fixed: three seconds, then the message goes on without flow; with a test |
+
+Codex read the fix and approved it. No finding on injection or on `DATABASE_URL`.
+
+## Real runs
+
+`opencode run` with `opencode-go/deepseek-v4.1-flash` in a scratch HOME, with
+stand-ins for Rex and Orca:
+
+- Rex: `flow-start --here` took the lock, it was gone after the process ended.
+- Orca: the prepared lock was taken over, `BEADS_DIR` and `DATABASE_URL` were in the
+  shell, the epic's text was in context.
+- A commit was refused while `openspec validate --all` was red (exit 1) and passed after
+  the repair (exit 0).
+- Below another agent the plugin stayed off and the lock unchanged.
+- `run-plan-review.sh --implementing-host opencode` left OpenCode out as reviewer and
+  named it in the trailer. Codex reviewed.
+
+Not run: a whole worker through Orca.
