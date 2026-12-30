@@ -14,6 +14,8 @@ The workflow skill SHALL tell a session how much to test and how often:
   can notice needs no run.
 - A passing run SHALL NOT be repeated unless something it depends on has changed
   since: code, tests, test data, configuration, dependencies or environment.
+  Until then the full run at verification, with its output read in the same
+  session, SHALL also count as the test run that branch close asks for.
 - Benchmarks only for performance work, before and after the change.
 
 For migrations, security changes and hard-to-reproduce bugs the skill SHALL set no

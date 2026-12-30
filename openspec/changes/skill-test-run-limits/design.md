@@ -19,7 +19,9 @@ test can notice needs no run.
 
 - RED and GREEN each need a run that is seen to fail and to pass.
 - "Done" still needs output that was read. A run counts while nothing it depends
-  on has changed, so branch close can rely on the run of step 5.
+  on has changed, so branch close can rely on the run of step 5. The skill says so by
+  name, because `finishing-a-development-branch` asks for a run of its own. In a new
+  session the suite runs again: nobody there has read the output.
 - Rule 4 asks for a measurement before and after performance work. "Benchmark only
   for performance work" leaves both in place.
 - A gate, a git hook and CI run what they run.

@@ -54,3 +54,12 @@ One round; the delta changed after it.
 - Not taken up: an automated test for the section 11 block and for host names. The
   block is not touched here, and a drift check for it is a change of its own. Both
   were checked by hand.
+
+## Code and security review of the diff
+
+codex, on 2 569 bytes: the diff against `origin/main` without `openspec/` (left out:
+this change's directory). It received all of it and read both rule sets. One
+finding, medium: "do not repeat a passing run" and the run that
+`finishing-a-development-branch` asks for contradict each other. Taken up: the skill
+now says that the full run of step 5 counts there while nothing changed. No security
+finding.
