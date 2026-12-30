@@ -540,6 +540,43 @@ DETAIL="$OUT"; check "--here from Vibe: workdir, no EnterWorktree" test -n "$(gr
 check "--here from Vibe: lock with host and no session" test "$(lock here | jq -r '[.block,.host,.session]|join(" ")')" = "block:A vibe "
 unset REX_BLOCK
 
+echo "VS. flow-start --new-session --host vibe (flow-host-vibe)"
+vs() { fresh "$1"; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1 FLOW_VIBE_OPEN_S=1 FLOW_VIBE_TASK_S=1 FAKE_VIBE="${2:-}"; echo "chat C1" > "$FAKE_ORCA_AGENTS"; }
+go() { run flow-start --new-session --host vibe --model mistral-5-0-flash one; LOG="$(cat "$FAKE_LOG")"; DETAIL="$RC $OUT"; }
+untaken() { [ "$(jq -r '.[0].status' "$FAKE_BD_DB")" = open ]; }
+vs s1; repos_yaml <<'EOF'
+s1:
+  db_service: postgres
+EOF
+printf '#!/bin/sh\ncase "$1" in ps) echo "%s" ;; esac\n' "$(cd "$MAIN" && pwd -P)" > "$H/stubs/docker"
+go; check "Orca: exit 0" test "$RC" -eq 0
+DETAIL="$LOG"; check "terminal in the worktree with trust, model, store and database" has "$LOG" "terminal create .*--worktree path:$H/worktrees/s1/one .*--command env BEADS_DIR=$H/.beads-stores/s1 DATABASE_URL=postgres://postgres@127.0.0.1:5432/s1_one vibe --trust --smart-approve --model mistral-5-0-flash --json"
+DETAIL="$LOG"; check "the task goes to that terminal, without --worktree and --model" test -n "$(grep 'worker-start' <<<"$LOG" | grep -- '--terminal term_1' | grep -v -- '--worktree\|--model\|--agent')"
+check "the lock had its block before the task" test "$(jq -r .block "$FAKE_ORCA_SPEC.locks")" = orca:pane:tv:pv
+check "the task: report, and the orchestrator's messages belong to it" test -n "$(grep worker_done "$FAKE_ORCA_SPEC")" -a -n "$(grep -i 'messages of the orchestrator' "$FAKE_ORCA_SPEC")"
+check "the epic is taken up, the note names the model" test -n "$(notes | grep 'Change taken up' | grep 'vibe.*model mistral-5-0-flash')"
+check "the lock: vibe, reports back" test "$(lock one | jq -r '.host + " " + .session + " " + .reports_to')" = "vibe V1 orca:C1"
+vs s2 unsigned; go
+check "no session: exit 1, terminal and sign-in named" test "$RC" -eq 1 -a -n "$(grep 'terminal read.*term_1' <<<"$OUT")" -a -n "$(grep -i 'sign' <<<"$OUT")"
+check "no session: no task, no lock, terminal open, epic as it was" test -z "$(grep 'worker-start\|terminal close\|orca terminal read' "$FAKE_LOG")" -a ! -e "$STATE/s2/one.json" -a "$(untaken; echo $?)" = 0
+for m in deaf typed; do vs "s3$m" $m; go
+  check "$m: exit 1, said, lock stays with the session, epic as it was" test "$RC" -eq 1 -a -n "$(grep 'not taken up' <<<"$OUT")" -a "$(lock one | jq -r .session)" = V1 -a "$(untaken; echo $?)" = 0 -a -z "$(grep 'terminal close' "$FAKE_LOG")"; done
+vs s4 stolen; go
+check "another start's lock: unchanged, no task" test "$RC" -eq 1 -a "$(lock one | jq -r .token)" = OTHER -a -z "$(grep worker-start "$FAKE_LOG")"
+vs s5; export FAKE_ORCA_FAIL=1; go; unset FAKE_ORCA_FAIL
+check "Orca refuses the task: its message, terminal closed, no lock" test "$RC" -eq 1 -a -n "$(grep 'no agent' <<<"$OUT")" -a -n "$(grep 'terminal close .*--terminal term_1' "$FAKE_LOG")" -a ! -e "$STATE/s5/one.json" -a "$(untaken; echo $?)" = 0
+vs s6 noterm; go
+check "Orca refuses the terminal: its message, no lock" test "$RC" -eq 1 -a -n "$(grep 'no terminal' <<<"$OUT")" -a ! -e "$STATE/s6/one.json" -a -z "$(grep 'terminal close' "$FAKE_LOG")"
+vs s7; mkdir -p "$STATE/s7"; jq -n '{block:"orca:C1", host:"claude", session:"S", token:"T", epic:"e9", reports_to:"orca:C0"}' > "$STATE/s7/mine.json"; go
+check "a worker calls: exit 2, the orchestrator named, nothing created" test "$RC" -eq 2 -a -n "$(grep orchestrator <<<"$OUT")" -a ! -d "$H/worktrees/s7/one" -a ! -e "$STATE/s7/one.json" -a -z "$(grep 'terminal create' "$FAKE_LOG")"
+vs s8; no_host; unset ORCA_AGENT_SESSION_ID; export ORCA_PANE_KEY=t1:p1; go
+check "plain Orca shell: the task on the command line, no report" test "$RC" -eq 0 -a -n "$(grep 'terminal create .*mistral-5-0-flash .*Continue' "$FAKE_LOG")" -a -z "$(grep worker-start "$FAKE_LOG")" -a "$(lock one | jq -r '.reports_to // "none"')" = none
+vs s9; run flow-start --new-session --host vibe one
+DETAIL="$RC $OUT"; check "no --model: exit 2, named, no worktree" test "$RC" -eq 2 -a -n "$(grep -- --model <<<"$OUT")" -a ! -d "$H/worktrees/s9/one"
+unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY FLOW_VIBE_OPEN_S FLOW_VIBE_TASK_S FAKE_VIBE
+fresh s10; host_is claude; epic e1 one; run flow-start --new-session --host vibe --model zai-glm-5-3 one; rec="$(cat "$H/host.vibe" 2>/dev/null)"
+DETAIL="$OUT$rec"; check "Rex: command, directory and store" test -n "$(grep 'argv: vibe --trust --smart-approve --model zai-glm-5-3 Continue change one' <<<"$rec")" -a -n "$(grep "cwd: $H/worktrees/s10/one" <<<"$rec")" -a -n "$(grep "env: BEADS_DIR=$H/.beads-stores/s10" <<<"$rec")"
+
 echo "P. a plan: planned changes that wait on another are not offered"
 fresh p1; host_is claude; epic e1 first planned; epic e2 second planned
 jq 'map(if .id == "e2" then .blocked_by = "e1" else . end)' "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"

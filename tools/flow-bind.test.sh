@@ -175,7 +175,7 @@ check "codex SessionEnd key dropped when emptied" test "$(jq '.hooks | has("Sess
 check "codex UserPromptSubmit key dropped when emptied" test "$(jq '.hooks | has("UserPromptSubmit")' "$(CX)")" = false
 
 echo "I. hosts without an adapter"
-for h in pi omp vibe; do
+for h in pi omp; do
   fresh; bind --host "$h"
   check "$h: exit 0" test "$RC" -eq 0
   check "$h: no flow adapter" grep -q "$h: no flow adapter" <<<"$OUT"
@@ -208,6 +208,44 @@ echo 'export const X = 1' > "$(OC)"; bind --host opencode
 DETAIL="$OUT"; check "a foreign file: left, named, exit 1" test "$RC" -eq 1 -a "$(cat "$(OC)")" = 'export const X = 1' -a -n "$(grep -F "$(OC)" <<<"$OUT")"
 bind --remove --host opencode; check "a foreign file: remove leaves it" test -e "$(OC)"
 
+echo "M. vibe: one plugin directory, nothing else"
+VP="$ROOT/reference-implementations/flow/vibe-plugin"
+VD() { printf '%s/.vibe/plugins/agenticapps-flow' "$H"; }
+vtree() { (cd "$H/.vibe" && find . -path ./plugins/agenticapps-flow -prune -o -print | sort; find . -path ./plugins/agenticapps-flow -prune -o -type f -exec shasum {} + | sort); }
+fresh; mkdir -p "$H/.vibe/plugins/other"; echo mine > "$H/.vibe/AGENTS.md"; echo '[[hooks]]' > "$H/.vibe/hooks.toml"; echo 'active_model = "x"' > "$H/.vibe/config.toml"; echo '{}' > "$H/.vibe/plugins/other/plugin.json"; t0="$(vtree)"
+bind --check --host vibe
+DETAIL="$OUT"; check "check: missing, nothing written" test "$OUT" = "vibe plugin: missing" -a ! -e "$(VD)"
+bind --host vibe
+DETAIL="$OUT"; check "bound: exit 0, named" test "$RC" -eq 0 -a -n "$(grep -F "$(VD)" <<<"$OUT")" -a -z "$(grep 'no host configuration' <<<"$OUT")"
+DETAIL="$(find "$(VD)")"; check "bound: exactly the two files of this checkout" diff -r "$VP" "$(VD)"
+check "bound: every other file unchanged" test "$(vtree)" = "$t0"
+check "bound: the hook script is published" test -x "$H/.agenticapps/bin/flow-vibe-hook"
+bind --host vibe; DETAIL="$OUT"; check "second run: already bound" grep -q 'already bound' <<<"$OUT"
+bind --check --host vibe; check "check: present" test "$OUT" = "vibe plugin: present"
+for f in plugin.json ai.mistral.vibe/hooks.toml; do
+  echo '# x' >> "$(VD)/$f"; bind --check --host vibe; check "check: $f different" test "$OUT" = "vibe plugin: different"
+  bind --host vibe; check "a changed $f of ours is replaced" diff -r "$VP" "$(VD)"
+done
+rm "$(VD)/plugin.json"; bind --host vibe; check "a missing plugin.json comes back" diff -r "$VP" "$(VD)"
+sed -i.b 's/^# flow-version: .*/# flow-version: 99.0.0/' "$(VD)/ai.mistral.vibe/hooks.toml"; rm "$(VD)/ai.mistral.vibe/hooks.toml.b"; echo '{"newer":1}' > "$(VD)/plugin.json"
+bind --host vibe; DETAIL="$OUT"; check "a newer one stays, both files" test "$RC" -eq 0 -a -n "$(grep newer <<<"$OUT")" -a "$(cat "$(VD)/plugin.json")" = '{"newer":1}' -a -n "$(grep 99.0.0 "$(VD)/ai.mistral.vibe/hooks.toml")"
+bind --remove --host vibe
+DETAIL="$OUT"; check "remove: gone, the others unchanged" test "$RC" -eq 0 -a ! -e "$(VD)" -a "$(vtree)" = "$t0"
+bind --remove --host vibe; check "remove again: exit 0" test "$RC" -eq 0
+bind --host vibe; echo note > "$(VD)/note"; bind --remove --host vibe
+check "remove leaves a file that is not ours" test "$(cd "$(VD)" && find . -type f)" = ./note
+not_ours() {  # not_ours <case> - left, named, exit 1; check and remove agree
+  local b; b="$(find "$H" -path "$H/.agenticapps" -prune -o -print -exec cat {} \; 2>/dev/null)"
+  bind --host vibe; DETAIL="$OUT"; check "$1: left, named, exit 1" test "$RC" -eq 1 -a -n "$(grep -F "$(VD)" <<<"$OUT")"
+  bind --check --host vibe; check "$1: check says not ours" test "$OUT" = "vibe plugin: not ours"
+  bind --remove --host vibe; check "$1: remove leaves it, exit 0" test "$RC" -eq 0
+  check "$1: nothing changed" test "$(find "$H" -path "$H/.agenticapps" -prune -o -print -exec cat {} \; 2>/dev/null)" = "$b"
+}
+fresh; mkdir -p "$(VD)/ai.mistral.vibe"; echo '[[hooks]]' > "$(VD)/ai.mistral.vibe/hooks.toml"; not_ours "a foreign directory"
+for l in . ai.mistral.vibe ai.mistral.vibe/hooks.toml plugin.json; do
+  fresh; bind --host vibe; p="$(VD)"; [ "$l" = . ] || p="$p/$l"; mv "$p" "$H/target"; ln -s "$H/target" "$p"; not_ours "a symlink at $l"
+done
+
 echo "J. tools: bd missing is reported; jq missing writes nothing and exits 0"
 mkbin() {   # a PATH holding everything the binder may use except the named tools
   local d="$TMP/bin-$N" t; mkdir -p "$d"
@@ -225,6 +263,7 @@ fresh; seed_claude; s="$(cat "$(CS)")"; P="$(mkbin jq)"; OUT="$(HOME="$H" PATH="
 check "jq missing: exit 0" test "$RC" -eq 0
 check "jq missing: said so" grep -q 'flow hooks not bound: jq is missing' <<<"$OUT"
 check "jq missing: file unchanged" test "$(cat "$(CS)")" = "$s"
+check "jq missing: no vibe plugin" test "$(HOME="$H" PATH="$P" "$BINDER" --host vibe 2>&1 | grep -c 'jq is missing')" -eq 1 -a ! -e "$H/.vibe"
 check "jq missing: scripts published" test -x "$H/.agenticapps/bin/flow-start"
 
 echo

@@ -1176,6 +1176,7 @@ finish_case
 
 bind_case "vibe shares ~/.agents/skills with omp and keeps its openspec skills to itself"
 stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh OPSXBIND 0
+stub_helper reference-implementations/flow/bind-flow.sh FLOWBIND 0
 host_exec omp; host_exec vibe
 mkdir -p "$CASE_HOME/.vibe"; printf 'mine\n' > "$CASE_HOME/.vibe/AGENTS.md"
 run_install --host auto
@@ -1210,6 +1211,7 @@ fi
 finish_case
 
 bind_case "vibe alone gets the workflow's and the openspec skills, none of them twice"
+stub_helper reference-implementations/flow/bind-flow.sh FLOWBIND 0
 run_install --host vibe
 if ! require_ran; then :
 elif [ "$RUN_RC" -ne 0 ] || [ ! -L "$CASE_HOME/.agents/skills/agentic-apps-workflow" ] || [ ! -L "$CASE_HOME/.vibe/skills/openspec-propose" ]; then
@@ -1736,8 +1738,8 @@ fb="$(calls | grep '^FLOWBIND')"
 if ! require_ran; then :
 elif ! grep -q -- '--check' <<<"$fb"; then
   bad "$CASE_NAME" "check mode did not call the binder's --check" "calls: $(calls | tr '\n' ';')"
-elif [ "$(sed 's/ *$//' <<<"$fb")" != "FLOWBIND --check --host claude --host codex --host opencode" ]; then
-  bad "$CASE_NAME" "check did not name the three hosts" "$fb"
+elif [ "$(sed 's/ *$//' <<<"$fb")" != "FLOWBIND --check --host claude --host codex --host opencode --host vibe" ]; then
+  bad "$CASE_NAME" "check did not name the four hosts" "$fb"
 elif [ -e "$CASE_HOME/.claude/settings.json" ] || [ -e "$CASE_HOME/.codex/hooks.json" ]; then
   bad "$CASE_NAME" "check mode created a host file"
 else

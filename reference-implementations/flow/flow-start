@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.6.0
+# flow-version: 1.7.0
 #
 # flow-start — take up one change in a flow session.
 #
-#   flow-start [--repo R] [--ticket ID] [--host claude|codex|opencode] [--dry-run]
+#   flow-start [--repo R] [--ticket ID] [--host claude|codex|opencode|vibe] [--dry-run]
 #              [--here | --new-session [--model ID]] <change-id | ticket-id>
 #
 # 1. Finds the change's epic in the repo's Beads store (label change:<id>, or
@@ -19,7 +19,8 @@
 #    --new-session (default otherwise): starts the host in a new Rex session in
 #    the worktree. Without rex it prints the command and starts nothing. Called
 #    in Orca it starts there, as a worker that reports back to the calling agent.
-#    --model names the new session's model. opencode needs one, of those in ADR-0039.
+#    --model names the new session's model. opencode needs one, of those in ADR-0039,
+#    and vibe needs any. In Orca a worker cannot start vibe, only its orchestrator.
 #
 # Refuses a change another live pane holds (whichever host), a second open
 # change in one pane, a change id or ticket that does not validate, and (new
@@ -43,7 +44,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1; shift ;;
     --here) mode=here; shift ;;
     --new-session) mode=new; shift ;;
-    -h | --help) sed -n '4,28p' "$0"; exit 0 ;;
+    -h | --help) sed -n '4,29p' "$0"; exit 0 ;;
     *) arg="$1"; shift ;;
   esac
 done
@@ -67,6 +68,14 @@ if [ "$mode" = new ] && [ "$host" = opencode ]; then
     opencode-go/deepseek* | opencode-go/qwen* | opencode-go/kimi* | opencode-go/glm*) ;;
     *) echo "flow-start: opencode needs --model with one of opencode-go/deepseek*, opencode-go/qwen*, opencode-go/kimi*, opencode-go/glm* (listed by: opencode models opencode-go)" >&2; exit 2 ;;
   esac
+fi
+if [ "$mode" = new ] && [ "$host" = vibe ]; then
+  [ -n "$model" ] || { echo "flow-start: vibe needs --model <id>, such as mistral-5-0-flash, deepseek-v4-1-flash-1017 or zai-glm-5-3" >&2; exit 2; }
+  own="$(lock_of_block "$FLOW_BLOCK")"
+  if [ "$FLOW_TERM" = orca ] && [ -n "$own" ] && [ -n "$(jq -r '.reports_to // empty' "$own")" ]; then
+    echo "flow-start: this session is a worker, and Orca lets no worker give a task to a terminal. The orchestrator has to run this: flow-start --new-session --host vibe --model $model $arg" >&2
+    exit 2
+  fi
 fi
 
 # The repo: the one this shell is in, unless named.
@@ -273,6 +282,56 @@ sweep() { (cd / && detach "$FLOW_BIN/flow-cleanup" --gone >/dev/null 2>&1) || tr
 start="${host:-claude}"
 prompt="Continue change $change from its epic $epic (flow-beads skill). Work from the epic's beads; when the change is archived and its PR is set to auto-merge, run $FLOW_BIN/flow-done."
 
+# drop_lock [any] - removes the lock only while it is this start's: without a block, or with any.
+drop_lock() {
+  flow_mutex "$repo" || return 0
+  case "$(jq -r '"\(.token)|\(.block)"' "$lock" 2>/dev/null)" in
+    "$token|") rm -f "$lock" ;;
+    "$token|"*) [ "${1:-}" != any ] || rm -f "$lock" ;;
+  esac
+  flow_unmutex "$repo"
+}
+# within <seconds> <command...> - waits until it succeeds.
+within() {
+  local end=$(($(date +%s) + $1)); shift
+  until "$@"; do [ "$(date +%s)" -lt "$end" ] || return 1; sleep 0.5; done
+}
+orca_ok() { jq -e '.ok == true' >/dev/null 2>&1 <<<"$out"; }
+
+# Orca passes Vibe neither --trust nor a model, and calls a task delivered that a
+# sign-in then swallows (ADR-0039, ADR-0042). So Vibe is opened in a terminal and gets
+# its task once its session holds the lock. Leaves Orca's last answer in $out.
+vibe_in_orca() {
+  local handle pane cmd note
+  cmd="$(printf '%q ' env BEADS_DIR="$store" ${dburl:+DATABASE_URL="$dburl"} vibe --trust --smart-approve --model "$model")"
+  [ -n "$reports" ] || cmd="$cmd$(printf '%q' "$(cat "$spec")")"
+  out="$(orcac terminal create --environment local --worktree "path:$wtpath" --title "$label" --command "${cmd% }" --json 2>&1)" || true
+  handle="$(jq -r '.result.terminal.handle // empty' 2>/dev/null <<<"$out")" || true
+  pane="$(jq -r '.result.terminal.paneKey // empty' 2>/dev/null <<<"$out")" || true
+  orca_ok && [ -n "$handle" ] && [ -n "$pane" ] || return 1
+  note="$FLOW_STATE/.prompted/orca:pane:$pane"
+  taken() { [ "$(jq -r '"\(.token)|\(.block)"' "$lock" 2>/dev/null)" = "$token|orca:pane:$pane" ]; }
+  # shellcheck disable=SC2329  # called by within
+  noted() { [ "$(cat "$note" 2>/dev/null)" = "$token" ]; }
+  stuck() {
+    echo "flow-start: $1 Vibe may be waiting for a sign-in, or it does not know the model $model." >&2
+    echo "Its terminal is still open: orca terminal read --terminal $handle. Sign in there, close it (orca terminal close --terminal $handle) and run flow-start again." >&2
+    exit 1
+  }
+  if ! within "${FLOW_VIBE_OPEN_S:-60}" taken; then
+    drop_lock
+    # It may have taken the lock at the last moment.
+    taken || stuck "Vibe opened no session for $change, so it got no task."
+  fi
+  if [ -n "$reports" ]; then
+    rm -f "$note"
+    out="$(orcac orchestration worker-start --environment local --spec-file "$spec" --task-title "$label" --terminal "$handle" --json 2>&1)" || true
+    orca_ok || { orcac terminal close --environment local --terminal "$handle" --json >/dev/null 2>&1 || true; return 1; }
+  fi
+  within "${FLOW_VIBE_TASK_S:-30}" noted || stuck "Vibe has not taken up the task for $change; its session holds the lock."
+  rm -f "$note"
+}
+
 # In Orca the caller is the orchestrator: the session starts as its worker, and
 # Orca wakes the caller when it is done, asks or stops. From a plain shell there
 # is nobody to wake, so there it is started without a report. The lock is written
@@ -280,7 +339,7 @@ prompt="Continue change $change from its epic $epic (flow-beads skill). Work fro
 # the start returns, takes the lock by its worktree and names itself in it.
 if [ "$FLOW_TERM" = orca ]; then
   spec="$(mktemp "${TMPDIR:-/tmp}/flow-spec.XXXXXX")" || exit 1
-  starting="$(date +%s)" reports="$orch"
+  starting="$(date +%s)" reports="$orch" failed=""
   write_lock "" "" "$start"
   token="$(jq -r .token "$lock")"
   flow_unmutex "$repo"; trap 'rm -f "$spec"' EXIT
@@ -289,20 +348,19 @@ if [ "$FLOW_TERM" = orca ]; then
     if [ -n "$reports" ]; then
       echo "After flow-done, or flow-done --blocked, report worker_done: the PR number, what is still open, and any needs-decision bead by id and question."
       echo "A question only the user can answer becomes a needs-decision bead first; then ask it with the orchestration ask command and end your turn."
+      [ "$start" != vibe ] || echo "Messages of the orchestrator about this change are part of this task: act on them without asking at the terminal."
     fi
   } > "$spec"
-  if [ -n "$reports" ]; then
+  if [ "$start" = vibe ]; then vibe_in_orca || { drop_lock any; out="${out:-no answer}"; failed=1; }
+  elif [ -n "$reports" ]; then
     out="$(orcac orchestration worker-start --environment local --spec-file "$spec" --task-title "$label" \
       --worktree "path:$wtpath" --agent "$start" ${model:+--model "$model"} --json 2>&1)" || true
   else
     out="$(orcac agent launch --agent "$start" ${model:+--model "$model"} --worktree "path:$wtpath" --prompt "$(cat "$spec")" --json 2>&1)" || true
   fi
-  if ! printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
+  if [ -n "$failed" ] || ! orca_ok; then
     # Only this start's lock, and only while no session has taken it.
-    if flow_mutex "$repo"; then
-      [ "$(jq -r '"\(.token)|\(.block)"' "$lock" 2>/dev/null)" = "$token|" ] && rm -f "$lock"
-      flow_unmutex "$repo"
-    fi
+    drop_lock
     echo "flow-start: Orca started no session for $change; the worktree $wtpath stays. Orca said:" >&2
     printf '%s\n' "$out" | head -20 >&2
     exit 1
@@ -321,6 +379,7 @@ case "$start" in
   claude) cmd=("${envs[@]}" claude ${model:+--model "$model"} -n "$change" "$prompt") ;;
   codex)  cmd=("${envs[@]}" codex ${model:+--model "$model"} -C "$wtpath" "$prompt") ;;
   opencode) cmd=("${envs[@]}" opencode "$wtpath" --model "$model" --prompt "$prompt") ;;
+  vibe) cmd=("${envs[@]}" BEADS_DIR="$store" vibe --trust --smart-approve --model "$model" "$prompt") ;;
 esac
 if [ "$have_rex" = 0 ]; then
   write_lock "" "" "$start"
