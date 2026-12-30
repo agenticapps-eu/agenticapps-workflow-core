@@ -287,17 +287,26 @@ case "$vendor" in
       *) die "REVIEWER_OPENCODE_MODEL must be an opencode-go/qwen* model (got '$OPENCODE_MODEL')" ;;
     esac
     command -v jq >/dev/null 2>&1 || die "jq not found on PATH (the opencode arm needs it to build its rules)"
-    # READ-ONLY, for the reason given in the gemini arm, probed with `opencode
-    # debug agent --tool`. Rules given in the environment outrank every config
-    # file. The repository's own config, AGENTS.md and plugins are not loaded.
-    # OpenCode judges a read by the path it is given, so a link in the repository
-    # that leads outside is still followed. No grep: its rule sees the search
-    # pattern, not the file, so it would print lines of a .env file.
-    opencode_rules="$(jq -nc --arg store "$(skill_store_path)" '{permission: {
-        "*": "deny", glob: "allow", list: "allow",
-        read: {"*": "allow", "*.env": "deny", "*.env.*": "deny"},
-        external_directory: ({"*": "deny"} + (if $store == "" then {} else {($store + "/*"): "allow"} end))
-      }}')" || die "could not build the opencode rules"
+    # READ-ONLY, for the reason given in the gemini arm, probed on OpenCode
+    # 1.19.6 with `opencode debug agent --tool`. The rules sit in an agent of
+    # their own, because the user's rules for `build` outrank general ones. The
+    # repository's config, AGENTS.md and plugins are not loaded.
+    opencode_rules="$(jq -nc --arg store "$(skill_store_path)" '{agent: {"readonly-reviewer": {
+        mode: "primary",
+        permission: {
+          "*": "deny", read: "allow", glob: "allow", grep: "allow", list: "allow",
+          external_directory: ({"*": "deny"} + (if $store == "" then {} else {($store + "/*"): "allow"} end))
+        }}}}')" || die "could not build the opencode rules"
+    # It works in a copy without links and .env files. OpenCode judges a path as
+    # it is written, so on a disk that ignores case no rule can keep them out.
+    mkdir "$scratch/repo" || die "could not create the opencode directory"
+    ( set -o pipefail; shopt -s nocasematch; cd "$repo_root" || exit 1
+      git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        case "$f" in *.env|*.env.*) continue ;; esac
+        printf '%s\0' "$f"
+      done | tar --null -T - -cf - | tar -xf - -C "$scratch/repo" ) \
+      || die "could not copy the repository for opencode"
     export OPENCODE_CONFIG_CONTENT="$opencode_rules" OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_PURE=1
     report_model "$OPENCODE_MODEL"
     # stdin. `--file` was tried first and is wrong twice over: it is an ARRAY
@@ -306,7 +315,8 @@ case "$vendor" in
     # it returned no review. Smoke-tested: `opencode run < file` answers.
     # With its limit used up OpenCode prints nothing and retries until the time
     # limit. The reason stands only in its log, hence --print-logs.
-    run_bounded opencode run --model "$OPENCODE_MODEL" --print-logs --log-level ERROR < "$prompt_file"
+    ( cd "$scratch/repo" && run_bounded opencode run --agent readonly-reviewer --model "$OPENCODE_MODEL" \
+        --print-logs --log-level ERROR ) < "$prompt_file"
     ;;
   codex)
     command -v codex >/dev/null 2>&1 || die "codex CLI not found on PATH"

@@ -85,7 +85,7 @@ make_fixture() {
 [ -n "${ARGV_WITNESS:-}" ] && printf '%s\n' "$@" > "$ARGV_WITNESS"
 seen="$(cat 2>/dev/null | head -c 200)"
 [ -n "${STDIN_WITNESS:-}" ] && printf '%s' "$seen" > "$STDIN_WITNESS"
-[ -n "${ENV_WITNESS:-}" ] && env | grep '^OPENCODE_' > "$ENV_WITNESS"
+[ -n "${ENV_WITNESS:-}" ] && { env | grep '^OPENCODE_'; printf 'CWD=%s\n' "$PWD"; find . -mindepth 1 | sed 's/^/HAS=/'; } > "$ENV_WITNESS"
 printf 'VERDICT ok\n'
 STUB
     chmod +x "$d/stub/$v"
@@ -444,21 +444,29 @@ SLOW
   score_arm opencode "$FX/home-bare"
   case "$argv" in *"--model opencode-go/qwen"*) f_row "opencode: pins a Qwen model of OpenCode Go" 1 ;; *) f_row "opencode: pins a Qwen model of OpenCode Go" 0 ;; esac
   # The prompt carries the change under review, so it can carry instructions.
-  local policy
+  local policy agent
+  mkdir -p "$FX/repo/dir"; echo x > "$FX/repo/dir/new file.txt"; echo KEY=x > "$FX/repo/dir/.ENV"
+  echo KEY=x > "$FX/repo/a.env.local"; ln -s "$FX/prompt.txt" "$FX/repo/dir/link"
   score_arm opencode "$FX/home-store"
-  policy="$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness")"
-  printf '%s' "$policy" | jq -e '.permission
-      | (keys_unsorted[0] == "*") and .["*"] == "deny"
-      and ([to_entries[] | select(.key != "*" and .value != "deny") | .key] | sort) == ["external_directory","glob","list","read"]' >/dev/null 2>&1
-  f_row "opencode: may only read and list, not grep, which would print .env lines" "$((! $?))"
-  printf '%s' "$policy" | jq -e '.permission.read == {"*":"allow","*.env":"deny","*.env.*":"deny"}' >/dev/null 2>&1
-  f_row "opencode: does not read .env files" "$((! $?))"
-  printf '%s' "$policy" | jq -e --arg s "$store/*" '.permission.external_directory == {"*":"deny",($s):"allow"}' >/dev/null 2>&1
-  f_row "opencode: outside the repository, reads the skill store at its real path only" "$((! $?))"
+  agent="$(awk 'p { print; exit } $0 == "--agent" { p = 1 }' "$FX/argv.witness")"
+  policy="$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness" | jq -c --arg a "$agent" '.agent[$a].permission')"
+  # An agent of its own: rules in the user's `build` agent outrank general ones.
+  [ -n "$agent" ] && [ "$agent" != build ] && printf '%s' "$policy" | jq -e '
+      (keys_unsorted[0] == "*") and .["*"] == "deny"
+      and ([to_entries[] | select(.value != "deny") | .key] | sort) == ["external_directory","glob","grep","list","read"]' >/dev/null 2>&1
+  f_row "opencode: runs as its own agent, which may only read, search and list" "$((! $?))"
+  printf '%s' "$policy" | jq -e --arg s "$store/*" '.external_directory == {"*":"deny",($s):"allow"}' >/dev/null 2>&1
+  f_row "opencode: outside its directory, reads the skill store at its real path only" "$((! $?))"
   grep -qx 'OPENCODE_DISABLE_PROJECT_CONFIG=1' "$FX/env.witness" && grep -qx 'OPENCODE_PURE=1' "$FX/env.witness"
   f_row "opencode: the repository's config, AGENTS.md and plugins are not loaded" "$((! $?))"
+  grep -qxF 'HAS=./dir/new file.txt' "$FX/env.witness"; f_row "opencode: gets the repository's files, uncommitted ones too" "$((! $?))"
+  grep -q '^CWD=' "$FX/env.witness" && ! grep -qE '^HAS=.*(link|\.ENV|\.env\.local)$' "$FX/env.witness"
+  f_row "opencode: gets no links and no .env files, in any case" "$((! $?))"
+  got="$(sed -n 's/^CWD=//p' "$FX/env.witness")"
+  [ -n "$got" ] && [ ! -e "$got" ]; f_row "opencode: its copy is gone after the run" "$((! $?))"
+  rm -rf "$FX/repo/dir" "$FX/repo/a.env.local"
   score_arm opencode "$FX/home-loop"
-  sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness" | jq -e '.permission.external_directory == {"*":"deny"}' >/dev/null 2>&1
+  sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness" | jq -e '[.agent[].permission.external_directory] == [{"*":"deny"}]' >/dev/null 2>&1
   f_row "opencode: a store that resolves to HOME is not allowed" "$((! $?))"
   REVIEWER_OPENCODE_MODEL=opencode-go/qwen3.8-max score_arm opencode "$FX/home-bare"
   case "$argv" in *"--model opencode-go/qwen3.8-max "*) f_row "opencode: another Qwen model can be chosen" 1 ;; *) f_row "opencode: another Qwen model can be chosen" 0 ;; esac

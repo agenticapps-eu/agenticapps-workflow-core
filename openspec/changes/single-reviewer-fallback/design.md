@@ -62,18 +62,24 @@ those are refused before it starts.
 `opencode-go/qwen*` and nothing else. The provider alone is no guarantee: OpenCode Go
 also sells Claude, GPT and Gemini.
 
-The arm was the only one of the four in the order whose write access this repository
-could close and had not. Rules in `OPENCODE_CONFIG_CONTENT` outrank every config file:
-everything denied, then read, glob and list allowed, `.env` files denied, and outside
-the repository only the skill store. `grep` stays denied: its rule sees the search
-pattern and not the file, so it would print lines of a `.env` file. `OPENCODE_DISABLE_PROJECT_CONFIG` and
-`OPENCODE_PURE` keep the repository's config, `AGENTS.md` and plugins out. Checked
-without a model through `opencode debug agent build --tool`, in a repository whose own
-config allows everything and ships a plugin: shell, write, edit and web are off, a read
-outside is refused, the plugin does not run.
+The arm could also write and run commands, which matters now that it is in the order. Its
+rules are passed in `OPENCODE_CONFIG_CONTENT`, for an agent of its own: everything denied,
+then read, glob, grep and list allowed, and outside its directory only the skill store.
+General rules are not enough, because the user's rules for the `build` agent outrank them.
+`OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_PURE` keep the repository's config,
+`AGENTS.md` and plugins out.
 
-One gap stays: OpenCode judges a read by the path it is given, so a link in the
-repository that leads outside is followed. Vibe and agy judge the target.
+OpenCode judges a path as it is written. It follows a link out of the repository, and on a
+disk that ignores case `.ENV` passes a rule against `.env`. So it works in a copy that has
+neither. The copy costs a few megabytes for the length of the run and leaves ignored files
+out as well.
+
+Checked without a model through `opencode debug agent --tool`, in a repository whose own
+config allows everything and ships a plugin, with a user config that allows everything:
+shell and write are off, reading, searching and listing outside are refused.
+
+Rejected: *deny rules for each link and `.env` file*. They were built first and fell to a
+different spelling of the name.
 
 ## D4. A used-up limit has its own exit code, 6
 

@@ -66,9 +66,10 @@ empty directory and gets the repository as a directory to read, so Vibe settings
 
 ## The `opencode` arm
 
-Needs `jq`. OpenCode may read and list files, in the repository and the skill store, but not
-read `.env` files, and it has no grep, which would print their lines. The repository's own OpenCode config, `AGENTS.md` and plugins are not
-loaded. A link in the repository that leads outside is followed.
+Needs `jq` and `tar`, and runs only in a git repository. OpenCode works in a temporary copy
+of the repository's files, committed or not, without ignored files, links and `.env`
+files. It may read, search and list there and in the skill store, nothing else. The
+repository's own OpenCode config, `AGENTS.md` and plugins are not loaded.
 
 ## The two properties this wrapper exists for
 

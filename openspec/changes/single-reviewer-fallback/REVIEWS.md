@@ -49,8 +49,10 @@ change's directory. Nobody else was needed.
 2. An automated security check of the commit: the OpenCode arm could write and run
    commands. Fixed with rules given in the environment, checked in a hostile repository.
 3. Second round, on the fix (22 878 bytes), REQUEST-CHANGES: `grep` printed lines of
-   `.env` files. Confirmed, `grep` is now denied.
+   `.env` files. Confirmed.
+4. A second security check: OpenCode followed links out of the repository, and the user's
+   own rules for its `build` agent could allow the shell again. Both confirmed. OpenCode
+   now has an agent of its own and works in a copy without links and `.env` files.
 
-Known and left: OpenCode follows a link in the repository that leads outside. The Codex
-and Claude arms are not read-only. A complete review by Qwen has not been seen, because
+Known and left: the Codex and Claude arms are not read-only. A complete review by Qwen has not been seen, because
 the OpenCode Go limit is used up until about 2027-01-03.
