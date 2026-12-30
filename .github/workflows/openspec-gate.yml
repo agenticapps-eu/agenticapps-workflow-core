@@ -191,6 +191,7 @@ jobs:
         run: |
           bash tools/flow-bind.test.sh
           bash tools/flow-scripts.test.sh
+          node --test tools/flow-opencode.test.mjs
           bash tools/flow-mail.test.sh
           bash tools/flow-mail-panel.test.sh
           command -v lua || sudo apt-get install -y -qq lua5.4

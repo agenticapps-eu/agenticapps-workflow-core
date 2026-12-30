@@ -33,10 +33,16 @@ both: whether a host has the workflow, and how many of the six OpenSpec skills.
 
 Vibe reads a project's `AGENTS.md` only in a trusted folder (`vibe --trust`).
 
-**No host gets a hook, and every host is treated identically.** There is
-deliberately no per-host branch anywhere in the binding path — the moment one
-exists, the second is cheap. There were three host hook implementations; they
-were removed, and why is below.
+**No host gets a gate hook, and skills are bound the same way for every host.**
+There is deliberately no per-host branch in that path — the moment one exists,
+the second is cheap. There were three host hook implementations; they were
+removed, and why is below.
+
+The flow hooks are the one exception (ADR-0034). They block nothing; they carry
+the epic, the lock and the database into a session. Claude Code and Codex get
+entries in their hook file. OpenCode has no hook file, so it gets one plugin,
+`~/.config/opencode/plugins/agenticapps-flow.js`, that calls the same scripts
+(ADR-0040). pi, omp and vibe have no flow hooks.
 
 ## The three places files live
 

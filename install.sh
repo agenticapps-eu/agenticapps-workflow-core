@@ -15,8 +15,9 @@
 # retired; it is not a property of what remains.
 #
 # IT WRITES ONE PIECE OF HOST CONFIGURATION: the flow session hooks, through
-# bind-flow.sh, which owns its two entries per file by exact command and nothing
-# else (ADR-0034). Otherwise a host gets skills. The enforcement floor is git
+# bind-flow.sh, which owns its entries per file by exact command and nothing
+# else (ADR-0034), and for OpenCode one plugin file of its own (ADR-0040).
+# Otherwise a host gets skills. The enforcement floor is git
 # and CI, which every host shares; the gate's per-host hook is not coming back.
 #
 # Tier 1 is git and bash. Nothing else may hard-fail the install.
@@ -278,7 +279,7 @@ do_check() {
   # The line above says a host has the workflow, which two hosts can share. The
   # openspec skills are per host, and the binder knows where each keeps them.
   "$OPSXBIND" --check
-  "$FLOWBIND" --check --host claude --host codex
+  "$FLOWBIND" --check --host claude --host codex --host opencode
   "$ROOT/reference-implementations/flow-mail/bind-flow-mail.sh" --check
   "$ROOT/reference-implementations/flow-overview/bind-flow-overview.sh" --check
 }

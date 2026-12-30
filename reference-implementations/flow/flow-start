@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.4.0
+# flow-version: 1.5.0
 #
 # flow-start — take up one change in a flow session.
 #
-#   flow-start [--repo R] [--ticket ID] [--host claude|codex] [--dry-run]
+#   flow-start [--repo R] [--ticket ID] [--host claude|codex|opencode] [--dry-run]
 #              [--here | --new-session] <change-id | ticket-id>
 #
 # 1. Finds the change's epic in the repo's Beads store (label change:<id>, or
@@ -43,11 +43,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$arg" ] || { echo "usage: flow-start [--repo R] [--ticket ID] [--here|--new-session] <change-id | ticket-id>" >&2; exit 2; }
-case "$host" in "" | claude | codex) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
-# flow-start binds and starts only claude and codex; any other host found is
-# treated as none.
+case "$host" in "" | claude | codex | opencode) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
+# Any other host found is treated as none.
 caller="$(flow_host)"
-case "$caller" in claude | codex) ;; *) caller="" ;; esac
+case "$caller" in claude | codex | opencode) ;; *) caller="" ;; esac
 host="${host:-$caller}"
 # The orchestrator a new session reports to: the agent in Orca that calls.
 orch=""; [ "$FLOW_TERM" = orca ] && [ -n "$caller" ] && orch="$FLOW_BLOCK"
@@ -217,7 +216,8 @@ flow_held "$repo" || { echo "flow-start: this took too long and another flow scr
 
 session=""
 if [ "$mode" = here ]; then
-  case "$host" in codex) session="${CODEX_THREAD_ID:-}" ;; claude) session="${CLAUDE_CODE_SESSION_ID:-}" ;; esac
+  case "$host" in codex) session="${CODEX_THREAD_ID:-}" ;; claude) session="${CLAUDE_CODE_SESSION_ID:-}" ;;
+    opencode) session="${FLOW_OPENCODE_SESSION:-}" ;; esac
 fi
 starting="" reports=""
 write_lock() {  # write_lock <block> <rex-session> <host>
@@ -245,7 +245,7 @@ if [ "$mode" = here ]; then
   echo "flow-start: $change is this session's change now (pane $label)."
   case "$host" in
     claude) echo "Next: EnterWorktree({path: \"$wtpath\"}), then work from epic $epic (flow-beads)." ;;
-    codex)  echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
+    codex | opencode) echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
             echo "bd needs BEADS_DIR=$store in front of every call." ;;
   esac
   [ -n "$dburl" ] && echo "DATABASE_URL for this change: $dburl (prefix the commands that need it)."
@@ -302,12 +302,13 @@ if [ "$FLOW_TERM" = orca ]; then
   case "$reports" in orca:pane:*) echo "This is a terminal: Orca tells you when the session reports, but not of the merge. Before you start a change that waits on this one, the user has to say that it merged." ;; esac
   exit 0
 fi
-envs=(env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u FLOW_CHANGE -u FLOW_EPIC
+envs=(env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u FLOW_OPENCODE_SESSION -u FLOW_CHANGE -u FLOW_EPIC
       FLOW_REPO="$repo" FLOW_CHANGE="$change" FLOW_EPIC="$epic" FLOW_MAIN="$main")
 [ -n "$dburl" ] && envs+=(DATABASE_URL="$dburl")
 case "$start" in
   claude) cmd=("${envs[@]}" claude -n "$change" "$prompt") ;;
   codex)  cmd=("${envs[@]}" codex -C "$wtpath" "$prompt") ;;
+  opencode) cmd=("${envs[@]}" opencode "$wtpath" --prompt "$prompt") ;;
 esac
 if [ "$have_rex" = 0 ]; then
   write_lock "" "" "$start"

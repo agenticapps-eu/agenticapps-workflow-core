@@ -358,10 +358,11 @@ The installer SHALL NOT create or modify any file a host reads as
 configuration, with one exception: it SHALL call
 `reference-implementations/flow/bind-flow.sh` once with the requested hosts.
 That binder may write the flow SessionStart, SessionEnd, UserPromptSubmit and
-Stop groups into `~/.claude/settings.json` and `~/.codex/hooks.json`, and nothing
-else (ADR-0034, ADR-0036, ADR-0037). Apart from that call, a host receives skill bindings and nothing
-else. `install.sh --check` SHALL call the binder's `--check`, which writes
-nothing.
+Stop groups into `~/.claude/settings.json` and `~/.codex/hooks.json`, and the plugin
+file `~/.config/opencode/plugins/agenticapps-flow.js`, and nothing
+else (ADR-0034, ADR-0036, ADR-0037, ADR-0040). Apart from that call, a host receives skill bindings and nothing
+else. `install.sh --check` SHALL call the binder's `--check` for `claude`, `codex` and
+`opencode`, which writes nothing.
 
 The installer SHALL also call
 `reference-implementations/flow-mail/bind-flow-mail.sh` once, directly after

@@ -19,8 +19,8 @@ SessionEnd group, one UserPromptSubmit group (ADR-0036) and one Stop group
 (ADR-0037), of the form stated in the design, without a `matcher`. Each command SHALL be
 `$HOME/.agenticapps/bin/flow-session-<start|end|prompt|stop> --host <h>`. The Codex
 SessionEnd handler and all UserPromptSubmit and Stop handlers SHALL carry
-`"timeout": 3`. For `opencode`, `pi` and `omp`
-it SHALL report "no flow adapter", SHALL write no host configuration, and SHALL
+`"timeout": 3`. For `opencode` it SHALL install the plugin file of the requirement
+below. For every other host it SHALL report "no flow adapter", SHALL write no host configuration, and SHALL
 NOT fail. It SHALL print every file it wrote, or "no host configuration
 written".
 
@@ -140,4 +140,33 @@ print "flow hooks not bound: jq is missing", and exit 0.
 
 - **WHEN** `jq` is not on PATH
 - **THEN** no host file SHALL change and the binder SHALL exit 0
+
+### Requirement: OpenCode gets one plugin file
+
+For `opencode` the binder SHALL install
+`~/.config/opencode/plugins/agenticapps-flow.js` through the shared installer, and SHALL
+leave nothing else behind under `~/.config/opencode`. The file is the binder's when it
+carries a `flow-version` marker. A file of that name without the marker SHALL be left
+unchanged, reported, and make binding exit 1. `--check` SHALL report the plugin as
+present, missing, different or not ours. `--remove` SHALL delete it only when it is the
+binder's, and SHALL otherwise leave it, say so and exit 0. Without `jq` the plugin
+SHALL NOT be installed, because the hooks need it.
+
+#### Scenario: OpenCode is bound
+
+- **WHEN** `bind-flow.sh --host opencode` runs in a home with other plugins and an
+  `opencode.json`
+- **THEN** the plugin file SHALL be there and every other file SHALL be unchanged
+- **AND** a second run SHALL change nothing
+
+#### Scenario: A foreign file of that name
+
+- **WHEN** the file exists without the marker
+- **THEN** binding SHALL leave it, name it and exit 1
+- **AND** `--check` SHALL report it as not ours, and `--remove` SHALL leave it
+
+#### Scenario: Remove
+
+- **WHEN** the binder binds and then removes
+- **THEN** the plugin file SHALL be gone and the other plugins SHALL be unchanged
 

@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**OpenCode can carry a flow change.** An OpenCode session now sees its change's epic,
+takes and releases the lock, and has `BEADS_DIR` and the change's `DATABASE_URL` in
+every command. `flow-start` recognises it and starts it in Rex and Orca. It works through
+one plugin file that `install.sh` puts into `~/.config/opencode/plugins/`. Claude Code
+and Codex are unchanged. No model is named at the start yet. Conformance impact for
+hosts: none.
+
 **The workflow skill limits test runs.** `agentic-apps-workflow` 4.5.0: during RED
 and GREEN only the tests for the change, the full suite once at the end, no repeat
 of a passing run while nothing it depends on has changed, unless a gate asks for its

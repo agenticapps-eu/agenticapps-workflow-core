@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.0
+# flow-version: 1.2.0
 #
-# flow-session-prompt --host <claude|codex> — UserPromptSubmit hook for flow.
+# flow-session-prompt --host <claude|codex|opencode> — UserPromptSubmit hook for flow.
 #
 # Reads cwd and session_id from the hook payload on stdin. In a repository with
 # a store under ~/.beads-stores/<repo>, prints `flow-mail notify --new` for the
@@ -16,7 +16,7 @@ host=""
 while [ $# -gt 0 ]; do
   case "$1" in --host) host="${2:-}"; shift; [ $# -gt 0 ] && shift ;; *) shift ;; esac
 done
-case "$host" in claude | codex) ;; *) exit 0 ;; esac
+case "$host" in claude | codex | opencode) ;; *) exit 0 ;; esac
 command -v jq >/dev/null 2>&1 || exit 0
 input="$(cat 2>/dev/null || true)"
 printf '%s' "$input" 2>/dev/null | overview prompt "$host"
