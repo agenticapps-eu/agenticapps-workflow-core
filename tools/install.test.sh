@@ -500,14 +500,14 @@ echo "install.sh — task 1.6: the budget"
 # Executable lines: neither comments nor blanks. Heredoc bodies count, because
 # an operator reading the file to decide whether to trust it reads those too.
 if [ ! -f "$INSTALL" ]; then
-  bad "install.sh is at most 223 executable lines" "install.sh does not exist yet"
+  bad "install.sh is at most 225 executable lines" "install.sh does not exist yet"
 else
   n="$(grep -cvE '^[[:space:]]*(#|$)' "$INSTALL")"
-  if [ "$n" -le 223 ]; then
-    ok "install.sh is at most 223 executable lines ($n)"
+  if [ "$n" -le 225 ]; then
+    ok "install.sh is at most 225 executable lines ($n)"
   else
-    bad "install.sh is at most 223 executable lines" \
-        "counted $n, budget is 223, overage $((n - 223))" \
+    bad "install.sh is at most 225 executable lines" \
+        "counted $n, budget is 225, overage $((n - 225))" \
         "the spec fixes what may be deferred and in what order — do not drop a mode"
   fi
 fi
@@ -1174,7 +1174,68 @@ else
 fi
 finish_case
 
+bind_case "vibe shares ~/.agents/skills with omp and keeps its openspec skills to itself"
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh OPSXBIND 0
+host_exec omp; host_exec vibe
+mkdir -p "$CASE_HOME/.vibe"; printf 'mine\n' > "$CASE_HOME/.vibe/AGENTS.md"
+run_install --host auto
+if ! require_ran; then :
+elif [ "$RUN_RC" -ne 0 ]; then
+  bad "$CASE_NAME" "exit $RUN_RC" "$(printf '%s' "$RUN_OUT" | grep SKIPPED)"
+elif [ "$(printf '%s' "$RUN_OUT" | grep -c '\.agents/skills (read by omp, vibe)')" -ne 1 ]; then
+  bad "$CASE_NAME" "the shared directory was not reported once for both" "$(printf '%s' "$RUN_OUT" | grep agents)"
+elif [ ! -L "$CASE_HOME/.agents/skills/agentic-apps-workflow" ]; then
+  bad "$CASE_NAME" "the workflow skill was not bound"
+elif [ "$(ls -A "$CASE_HOME/.vibe")" != AGENTS.md ] || [ "$(cat "$CASE_HOME/.vibe/AGENTS.md")" != mine ]; then
+  bad "$CASE_NAME" "install.sh itself wrote under ~/.vibe" "$(ls -A "$CASE_HOME/.vibe")"
+elif ! calls | grep '^OPSXBIND' | grep -q -- '--host vibe'; then
+  bad "$CASE_NAME" "vibe was not named to the openspec binder" "$(calls | grep '^OPSXBIND')"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+bind_case "a ~/.vibe directory without the executable is not a detected host"
+host_exec claude; mkdir -p "$CASE_HOME/.vibe/skills"
+PATH_OVERRIDE="$CASE_BIN:$(farm_without vibe)"
+run_install --host auto
+if ! require_ran; then :
+elif [ "$RUN_RC" -ne 0 ] || ! printf '%s' "$RUN_OUT" | grep '^detected hosts' | grep -q claude; then
+  bad "$CASE_NAME" "exit $RUN_RC, or detection did not run" "$(printf '%s' "$RUN_OUT" | tail -4)"
+elif printf '%s' "$RUN_OUT" | grep '^detected hosts' | grep -q vibe || [ -n "$(ls -A "$CASE_HOME/.vibe/skills")" ]; then
+  bad "$CASE_NAME" "vibe was bound on the evidence of a directory" "$(printf '%s' "$RUN_OUT" | grep '^detected')"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
+bind_case "vibe alone gets the workflow's and the openspec skills, none of them twice"
+run_install --host vibe
+if ! require_ran; then :
+elif [ "$RUN_RC" -ne 0 ] || [ ! -L "$CASE_HOME/.agents/skills/agentic-apps-workflow" ] || [ ! -L "$CASE_HOME/.vibe/skills/openspec-propose" ]; then
+  bad "$CASE_NAME" "exit $RUN_RC, or not everything was bound for vibe" "$(printf '%s' "$RUN_OUT" | tail -4)"
+elif [ -n "$(ls "$CASE_HOME/.agents/skills" "$CASE_HOME/.vibe/skills" | grep -v ':$' | grep . | sort | uniq -d)" ]; then
+  bad "$CASE_NAME" "a skill is bound into both directories"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
+
 # ── Check mode ─────────────────────────────────────────────────────────────
+
+new_case "--check names vibe and asks the openspec binder about every host"
+new_core
+stub_helper reference-implementations/openspec-tools/bind-openspec-tools.sh OPSXBIND 0
+run_install --check
+if ! require_ran; then :
+elif ! printf '%s' "$RUN_OUT" | grep -q '^  vibe not bound'; then
+  bad "$CASE_NAME" "the check did not name vibe" "$(printf '%s' "$RUN_OUT" | grep bound)"
+elif [ "$(calls | grep '^OPSXBIND' | sed 's/ *$//')" != "OPSXBIND --check" ]; then
+  bad "$CASE_NAME" "expected one plain --check call" "$(calls | grep '^OPSXBIND')"
+else
+  ok "$CASE_NAME"
+fi
+finish_case
 
 GATE_SRC="$ROOT/reference-implementations/openspec-change-gate/openspec-change-gate.sh"
 checkout_version() { grep -m1 -oE "$1: *[0-9]+\.[0-9]+\.[0-9]+" "$2" | awk '{print $2}'; }

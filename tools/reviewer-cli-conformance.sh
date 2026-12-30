@@ -230,6 +230,7 @@ score_one() {
   run_row "vendor without prompt file -> 3" 3 claude
   run_row "missing prompt file -> 3"       3 claude "$FX/nope.txt"
   run_row "unknown vendor -> 5"            5 nosuchvendor "$FX/prompt.txt"
+  run_row "vibe is a host, not a reviewer -> 5" 5 vibe "$FX/prompt.txt"
 
   echo "  ── B. Vendor arms ──"
   local v

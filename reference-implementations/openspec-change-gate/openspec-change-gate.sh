@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-version: 2.2.0
+# gate-version: 2.3.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -7,6 +7,7 @@
 # a host still vendoring an older copy silently republishes it over a newer one
 # and reverts the fix for every agent on the machine. Installers MUST refuse to
 # overwrite a higher version. Bump this whenever the gate's behaviour changes.
+#   2.3.0 — `vibe` is an implementing host. Nothing that passed 2.2.0 fails.
 #   2.2.0 — the instruction-file pair admits THE POINTER: a `CLAUDE.md` that is
 #           exactly `@AGENTS.md`, optionally followed by one newline, passes
 #           beside any `AGENTS.md` (claude-md-pointer). It holds no
@@ -437,7 +438,7 @@ trailer_status() { # $1 = change dir ; prints ok|<reason>
   # set alone: `pi` is a host with no reviewer arm, and validating against the
   # reviewer set would read every pi-authored artifact as malformed — zero
   # reviewers, permanently blocked, for one of the four hosts.
-  printf '%s' "$host" | LC_ALL=C grep -qE '^(claude|codex|gemini|opencode|pi)(,(claude|codex|gemini|opencode|pi))*$' \
+  printf '%s' "$host" | LC_ALL=C grep -qE '^(claude|codex|gemini|opencode|pi|vibe)(,(claude|codex|gemini|opencode|pi|vibe))*$' \
     || { echo "trailer-bad-host"; return; }
 
   local now

@@ -13,7 +13,7 @@ satisfies.
 ## Why this exists
 
 **This repository is the only implementation.** Every host — Claude Code, Codex
-CLI, opencode, pi — resolves its behaviour from here: `install.sh` publishes the
+CLI, opencode, pi, omp, Mistral Vibe — resolves its behaviour from here: `install.sh` publishes the
 executables to `~/.agenticapps/bin/` and symlinks the skills into each host's
 directory. There is no per-host copy to keep in step.
 
