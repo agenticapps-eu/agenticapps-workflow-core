@@ -449,8 +449,8 @@ SLOW
   policy="$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness")"
   printf '%s' "$policy" | jq -e '.permission
       | (keys_unsorted[0] == "*") and .["*"] == "deny"
-      and ([to_entries[] | select(.key != "*" and .value != "deny") | .key] | sort) == ["external_directory","glob","grep","list","read"]' >/dev/null 2>&1
-  f_row "opencode: may only read, search and list" "$((! $?))"
+      and ([to_entries[] | select(.key != "*" and .value != "deny") | .key] | sort) == ["external_directory","glob","list","read"]' >/dev/null 2>&1
+  f_row "opencode: may only read and list, not grep, which would print .env lines" "$((! $?))"
   printf '%s' "$policy" | jq -e '.permission.read == {"*":"allow","*.env":"deny","*.env.*":"deny"}' >/dev/null 2>&1
   f_row "opencode: does not read .env files" "$((! $?))"
   printf '%s' "$policy" | jq -e --arg s "$store/*" '.permission.external_directory == {"*":"deny",($s):"allow"}' >/dev/null 2>&1

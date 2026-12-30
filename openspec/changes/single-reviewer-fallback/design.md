@@ -64,8 +64,9 @@ also sells Claude, GPT and Gemini.
 
 The arm was the only one of the four in the order whose write access this repository
 could close and had not. Rules in `OPENCODE_CONFIG_CONTENT` outrank every config file:
-everything denied, then read, search and list allowed, `.env` files denied, and outside
-the repository only the skill store. `OPENCODE_DISABLE_PROJECT_CONFIG` and
+everything denied, then read, glob and list allowed, `.env` files denied, and outside
+the repository only the skill store. `grep` stays denied: its rule sees the search
+pattern and not the file, so it would print lines of a `.env` file. `OPENCODE_DISABLE_PROJECT_CONFIG` and
 `OPENCODE_PURE` keep the repository's config, `AGENTS.md` and plugins out. Checked
 without a model through `opencode debug agent build --tool`, in a repository whose own
 config allows everything and ships a plugin: shell, write, edit and web are off, a read

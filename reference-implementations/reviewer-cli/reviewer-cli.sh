@@ -291,9 +291,10 @@ case "$vendor" in
     # debug agent --tool`. Rules given in the environment outrank every config
     # file. The repository's own config, AGENTS.md and plugins are not loaded.
     # OpenCode judges a read by the path it is given, so a link in the repository
-    # that leads outside is still followed.
+    # that leads outside is still followed. No grep: its rule sees the search
+    # pattern, not the file, so it would print lines of a .env file.
     opencode_rules="$(jq -nc --arg store "$(skill_store_path)" '{permission: {
-        "*": "deny", glob: "allow", grep: "allow", list: "allow",
+        "*": "deny", glob: "allow", list: "allow",
         read: {"*": "allow", "*.env": "deny", "*.env.*": "deny"},
         external_directory: ({"*": "deny"} + (if $store == "" then {} else {($store + "/*"): "allow"} end))
       }}')" || die "could not build the opencode rules"

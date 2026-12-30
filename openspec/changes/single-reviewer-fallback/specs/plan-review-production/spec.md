@@ -106,10 +106,12 @@ change Vibe's settings. A run that returns no text SHALL exit non-zero.
 
 The reviewer wrapper SHALL pass OpenCode a model that starts with `opencode-go/qwen` on
 every run and SHALL refuse any other before OpenCode starts. It SHALL NOT fall back to
-another provider or to a free model. It SHALL allow OpenCode to read, search and list
-only, SHALL deny `.env` files and every path outside the repository except the shared
-skill store, under the conditions the `gemini` arm sets for that store, and SHALL keep the
-repository's OpenCode config, instruction files and plugins from loading.
+another provider or to a free model. It SHALL allow OpenCode only to
+read files and to list them, SHALL deny the content of `.env` files, and SHALL deny every
+path outside the repository except the shared skill store, under the conditions the
+`gemini` arm sets for that store. A link inside the repository counts as a path inside it,
+wherever it leads, because OpenCode judges the path it is given. The wrapper SHALL keep
+the repository's OpenCode config, instruction files and plugins from loading.
 
 #### Scenario: An OpenCode review is requested
 
