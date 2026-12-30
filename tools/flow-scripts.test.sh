@@ -722,6 +722,26 @@ DETAIL="$OUT"; check "after the merge: epic closed, record merged" test "$(jq -r
 unset FAKE_GH_PR; rm "$R"; echo "$before" > "$L"; : > "$FAKE_LOG"; CWD="$d" run flow-done --blocked
 DETAIL="$OUT"; check "--blocked: released without asking GitHub" test "$RC" = 0 -a ! -e "$L" -a "$(grep -c '^gh ' "$FAKE_LOG")" = 0
 
+echo "S2. flow-done asks in the repository of origin (flow-done-origin-repo)"
+fresh v1; host_is claude; epic e1 one
+wt -C "$MAIN" switch --create one >/dev/null; d="$H/worktrees/v1/one"; L="$STATE/v1/one.json"; R="$STATE/v1/done/one.json"
+git -C "$d" push -q origin one 2>/dev/null
+git -C "$MAIN" remote add upstream "$H/other.git"; git -C "$MAIN" config remote.upstream.gh-resolved base
+mkdir -p "$STATE/v1"; jq -n --arg wt "$d" '{block:"", epic:"e1", branch:"one", worktree:$wt}' > "$L"; before="$(cat "$L")"
+pr() { jq -nc --argjson n "$1" --arg s "$2" '{number:$n, state:$s, mergeCommit:(if $s == "MERGED" then {oid:"abcdef1234"} else null end), autoMergeRequest:null, url:"u"}'; }
+FAKE_GH_UPSTREAM_PR="$(pr 9 MERGED)"; export FAKE_GH_UPSTREAM_PR
+CWD="$d" run flow-done; DETAIL="$OUT"; check "only upstream has a PR of that name: no PR, lock kept" test "$(held; echo $?)" = 0 -a -n "$(grep 'no PR for one' <<<"$OUT")"
+FAKE_GH_PR="$(pr 7 OPEN)"; export FAKE_GH_PR; CWD="$d" run flow-done --no-wait
+DETAIL="$OUT"; check "upstream's is merged, origin's is open: origin's counts, the epic stays open" test -n "$(grep '#7 is open' <<<"$OUT")" -a "$(jq -r '.[0].status' "$FAKE_BD_DB")" = open
+FAKE_GH_PR="$(pr 7 MERGED)"; FAKE_GH_UPSTREAM_PR="$(pr 9 CLOSED)"; : > "$FAKE_LOG"
+printf '#!/bin/sh\n' > "$H/stubs/sleep"; chmod 755 "$H/stubs/sleep"
+OUT="$(cd "$d" && FLOW_DONE_DETACHED=1 FLOW_REPO=v1 FLOW_CHANGE=one FLOW_EPIC=e1 FLOW_MAIN="$MAIN" "$H/.agenticapps/bin/flow-done" --max-wait 1 2>&1)"; rm "$H/stubs/sleep"
+DETAIL="$OUT$(grep '^gh ' "$FAKE_LOG")"; check "the background process: both questions name origin" test "$(grep -c '^gh ' "$FAKE_LOG")" = 2 -a "$(grep '^gh ' "$FAKE_LOG" | grep -cF -- "-R $ORIGIN ")" = 2
+DETAIL="$OUT"; check "the background process: closed with origin's PR" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = closed -a -n "$(grep '#7 merged' <<<"$OUT")"
+unset FAKE_GH_PR; FAKE_GH_UPSTREAM_PR="$(pr 9 MERGED)"; echo "$before" > "$L"; rm -f "$R"; git -C "$MAIN" config --unset remote.origin.url
+CWD="$d" run flow-done; DETAIL="$OUT"; check "origin without a URL: GitHub not asked elsewhere, lock kept" test "$(held; echo $?)" = 0 -a -n "$(grep 'could not ask GitHub' <<<"$OUT")"
+unset FAKE_GH_UPSTREAM_PR
+
 echo "U. flow-done reports the true state (flow-done-report-true-state)"
 kid() { jq --arg id "$1" --arg l "$2" '. + [{id:$id, title:"k", type:"task", status:"open", labels:[$l], parent:"e1"}]' \
   "$FAKE_BD_DB" > "$FAKE_BD_DB.t" && mv "$FAKE_BD_DB.t" "$FAKE_BD_DB"; }

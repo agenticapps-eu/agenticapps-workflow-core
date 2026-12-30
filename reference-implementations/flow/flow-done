@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.2.1
+# flow-version: 1.2.2
 #
 # flow-done — the last step of a change in a flow session.
 #
@@ -11,8 +11,8 @@
 # to report first (or its review is requested). The session stays open. It:
 #   1. refuses while the worktree has uncommitted or unpushed work, and notes
 #      that on the epic;
-#   2. asks GitHub for the PR, and without one keeps the lock and exits 1. Then it
-#      releases the change's lock and writes a done record
+#   2. asks GitHub for the PR in the repository of origin, and without one keeps the
+#      lock and exits 1. Then it releases the change's lock and writes a done record
 #      (~/.local/state/flow/<repo>/done/<change>.json), or keeps the one of an
 #      earlier run;
 #   3. merged PR: closes the epic with the PR and its squash commit, or says why
@@ -49,6 +49,8 @@ main="${FLOW_MAIN:-$(repo_main "$wtpath")}"
 repo="${FLOW_REPO:-$(basename "$main")}"
 export BEADS_DIR="$FLOW_STORES/$repo"
 branch="$(git branch --show-current)"
+# gh would take another remote that is its base; an empty -R would let it, so gh refuses this text instead.
+origin="$(git remote get-url origin 2>/dev/null)"; origin="${origin:-origin has no URL}"
 if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
   change="$FLOW_CHANGE" epic="$FLOW_EPIC"
 else
@@ -107,7 +109,7 @@ if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
   state=OPEN deadline=$(($(date +%s) + wait_min * 60))
   while [ "$state" = OPEN ] && [ "$(date +%s)" -lt "$deadline" ]; do
     sleep 60
-    pr="$(gh pr view "$branch" --json number,state,mergeCommit 2>/dev/null)" && state="$(printf '%s' "$pr" | jq -r .state)"
+    pr="$(gh pr view "$branch" -R "$origin" --json number,state,mergeCommit 2>/dev/null)" && state="$(printf '%s' "$pr" | jq -r .state)"
   done
 fi
 
@@ -133,7 +135,7 @@ fi
 
 # 2. No PR, no release: the change would be free and recorded as done with its work open.
 err="$(mktemp)"; trap 'rm -f "$err"' EXIT
-if ! pr="$(gh pr view "$branch" --json number,state,mergeCommit,autoMergeRequest,url 2>"$err")" ||
+if ! pr="$(gh pr view "$branch" -R "$origin" --json number,state,mergeCommit,autoMergeRequest,url 2>"$err")" ||
   ! printf '%s' "$pr" | jq -e '.number and .state' >/dev/null 2>&1; then
   why="$(head -c 600 "$err" | head -5 | tr -d '\000-\010\013-\037\177')"
   kept=""; [ ! -f "$lock" ] || kept=" The lock is kept."

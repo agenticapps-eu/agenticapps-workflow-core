@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`flow-done` looks for the PR in the repository of `origin`.** With a second remote that
+`gh` takes as its base, it asked in that repository: a merged PR was not found, and a PR
+from a branch of the same name there could close the epic. Conformance impact for hosts:
+none.
+
 **A clean-up keeps a worktree while any session is open in it.** `flow-cleanup` removed
 the worktree of a merged change from under a session opened there without `flow-start`.
 It now asks Orca and Rex where their sessions are and keeps such a worktree until the

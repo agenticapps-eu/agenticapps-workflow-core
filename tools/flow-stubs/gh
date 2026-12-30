@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-# Test stub for `gh pr view <branch> --json …`: prints $FAKE_GH_PR, or fails
-# with $FAKE_GH_ERR, or with gh's own text for a branch without a PR.
+# Test stub for `gh pr view <branch> [-R <repo>] --json …`: prints $FAKE_GH_PR, or
+# fails with $FAKE_GH_ERR, or with gh's own text for a branch without a PR. Without a
+# repository it takes the remote upstream when that is marked as the base, as gh
+# does; the PR there is $FAKE_GH_UPSTREAM_PR.
 echo "gh $*" >> "${FAKE_LOG:-/dev/null}"
-[ -n "${FAKE_GH_PR:-}" ] || { printf '%s\n' "${FAKE_GH_ERR:-no pull requests found for branch \"$3\"}" >&2; exit 1; }
-printf '%s\n' "$FAKE_GH_PR"
+branch="${3:-}" repo=""
+while [ $# -gt 0 ]; do [ "$1" != -R ] || repo="${2:-}"; shift; done
+up="$(git config remote.upstream.url)"
+[ -n "$repo" ] || [ "$(git config remote.upstream.gh-resolved)" != base ] || repo="$up"
+case "$repo" in "" | */*) ;; *) echo "expected the \"[HOST/]OWNER/REPO\" format, got \"$repo\"" >&2; exit 1 ;; esac
+pr="${FAKE_GH_PR:-}"; [ -z "$up" ] || [ "$repo" != "$up" ] || pr="${FAKE_GH_UPSTREAM_PR:-}"
+[ -n "$pr" ] || { printf '%s\n' "${FAKE_GH_ERR:-no pull requests found for branch \"$branch\"}" >&2; exit 1; }
+printf '%s\n' "$pr"
