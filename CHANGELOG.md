@@ -27,6 +27,12 @@ one plugin file that `install.sh` puts into `~/.config/opencode/plugins/`. Claud
 and Codex are unchanged. No model is named at the start yet. Conformance impact for
 hosts: none.
 
+**The workflow skill limits test runs.** `agentic-apps-workflow` 4.5.0: during RED
+and GREEN only the tests for the change, the full suite once at the end, no repeat
+of a passing run while nothing it depends on has changed, unless a gate asks for its
+own. Migrations, security changes and hard-to-reproduce bugs have no upper limit.
+TDD, gates and reviews stay as they are. Conformance impact for hosts: none.
+
 **Mistral Vibe is a host of the workflow.** `install.sh --host vibe` binds the
 workflow's skills into `~/.agents/skills`, shared with omp, and the OpenSpec skills
 into `~/.vibe/skills`. `run-plan-review.sh` 1.4.0 and `openspec-change-gate.sh`
