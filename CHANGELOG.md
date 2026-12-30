@@ -26,6 +26,13 @@ It now asks Orca and Rex where their sessions are and keeps such a worktree unti
 last one has ended. When one of the two does not answer, nothing is removed. It also
 finds Rex when `rex` is not on PATH. Conformance impact for hosts: none.
 
+**A plan review made by the skill is one the gate can verify.** `openspec-change-review`
+2.2.0 has the agent run `run-plan-review.sh` instead of writing `REVIEWS.md` by hand
+without a trailer, and says that the resolution goes above the trailer.
+`agentic-apps-workflow` 4.7.0 sends designs from `brainstorming` to the change directory
+and is shorter about unprefixed names and the two gates without a skill. No gate changes.
+Conformance impact for hosts: none.
+
 **The epic decides about merging.** A session that `flow-start --new-session` starts was
 told to set its PR to auto-merge even when the change's epic says not to merge or to
 report first. Now the epic wins: the PR stays open and the session reports it. Without

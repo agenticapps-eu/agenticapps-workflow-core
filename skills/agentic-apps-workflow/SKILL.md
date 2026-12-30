@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.6.0
+version: 4.7.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -125,20 +125,14 @@ it.** Never vendor a copy into a project or into core; bind the installed one.
 If a gate's skill is absent, say so and continue — a missing upstream tool is
 reported, never silently skipped and never a block.
 
-**Name them unprefixed, as written above.** The six discipline skills come from
-`superpowers`, which on one host arrived as a plugin and was addressable as
-`superpowers:test-driven-development`. That prefix is a fact about one host's
-packaging, not part of any skill's name, and a table written in it produced a
-failed lookup on every host that installs the same skills a different way.
-`install.sh` now binds one checkout into all of them, so the plain name resolves
-everywhere and is the only name that does.
+**Name them unprefixed, as written above.** A prefix such as
+`superpowers:test-driven-development` belongs to one host's packaging and fails to
+resolve on the others. `install.sh` binds the plain name on every host.
 
 **Two conditional gates carry no skill, deliberately.** `database-security` and
-`design` are still defined in §02 — this workflow just binds nothing to them.
-`database-sentinel` was removed from every host, and `impeccable` is installed
-everywhere but invoked **on demand** rather than fired automatically on any UI
-change. Nothing blocks branch close on either any more (ADR-0030, superseding
-ADR-0011 and ADR-0012). Bind a skill to either gate if you want it back.
+`design` are defined in §02, but this workflow binds nothing to them and nothing
+blocks branch close on either (ADR-0030). `impeccable` is available on demand. Bind a
+skill to either gate if you want it back.
 
 ## Test runs
 
@@ -187,6 +181,10 @@ change's `design.md`. Small and Tiny changes need neither.
 
 **What.** A paragraph is enough: context, decision, why. It always names at least
 one rejected alternative. Code-review reports a record without one as incomplete.
+
+**Designs belong to their change.** A design that a bound skill writes goes into
+`openspec/changes/<id>/`, as its `design.md`. `brainstorming` defaults to
+`docs/superpowers/specs/`; do not create that directory.
 
 **Glossary.** `CONTEXT.md` at the repository root is the domain glossary: terms
 and meanings, never implementation. Use its words in names, specs, tasks and
