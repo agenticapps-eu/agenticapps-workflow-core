@@ -60,6 +60,6 @@ One round; the delta changed after it.
 codex, on 2 569 bytes: the diff against `origin/main` without `openspec/` (left out:
 this change's directory). It received all of it and read both rule sets. One
 finding, medium: "do not repeat a passing run" and the run that
-`finishing-a-development-branch` asks for contradict each other. Taken up: the skill
-now says that the full run of step 5 counts there while nothing changed. No security
-finding.
+`finishing-a-development-branch` asks for contradict each other. Taken up the
+other way round than proposed: a gate whose skill asks for a run of its own still gets
+it, because this change alters no gate. No security finding.

@@ -1,7 +1,9 @@
-# test-runs
+# test-runs Specification
 
-## ADDED Requirements
-
+## Purpose
+How much a session tests and how often, so that it does not repeat runs that show
+nothing new, without losing a RED, a GREEN or a gate.
+## Requirements
 ### Requirement: A session runs the tests that can tell it something new
 
 The workflow skill SHALL tell a session how much to test and how often:
@@ -14,8 +16,7 @@ The workflow skill SHALL tell a session how much to test and how often:
   can notice needs no run.
 - A passing run SHALL NOT be repeated unless something it depends on has changed
   since: code, tests, test data, configuration, dependencies or environment.
-  Until then the full run at verification, with its output read in the same
-  session, SHALL also count as the test run that branch close asks for.
+  A gate whose skill asks for a run of its own SHALL still get it.
 - Benchmarks only for performance work, before and after the change.
 
 For migrations, security changes and hard-to-reproduce bugs the skill SHALL set no
@@ -52,11 +53,16 @@ canonical block of spec section 11.
 - **WHEN** a change touches only text that no test reads
 - **THEN** no test run is needed for it
 
-#### Scenario: Nothing changed since the full run
+#### Scenario: Nothing changed since a passing run
 
-- **WHEN** the full suite passed at verification and nothing it depends on
-  has changed
-- **THEN** branch close relies on that run and does not repeat it
+- **WHEN** a run passed, nothing it depends on has changed and no gate asks for a
+  run of its own
+- **THEN** the session does not repeat it
+
+#### Scenario: Branch close asks for the suite
+
+- **WHEN** the skill of the branch-close gate asks for a full run
+- **THEN** the session runs it, also when the run at verification passed
 
 #### Scenario: Performance work
 
@@ -73,3 +79,4 @@ canonical block of spec section 11.
 
 - **WHEN** a session works on a bug that appears only in some runs
 - **THEN** it may repeat a passing test as often as it needs
+

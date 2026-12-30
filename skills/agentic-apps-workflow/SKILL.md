@@ -153,9 +153,7 @@ Test enough to know, not more:
   in a README, needs no run.
 - **Passing runs:** do not repeat one unless something it depends on has changed
   since: code, tests, test data, configuration, dependencies or environment.
-  Until then the full run of step 5, with its output read in this session, is also
-  the test run that `finishing-a-development-branch` asks for. The other checks of
-  that skill stay.
+  A gate whose skill asks for a run of its own still gets it.
 - **Benchmarks:** only for performance work, before and after the change.
 - **Migrations, security changes and hard-to-reproduce bugs:** check as much as
   you need, on top of the runs above.

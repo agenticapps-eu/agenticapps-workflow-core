@@ -22,9 +22,9 @@ Each entry below names the conformance impact for host implementers.
 
 **The workflow skill limits test runs.** `agentic-apps-workflow` 4.5.0: during RED
 and GREEN only the tests for the change, the full suite once at the end, no repeat
-of a passing run while nothing it depends on has changed. Migrations, security
-changes and hard-to-reproduce bugs have no upper limit. TDD, gates and reviews stay
-as they are. Conformance impact for hosts: none.
+of a passing run while nothing it depends on has changed, unless a gate asks for its
+own. Migrations, security changes and hard-to-reproduce bugs have no upper limit.
+TDD, gates and reviews stay as they are. Conformance impact for hosts: none.
 
 **The worktree of a merged change goes by itself.** It stayed until somebody ran
 `flow-cleanup`, because the session is still open when its PR merges and nothing
