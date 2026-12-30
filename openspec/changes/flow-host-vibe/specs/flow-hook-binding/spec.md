@@ -34,8 +34,9 @@ written".
 For `vibe` the binder SHALL install `plugin.json` and `ai.mistral.vibe/hooks.toml` in
 `~/.vibe/plugins/agenticapps-flow/` and SHALL write nothing else under `~/.vibe`. The
 hooks SHALL call `$HOME/.agenticapps/bin/flow-vibe-hook` for `session_start`, for
-`pre_agent` of the main agent and for `session_end`. The directory is the binder's when it
-is no symlink and its `hooks.toml` carries a `flow-version` marker. One that is not SHALL
+`pre_agent` of the main agent and for `session_end`. The directory is the binder's when
+neither it, nor `ai.mistral.vibe`, nor one of the two files is a symlink and its
+`hooks.toml` carries a `flow-version` marker. One that is not SHALL
 be left unchanged, reported, and make binding exit 1. An installed newer version SHALL
 stay. `--check` SHALL report the plugin as present, missing, different or not ours.
 `--remove` SHALL delete the two files only when the directory is the binder's, then the
@@ -51,8 +52,10 @@ directories if they are empty, and SHALL otherwise leave it, say so and exit 0. 
 
 #### Scenario: A foreign directory of that name
 
-- **WHEN** the directory exists and its `hooks.toml` has no marker, or it is a symlink
+- **WHEN** the directory exists and its `hooks.toml` has no marker, or it, its
+  `ai.mistral.vibe` or one of the two files is a symlink
 - **THEN** binding SHALL leave it, name it and exit 1
+- **AND** the target of the symlink SHALL be unchanged
 - **AND** `--check` SHALL report it as not ours, and `--remove` SHALL leave it
 
 #### Scenario: Remove

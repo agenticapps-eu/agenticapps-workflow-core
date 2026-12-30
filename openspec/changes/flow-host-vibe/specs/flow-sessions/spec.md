@@ -432,8 +432,8 @@ unchanged to `flow-session-start`, `flow-session-prompt` or `flow-session-end` w
 when there is none. It SHALL call `flow-session-end` only for the reason `exit`. What the
 scripts leave running SHALL survive the end of the hook. It SHALL always exit 0, and SHALL
 do nothing when `claude`, `codex`, `opencode` or another `vibe` is above the Vibe process
-it runs in. On `prompt` it SHALL note in the flow state that the session of this block has
-got a message.
+it runs in. On `prompt` it SHALL note in the flow state, for this block, the token of the
+lock the block holds.
 
 #### Scenario: A worker starts in Orca
 
@@ -466,21 +466,24 @@ got a message.
 In Orca, `flow-start --new-session` with host `vibe` SHALL create a terminal in the
 worktree that runs `vibe --trust --smart-approve --model <id>`, with `BEADS_DIR` and the
 change's `DATABASE_URL`, if any, in its environment. It SHALL wait up to 60 seconds until
-a session has taken the change's lock, and only then give the task with
+the lock, still with the token this start wrote, carries the block of that terminal, and only then give the task with
 `orchestration worker-start --terminal`. When the caller is no agent, the task SHALL be on
 Vibe's command line instead. It SHALL then wait up to 30 seconds until the session has got
-a message. The task for a worker SHALL say that messages of the orchestrator about the
+a message after the task was given, known by a note with the token of this start's lock; with the task on the
+command line, any message since the start counts. The task for a worker SHALL say that messages of the orchestrator about the
 change are part of it.
 
-When no session takes the lock in time, `flow-start` SHALL give no task, remove its lock
-unless a session has taken it, and exit 1. When no message arrives in time, it SHALL exit
+When the time for the lock is over, `flow-start` SHALL look once more under the mutex: if a
+session has taken it by then, it SHALL go on, otherwise it SHALL remove its lock, give no
+task and exit 1. When no message arrives in time, it SHALL exit
 1 and leave the lock to the session. In both cases it SHALL leave the terminal open, name
-it, show the end of its screen, say that Vibe may be waiting for a sign-in, and leave the
+it and the command that reads it, print nothing of its screen, say that Vibe may be waiting for a sign-in, and leave the
 epic as it was. When Orca refuses the terminal or the task, `flow-start` SHALL show Orca's
-message, close the terminal it opened, remove its lock and exit 1.
+message, close the terminal it opened, remove its lock and exit 1. It SHALL remove a lock
+only under the mutex and only while the lock carries the token this start wrote.
 
-A caller whose own lock has a `reports_to` is a worker, and Orca refuses it
-`--terminal`. `flow-start` SHALL refuse it a new Vibe session with exit 2 before it
+In Orca a caller whose own lock has a `reports_to` is a worker, and Orca refuses it
+`--terminal`. There `flow-start` SHALL refuse it a new Vibe session with exit 2 before it
 creates anything, and say that the orchestrator has to run the command.
 
 #### Scenario: The orchestrator starts a Vibe worker
@@ -501,9 +504,19 @@ creates anything, and say that the orchestrator has to run the command.
 - **WHEN** Orca reports the task as delivered and the session gets no message
 - **THEN** `flow-start` SHALL exit 1 and say that Vibe has not taken up the task
 
+#### Scenario: Somebody typed before the task came
+
+- **WHEN** the session got a message before the task was given and none after it
+- **THEN** `flow-start` SHALL exit 1 as when the task is lost
+
+#### Scenario: The lock has a new owner when the start fails
+
+- **WHEN** another start took the change while this one waited
+- **THEN** that lock SHALL be unchanged
+
 #### Scenario: A worker calls
 
-- **WHEN** a session whose lock has a `reports_to` runs
+- **WHEN** in Orca a session whose lock has a `reports_to` runs
   `flow-start --new-session --host vibe --model <id> <change>`
 - **THEN** it SHALL exit 2 and create no worktree, terminal or lock
 

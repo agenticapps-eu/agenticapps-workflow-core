@@ -7,7 +7,8 @@ without a sign-in, 2026-12-30.
 
 Vibe reads hooks from `~/.vibe/hooks.toml` and from plugins under `~/.vibe/plugins/`.
 `hooks.toml` belongs to the user and is edited by Vibe's `/hooks`; bash has no TOML
-parser to change it safely. A plugin is a directory that is ours alone: `plugin.json` and
+parser to change it safely. A `~/.vibe` or `~/.vibe/plugins` that is itself a symlink is
+followed, as for the other hosts: that is where the user keeps it. A plugin is a directory that is ours alone: `plugin.json` and
 `ai.mistral.vibe/hooks.toml`. Vibe loads it without a further setting.
 
 | Vibe hook | Calls |
@@ -29,7 +30,8 @@ Three things differ, and one small script handles them, as the OpenCode plugin d
 - Vibe kills whatever a hook leaves in its process group. The scripts run in a process
   session of their own, or the lock would never be released.
 - Below another agent it does nothing. A Vibe that Claude Code starts inherits the
-  pane's id and would take over its lock.
+  pane's id and would take over its lock. A worker is not affected: Orca and Rex start a
+  terminal from their own daemon, so no agent is above it (measured in Orca).
 
 `session_end` with `other` means that another session replaced this one in the same
 Vibe (`/resume`, a rewind). The pane goes on, and the next `session_start` writes the new
@@ -65,13 +67,16 @@ approval check and the user see.
    it opens. A Vibe that is not signed in shows its welcome screen and opens no session;
    an unknown model ends Vibe. Then nothing is sent.
 3. `worker-start --terminal <handle>` with the task.
-4. Wait up to 30 seconds for the first `pre_agent`, which `flow-vibe-hook` notes under
-   the pane. A dialog, such as an expired sign-in, can swallow the text although Orca
+4. Wait up to 30 seconds for a `pre_agent` after the task was sent. `flow-vibe-hook` notes
+   it under the pane with the token of the lock; an earlier note is removed before step 3. A dialog, such as an expired sign-in, can swallow the text although Orca
    reports it as delivered.
 
-When 2 or 4 fails, `flow-start` exits 1, shows the end of the terminal's screen and says
-what to do: sign in there, close the terminal, start again. The terminal stays, because
-the sign-in happens in it. When Orca refuses 3, no task was given, and `flow-start` closes
+A lock is removed only under the mutex and only while it carries the token this start
+wrote, so a later owner keeps his.
+
+When 2 or 4 fails, `flow-start` exits 1, names the terminal and the command that
+reads it, and says what to do: sign in there, close the terminal, start again. The terminal stays, because
+the sign-in happens in it. Its screen is not printed: a sign-in code may be on it. When Orca refuses 3, no task was given, and `flow-start` closes
 the terminal it opened.
 
 Orca refuses `--terminal` to a session that is itself a worker. A flow worker is known by
@@ -80,7 +85,7 @@ says that the orchestrator has to start it. For any other worker Orca's own refu
 shown.
 
 From a plain shell in Orca nobody waits for a report: the task goes on Vibe's command line
-instead of step 3.
+instead of step 3, and any message since the start counts for step 4.
 
 Vibe did not carry out a task sent later as a message but asked at its terminal
 (ADR-0039). Answers of the orchestrator arrive that way. The task therefore says that
@@ -104,4 +109,6 @@ counts as denied after five minutes. `--auto-approve` would drop every check.
 ## Not shown by this change
 
 A real worker per model, the answer to a message, and whether `--smart-approve` lets a
-whole change through. That is the run through the throwaway repository.
+whole change through. That needs a signed-in Vibe with the installed hooks, so it is the run
+through the throwaway repository after the installation, as the plan orders it. The refused
+and then accepted commit is shown here (task 1.5).
