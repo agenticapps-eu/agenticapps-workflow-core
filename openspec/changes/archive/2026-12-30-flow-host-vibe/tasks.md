@@ -8,4 +8,4 @@
 - [x] 1.5 Real Vibe in a scratch HOME with the bound plugin and the stand-in model: epic
       in context, variables, lock taken and released, a reviewer below it; a commit refused
       while `openspec validate --all` is red and accepted after.
-- [ ] 1.6 Code and security review of the diff. All suites green, shellcheck clean.
+- [x] 1.6 Code and security review of the diff. All suites green, shellcheck clean.

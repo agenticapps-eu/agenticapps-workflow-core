@@ -40,6 +40,13 @@ reached". OpenCode did not run: it timed out, its weekly OpenCode Go limit is us
 - Not taken over: a signed-in run before the installation. The plan puts it after the
   installation, and the PR says that it is open.
 
+## Code and security review
+
+Codex, read-only, over the diff to origin/main without `openspec/` (53,735 bytes, nothing
+else left out): REQUEST-CHANGES with one major finding, a symlink at `plugin.json.tmp`
+that the binder would have followed. Fixed with a test; the fix itself was not reviewed
+again. Gemini and OpenCode did not run, because one reviewer is enough.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:58801253aeacd784367672ca91d6b42c4dc8427b7b91817e5cbc6e5b1da74278
