@@ -1143,7 +1143,12 @@ echo "terminal t1:p1 $d" > "$FAKE_ORCA_AGENTS"; stays "an Orca terminal in it" -
 : > "$FAKE_ORCA_AGENTS"; echo "session:A block:A shell $d" > "$FAKE_REX_PANES"; stays "a Rex pane in it" --gone
 echo "session:A block:A shell /elsewhere $d" > "$FAKE_REX_PANES"; stays "a Rex shell in it that runs a program elsewhere" --gone
 echo "session:A block:A shell ?" > "$FAKE_REX_PANES"; stays "a Rex pane whose directory cannot be read" --gone
+echo "session:A block:A shell /elsewhere ?" > "$FAKE_REX_PANES"; stays "a Rex pane whose shell's directory cannot be read" --gone
+echo "session:A block:A shell /elsewhere !" > "$FAKE_REX_PANES"; stays "a Rex pane that does not name its shell" --gone
 check "it names Rex" has "$OUT" "Rex"
+git -C "$MAIN" worktree move "$d" "$d "; d="$d "; jq --arg wt "$d" '.worktree = $wt' "$STATE/y1/done/f.json" > "$H/t" && cp "$H/t" "$STATE/y1/done/f.json"
+echo "session:A block:A shell ${d// /%20}" > "$FAKE_REX_PANES"; stays "a Rex pane in a worktree whose name ends in a space" --gone
+git -C "$MAIN" worktree move "$d" "${d% }"; d="${d% }"; jq --arg wt "$d" '.worktree = $wt' "$STATE/y1/done/f.json" > "$H/t" && cp "$H/t" "$STATE/y1/done/f.json"
 printf 'session:A block:A shell %s\nsession:A block:B shell %s\n' "$d" "$d" > "$FAKE_REX_PANES"
 REX_BLOCK=block:A stays "one of two panes in it ends" --session-end
 : > "$FAKE_REX_PANES"; mv "$H/stubs/rex" "$H/rex.away"; PATH="$H/stubs:$NOREX_PATH" stays "Rex is not there, the record names Orca" --gone

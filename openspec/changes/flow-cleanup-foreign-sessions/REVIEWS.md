@@ -30,3 +30,22 @@ digest: sha256:74bee922023dbc1077a4fa5a6b8b60ef4435fe42ec2f4f21d2202b8a1132f4f2
 producer-version: 1.5.0
 tasks-digest: sha256:55c2686c9c9bdfbb0789e2e03d5870e966a7dbebde6043572b0555ed23f0ec7d
 -->
+
+## After the plan review
+
+All four findings are folded in: the changed scenarios say that nothing else is open and
+both apps answer, folder workspaces and symbolic links are resolved, two scenarios for
+the sessions that do not count were added, and the check comes before the containers are
+stopped. The digest above is of the text Codex read. No second round.
+
+## Code review
+
+Codex (reviewer-cli.sh, its default model), 2026-12-30, on the diff without `openspec/`,
+21513 bytes, received whole. It read both rule sets. Gemini, Vibe and OpenCode were not
+asked, because Codex answered. VERDICT: REQUEST-CHANGES, both fixed with a test first:
+
+- P1: a Rex pane with one readable and one unreadable directory passed as complete. Now
+  every process but `login` has to name its directory, and the shell must not be missing.
+- P2: spaces at the end of a directory were lost, so its session was not matched.
+
+The two fixes came after the review and were not reviewed again.

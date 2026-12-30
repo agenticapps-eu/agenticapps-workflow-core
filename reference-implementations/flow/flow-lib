@@ -227,13 +227,15 @@ open_sessions() {
     while IFS=$'\t' read -r b t; do
       [ -n "$b" ] || continue
       dir=""
-      # Only a terminal runs a session, and only its process knows a directory.
+      # Only a terminal runs a session. All its processes have to name a directory, except
+      # login, which is root's.
       if [ "$t" = com.superlogical.terminal ]; then
         { dir="$(by_deadline "$rex" block call -s "$s" -b "$b" process 2>/dev/null)" && dir="$(jq -ers 'if length == 1 and (.[0] | type == "object" and has("last_exit")) then .[0] else error("no answer") end
-          | [.foreground, .child, (.ancestors // [])[]] | map(select(.)) | if . == [] then "" else
-            map(.cwd // empty | select(startswith("/") and (test("[\\t\\n]") | not))) | unique | if . == [] then error("no directory") else join("\n") end end' <<<"$dir" 2>/dev/null)"; } || { echo Rex; return 1; }
+          | if .foreground and .child and .foreground.pid != .child.pid and (.ancestors // []) == [] then error("not all") else . end
+          | [.foreground, .child, (.ancestors // [])[]] | map(select(.)) | if . == [] then "" else map(select(.name != "login"))
+            | if . != [] and all(.[]; .cwd | type == "string" and startswith("/") and (test("[\\t\\n]") | not)) then map(.cwd) | unique | join("\n") else error("no directory") end end' <<<"$dir" 2>/dev/null)"; } || { echo Rex; return 1; }
       fi
-      while read -r t; do out="$out$b"$'\t'"$t"$'\n'; done <<<"$dir"
+      while IFS= read -r t; do out="$out$b"$'\t'"$t"$'\n'; done <<<"$dir"
     done <<<"$p"
   done
   printf '%s' "$out"

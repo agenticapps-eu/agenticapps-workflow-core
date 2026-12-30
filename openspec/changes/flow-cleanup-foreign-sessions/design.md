@@ -16,6 +16,8 @@ terminal and Rex pane. A worktree is in use when one of these directories is the
 worktree or lies in it, both with symbolic links resolved. All processes of a pane count, not only the one in the
 foreground: a shell in the worktree may run a program elsewhere. A pane without a
 process, such as a finished one or a panel, has no session.
+Every process but `login`, which belongs to root, has to name its directory; else Rex has
+not answered in full.
 
 Rejected: any process with its directory in the worktree (`lsof`). It would also see
 other terminal apps, but it misses Orca's idle chats, so both lists are needed anyway,
