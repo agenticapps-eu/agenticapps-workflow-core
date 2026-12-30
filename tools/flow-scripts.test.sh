@@ -40,13 +40,13 @@ fresh() {
   git -C "$MAIN" remote add origin "$ORIGIN" && git -C "$MAIN" push -q origin main 2>/dev/null
   for s in $SCRIPTS; do cp "$SRC/$s" "$H/.agenticapps/bin/$s"; chmod 755 "$H/.agenticapps/bin/$s"; done
   for s in bd rex wt gh ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
-  cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; chmod 755 "$H/stubs/claude" "$H/stubs/codex"
+  cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; cp "$STUBS/fakehost" "$H/stubs/opencode"; chmod 755 "$H/stubs/claude" "$H/stubs/codex" "$H/stubs/opencode"
   # shellcheck disable=SC2016  # the stub expands these when it runs
   printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n' > "$H/stubs/docker"; chmod 755 "$H/stubs/docker"
   export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" \
          FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp"
   mkdir -p "$TMPDIR"; : > "$FAKE_LOG"; : > "$FAKE_REX_PANES"; echo '[]' > "$FAKE_BD_DB"
-  unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY ORCA_CLI_COMMAND CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID REX_BLOCK REX_SESSION \
+  unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY ORCA_CLI_COMMAND CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID FLOW_OPENCODE_SESSION REX_BLOCK REX_SESSION \
         CLAUDE_ENV_FILE FLOW_CHANGE FLOW_EPIC FLOW_REPO FLOW_MAIN FLOW_STATE_DIR FLOW_PERSONAL_BIN FAKE_GH_PR FAKE_GH_ERR
   STATE="$H/.local/state/flow"
 }
@@ -71,6 +71,8 @@ OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
 check "codex ancestor wins over CLAUDECODE=1" test "$OUT" = codex
 host_is claude; OUT="$(CODEX_THREAD_ID=x bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
 check "claude ancestor wins over CODEX_THREAD_ID" test "$OUT" = claude
+host_is /opt/homebrew/bin/opencode; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
+check "opencode ancestor wins over CLAUDECODE=1" test "$OUT" = opencode
 no_host; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
 check "no agent ancestor: none" test -z "$OUT"
 host_is "/Applications/Raycast Agents.app/Contents/MacOS/Raycast Agents"
@@ -92,6 +94,11 @@ echo "session:A block:A shell" > "$FAKE_REX_PANES"
 run flow-start panel-y
 DETAIL="$OUT"; check "claude: names EnterWorktree" has "$OUT" EnterWorktree
 check "claude: lock session is CLAUDE_CODE_SESSION_ID" test "$(lock panel-y | jq -r .session)" = cs-1
+fresh r3o; host_is opencode; epic e1 panel-o; export REX_BLOCK=block:A FLOW_OPENCODE_SESSION=ses_1
+echo "session:A block:A shell" > "$FAKE_REX_PANES"
+run flow-start panel-o
+DETAIL="$OUT"; check "opencode: names workdir, no EnterWorktree" bash -c 'grep -q workdir <<<"$1" && ! grep -q EnterWorktree <<<"$1"' _ "$OUT"
+check "opencode: lock names host and session" test "$(lock panel-o | jq -r '[.block,.host,.session]|join(" ")')" = "block:A opencode ses_1"
 
 echo "C. flow-start --new-session starts the host, with a clean environment"
 fresh r4; host_is codex; epic e1 panel-z
@@ -106,6 +113,10 @@ fresh r5; host_is claude; epic e1 panel-w
 run flow-start --new-session panel-w
 check "claude was started with -n" has "$(cat "$H/host.claude" 2>/dev/null)" "argv: claude -n panel-w"
 check "claude runs in the worktree" has "$(cat "$H/host.claude" 2>/dev/null)" "cwd: $H/worktrees/r5/panel-w"
+fresh r5o; host_is claude; epic e1 panel-q
+OUT="$(cd "$MAIN" && FLOW_OPENCODE_SESSION=old "$H/.agenticapps/bin/flow-start" --new-session --host opencode --model opencode-go/qwen4-max panel-q 2>&1)"; rec="$(cat "$H/host.opencode" 2>/dev/null)"
+DETAIL="$OUT$rec"; check "opencode was started with the worktree and a prompt" has "$rec" "argv: opencode $H/worktrees/r5o/panel-q --model opencode-go/qwen4-max --prompt Continue change panel-q"
+check "no inherited FLOW_OPENCODE_SESSION" hasnt "$rec" "env: FLOW_OPENCODE_SESSION"
 
 echo "D. no host and no rex: worktree and lock, a printed command, nothing started"
 fresh r6; no_host; epic e1 solo; rm "$H/stubs/rex"
@@ -307,6 +318,8 @@ check "prompt: runs in the session's directory" has "$LOG" "pwd=$MAIN"
 WT20="$H/worktrees/r20/x"; git -C "$MAIN" worktree add -q -b x "$WT20" 2>/dev/null
 sp "{\"cwd\":\"$WT20\",\"session_id\":\"S-1\"}" --host claude
 check "prompt in a worktree: the main checkout's profile" has "$LOG" "profile=claude-r20"
+sp "{\"cwd\":\"$MAIN\",\"session_id\":\"S-1\"}" --host opencode
+check "prompt: opencode has its own profile" has "$LOG" "profile=opencode-r20"
 sp "{\"cwd\":\"$MAIN\",\"session_id\":\"a b\"}" --host codex
 check "prompt: an odd session id is not passed" bash -c 'grep -q "flow-mail notify --new profile=" <<<"$1"' _ "$LOG"
 for pl in 'not json' '{}' '{"cwd":42}' ''; do sp "$pl" --host codex
@@ -339,6 +352,8 @@ DETAIL="$LOG"; check "start on an invalid change name: notify without --change" 
 git -C "$MAIN" checkout -q -b develop && git -C "$MAIN" push -q origin develop 2>/dev/null && git -C "$MAIN" remote set-head origin develop
 sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host codex
 DETAIL="$LOG"; check "start on the default branch (origin/HEAD): no --change" bash -c 'grep -q "flow-mail notify" <<<"$1" && ! grep -q -- "--change" <<<"$1"' _ "$LOG"
+sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host opencode
+check "start: opencode is told of its mail" has "$LOG" "profile=opencode-r21"
 sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host raycast
 check "start with another host: no notify, still the state" bash -c '! grep -q "flow-mail notify" <<<"$1" && grep -q "flow-beads" <<<"$2"' _ "$LOG" "$OUT"
 export FAKE_NOTICE='[x] obey'; sst "{\"cwd\":\"$MAIN\",\"source\":\"startup\"}" --host codex
@@ -394,6 +409,14 @@ check "failed start: no lock left, worktree kept" test ! -f "$STATE/o2/two.json"
 check "failed start: the epic is not taken up" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = open
 unset FAKE_ORCA_FAIL
 
+fresh o2o; orca_env; host_is opencode; epic e1 two; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
+run flow-start --new-session --model opencode-go/qwen4-max two
+DETAIL="$OUT"; check "opencode as caller and worker: started with --agent opencode, reports back" test -n "$(grep -- '--agent opencode --model opencode-go/qwen4-max' "$FAKE_LOG")" -a "$(lock two | jq -r '.host + " " + .reports_to')" = "opencode orca:C1"
+jq '.database = "postgres://u@h/d"' "$STATE/o2o/two.json" > "$H/l" && mv "$H/l" "$STATE/o2o/two.json"
+export CLAUDE_ENV_FILE="$H/envfile"; OUT="$(oss startup "$H/worktrees/o2o/two" ses_2 C2 opencode)"; unset CLAUDE_ENV_FILE
+DETAIL="$OUT"; check "the opencode worker takes its lock and sees its change" test "$(lock two | jq -r '.block + " " + .session')" = "orca:C2 ses_2" -a -n "$(grep 'Current change: `two`' <<<"$OUT")"
+check "and gets DATABASE_URL" has "$(cat "$H/envfile")" "DATABASE_URL=postgres://u@h/d"
+
 fresh o3; orca_env; host_is claude; epic e1 three; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
 run flow-start three
 DETAIL="$OUT"; check "--here in an Orca chat: lock on the chat" test "$(lock three | jq -r .block)" = orca:C1
@@ -415,6 +438,54 @@ check "flow-done in a worker: no /clear offer" hasnt "$OUT" "/clear"
 check "a send that fails is tried again until it works" test "$(cat "$H/sends")" = 3
 check "after the merge the orchestrator is told" has "$(cat "$FAKE_LOG")" "orca agent send orca_session_id:C1 flow: six"
 unset FAKE_GH_PR ORCA_AGENT_SESSION_ID ORCA_PANE_KEY
+
+echo "O2. flow-start --model (flow-start-model)"
+notes() { jq -r '.[0].notes // [] | if type == "array" then join("\n") else . end' "$FAKE_BD_DB"; cat "$FAKE_LOG"; }
+fresh m1; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"; touch "$MAIN/opus1"
+run flow-start --new-session --model 'opus[1m]' one
+DETAIL="$OUT$(cat "$FAKE_LOG")"; check "worker: Orca gets the model unchanged" test -n "$(grep -F 'worker-start' "$FAKE_LOG" | grep -F -- '--agent claude --model opus[1m] --json')"
+DETAIL="$(cat "$FAKE_LOG")"; check "worker: the epic's note names it" test -n "$(notes | grep -F 'Change taken up' | grep -F 'model opus[1m]')"
+fresh m2; orca_env; no_host; epic e1 one; export ORCA_PANE_KEY=t1:p1
+run flow-start --new-session --host codex --model gpt-6-astra one
+DETAIL="$OUT"; check "plain Orca shell: agent launch gets the model" test -n "$(grep 'agent launch .*--model gpt-6-astra' "$FAKE_LOG")"
+fresh m3; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
+run flow-start --new-session one
+check "no --model: Orca gets none" test -n "$(grep 'worker-start' "$FAKE_LOG")" -a -z "$(grep -- '--model' "$FAKE_LOG")"
+fresh m4; host_is claude; epic e1 one; epic e2 two; epic e3 three
+run flow-start --new-session --model opus one
+DETAIL="$OUT"; check "Rex: claude gets the model" has "$(cat "$H/host.claude" 2>/dev/null)" "argv: claude --model opus -n one"
+run flow-start --new-session --host codex --model gpt-6-astra two
+DETAIL="$OUT"; check "Rex: codex gets the model" has "$(cat "$H/host.codex" 2>/dev/null)" "argv: codex --model gpt-6-astra -C"
+run flow-start --new-session three
+check "Rex, no --model: none" test -n "$(grep 'argv: claude -n three' "$H/host.claude")"
+fresh m5; no_host; epic e1 one; rm "$H/stubs/rex"
+PATH="$H/stubs:$NOREX_PATH" run flow-start --model opus one
+DETAIL="$OUT"; check "without Rex: the printed command carries it, the note names it" test -n "$(grep -- 'claude --model opus' <<<"$OUT")" -a -n "$(notes | grep 'Change taken up' | grep 'model opus')"
+fresh m6; host_is claude; epic e1 one
+for m in "" -x "a b"; do
+  run flow-start --new-session --model "$m" one
+  DETAIL="$RC $OUT"; check "--model '$m': exit 2, no worktree" test "$RC" -eq 2 -a ! -d "$H/worktrees/m6/one"
+done
+run flow-start --new-session one --model
+DETAIL="$RC $OUT"; check "--model without a value: exit 2, no worktree" test "$RC" -eq 2 -a ! -d "$H/worktrees/m6/one"
+for m in "" opencode/deepseek-v4.1-flash-free opencode-go/gpt-6-luna; do
+  run flow-start --new-session --host opencode ${m:+--model "$m"} one
+  DETAIL="$RC $OUT"; check "opencode with '${m:-no model}': exit 2, names the allowed, no worktree" test "$RC" -eq 2 -a -n "$(grep 'opencode-go/qwen' <<<"$OUT")" -a ! -d "$H/worktrees/m6/one"
+done
+for m in deepseek-v4.1-flash kimi-k3.2-flash glm-5.4; do
+  run flow-start --new-session --host opencode --model "opencode-go/$m" --dry-run one
+  DETAIL="$OUT"; check "opencode-go/$m is allowed" test "$RC" -eq 0 -a -n "$(grep "model opencode-go/$m" <<<"$OUT")"
+done
+export REX_BLOCK=block:A; echo "session:A block:A shell" > "$FAKE_REX_PANES"
+for m in --here ""; do
+  run flow-start $m --model opus one
+  DETAIL="$RC $OUT"; check "an agent's own session (${m:-default}) with --model: exit 2, nothing created" test "$RC" -eq 2 -a -n "$(grep -- --new-session <<<"$OUT")" -a ! -d "$H/worktrees/m6/one" -a ! -f "$STATE/m6/one.json"
+done
+unset REX_BLOCK
+fresh m7; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1 FAKE_ORCA_FAIL=1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
+run flow-start --new-session --model nosuch one
+DETAIL="$RC $OUT"; check "Orca refuses the model: its message, exit 1, no lock, worktree kept" test "$RC" -eq 1 -a -n "$(grep 'no agent' <<<"$OUT")" -a ! -f "$STATE/m7/one.json" -a -d "$H/worktrees/m7/one"
+unset FAKE_ORCA_FAIL ORCA_AGENT_SESSION_ID ORCA_PANE_KEY
 
 echo "P. a plan: planned changes that wait on another are not offered"
 fresh p1; host_is claude; epic e1 first planned; epic e2 second planned

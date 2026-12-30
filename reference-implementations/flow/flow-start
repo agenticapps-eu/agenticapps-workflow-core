@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.4.0
+# flow-version: 1.6.0
 #
 # flow-start — take up one change in a flow session.
 #
-#   flow-start [--repo R] [--ticket ID] [--host claude|codex] [--dry-run]
-#              [--here | --new-session] <change-id | ticket-id>
+#   flow-start [--repo R] [--ticket ID] [--host claude|codex|opencode] [--dry-run]
+#              [--here | --new-session [--model ID]] <change-id | ticket-id>
 #
 # 1. Finds the change's epic in the repo's Beads store (label change:<id>, or
 #    <ticket_label>:<id> when the argument matches the repo's ticket pattern).
@@ -19,6 +19,7 @@
 #    --new-session (default otherwise): starts the host in a new Rex session in
 #    the worktree. Without rex it prints the command and starts nothing. Called
 #    in Orca it starts there, as a worker that reports back to the calling agent.
+#    --model names the new session's model. opencode needs one, of those in ADR-0039.
 #
 # Refuses a change another live pane holds (whichever host), a second open
 # change in one pane, a change id or ticket that does not validate, and (new
@@ -29,25 +30,28 @@ set -euo pipefail
 . "$(dirname "$0")/flow-lib"
 
 MAX="${FLOW_MAX_SESSIONS:-3}"
-repo="" ticket="" dry=0 arg="" host="" mode=""
+repo="" ticket="" dry=0 arg="" host="" mode="" model=""
+model_re='^[A-Za-z0-9][][A-Za-z0-9._:/@-]*$'
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) repo="$2"; shift 2 ;;
     --ticket) ticket="$2"; shift 2 ;;
     --host) host="$2"; shift 2 ;;
+    --model) model="${2:-}"
+      [[ "$model" =~ $model_re ]] || { echo "flow-start: --model needs a model id (letters, digits and . _ : / @ [ ] -): $model" >&2; exit 2; }
+      shift 2 ;;
     --dry-run) dry=1; shift ;;
     --here) mode=here; shift ;;
     --new-session) mode=new; shift ;;
-    -h | --help) sed -n '4,27p' "$0"; exit 0 ;;
+    -h | --help) sed -n '4,28p' "$0"; exit 0 ;;
     *) arg="$1"; shift ;;
   esac
 done
 [ -n "$arg" ] || { echo "usage: flow-start [--repo R] [--ticket ID] [--here|--new-session] <change-id | ticket-id>" >&2; exit 2; }
-case "$host" in "" | claude | codex) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
-# flow-start binds and starts only claude and codex; any other host found is
-# treated as none.
+case "$host" in "" | claude | codex | opencode) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
+# Any other host found is treated as none.
 caller="$(flow_host)"
-case "$caller" in claude | codex) ;; *) caller="" ;; esac
+case "$caller" in claude | codex | opencode) ;; *) caller="" ;; esac
 host="${host:-$caller}"
 # The orchestrator a new session reports to: the agent in Orca that calls.
 orch=""; [ "$FLOW_TERM" = orca ] && [ -n "$caller" ] && orch="$FLOW_BLOCK"
@@ -57,6 +61,13 @@ if [ -z "$mode" ]; then
 fi
 [ "$mode" = here ] || [[ "$MAX" =~ ^[0-9]{1,4}$ ]] || { echo "flow-start: FLOW_MAX_SESSIONS must be a whole number from 0 to 9999: $MAX" >&2; exit 2; }
 [ "$mode" = here ] && { [ -n "$host" ] && [ -n "$FLOW_BLOCK" ] || { echo "flow-start: --here needs an agent session in a Rex pane or in Orca" >&2; exit 2; }; }
+[ "$mode" = new ] || [ -z "$model" ] || { echo "flow-start: this session already has its model; --model goes with --new-session" >&2; exit 2; }
+if [ "$mode" = new ] && [ "$host" = opencode ]; then
+  case "$model" in
+    opencode-go/deepseek* | opencode-go/qwen* | opencode-go/kimi* | opencode-go/glm*) ;;
+    *) echo "flow-start: opencode needs --model with one of opencode-go/deepseek*, opencode-go/qwen*, opencode-go/kimi*, opencode-go/glm* (listed by: opencode models opencode-go)" >&2; exit 2 ;;
+  esac
+fi
 
 # The repo: the one this shell is in, unless named.
 main=""
@@ -167,7 +178,7 @@ elif [ "$have_rex" = 1 ] || [ "$FLOW_TERM" = orca ]; then
 fi
 
 echo "flow-start: $repo $change (epic $epic, branch $branch)"
-if [ "$dry" = 1 ]; then echo "dry run: worktree $wtpath, mode $mode${host:+, host $host}"; exit 0; fi
+if [ "$dry" = 1 ]; then echo "dry run: worktree $wtpath, mode $mode${host:+, host $host}${model:+, model $model}"; exit 0; fi
 
 if [ ! -d "$wtpath" ]; then
   git -C "$main" fetch -q origin main
@@ -217,7 +228,8 @@ flow_held "$repo" || { echo "flow-start: this took too long and another flow scr
 
 session=""
 if [ "$mode" = here ]; then
-  case "$host" in codex) session="${CODEX_THREAD_ID:-}" ;; claude) session="${CLAUDE_CODE_SESSION_ID:-}" ;; esac
+  case "$host" in codex) session="${CODEX_THREAD_ID:-}" ;; claude) session="${CLAUDE_CODE_SESSION_ID:-}" ;;
+    opencode) session="${FLOW_OPENCODE_SESSION:-}" ;; esac
 fi
 starting="" reports=""
 write_lock() {  # write_lock <block> <rex-session> <host>
@@ -233,7 +245,7 @@ write_lock() {  # write_lock <block> <rex-session> <host>
 mark_epic() {
   bd update "$epic" --status in_progress >/dev/null
   bd label remove "$epic" planned >/dev/null 2>&1 || true
-  bd note "$epic" "Change taken up $(date -u +%FT%TZ) by flow-start ($1), worktree $wtpath${dburl:+, DATABASE_URL $dburl}. One session per change: no other session works on this epic." >/dev/null
+  bd note "$epic" "Change taken up $(date -u +%FT%TZ) by flow-start ($1${model:+, model $model}), worktree $wtpath${dburl:+, DATABASE_URL $dburl}. One session per change: no other session works on this epic." >/dev/null
 }
 
 if [ "$mode" = here ]; then
@@ -245,7 +257,7 @@ if [ "$mode" = here ]; then
   echo "flow-start: $change is this session's change now (pane $label)."
   case "$host" in
     claude) echo "Next: EnterWorktree({path: \"$wtpath\"}), then work from epic $epic (flow-beads)." ;;
-    codex)  echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
+    codex | opencode) echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
             echo "bd needs BEADS_DIR=$store in front of every call." ;;
   esac
   [ -n "$dburl" ] && echo "DATABASE_URL for this change: $dburl (prefix the commands that need it)."
@@ -281,9 +293,9 @@ if [ "$FLOW_TERM" = orca ]; then
   } > "$spec"
   if [ -n "$reports" ]; then
     out="$(orcac orchestration worker-start --environment local --spec-file "$spec" --task-title "$label" \
-      --worktree "path:$wtpath" --agent "$start" --json 2>&1)" || true
+      --worktree "path:$wtpath" --agent "$start" ${model:+--model "$model"} --json 2>&1)" || true
   else
-    out="$(orcac agent launch --agent "$start" --worktree "path:$wtpath" --prompt "$(cat "$spec")" --json 2>&1)" || true
+    out="$(orcac agent launch --agent "$start" ${model:+--model "$model"} --worktree "path:$wtpath" --prompt "$(cat "$spec")" --json 2>&1)" || true
   fi
   if ! printf '%s' "$out" | jq -e '.ok == true' >/dev/null 2>&1; then
     # Only this start's lock, and only while no session has taken it.
@@ -302,12 +314,13 @@ if [ "$FLOW_TERM" = orca ]; then
   case "$reports" in orca:pane:*) echo "This is a terminal: Orca tells you when the session reports, but not of the merge. Before you start a change that waits on this one, the user has to say that it merged." ;; esac
   exit 0
 fi
-envs=(env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u FLOW_CHANGE -u FLOW_EPIC
+envs=(env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID -u FLOW_OPENCODE_SESSION -u FLOW_CHANGE -u FLOW_EPIC
       FLOW_REPO="$repo" FLOW_CHANGE="$change" FLOW_EPIC="$epic" FLOW_MAIN="$main")
 [ -n "$dburl" ] && envs+=(DATABASE_URL="$dburl")
 case "$start" in
-  claude) cmd=("${envs[@]}" claude -n "$change" "$prompt") ;;
-  codex)  cmd=("${envs[@]}" codex -C "$wtpath" "$prompt") ;;
+  claude) cmd=("${envs[@]}" claude ${model:+--model "$model"} -n "$change" "$prompt") ;;
+  codex)  cmd=("${envs[@]}" codex ${model:+--model "$model"} -C "$wtpath" "$prompt") ;;
+  opencode) cmd=("${envs[@]}" opencode "$wtpath" --model "$model" --prompt "$prompt") ;;
 esac
 if [ "$have_rex" = 0 ]; then
   write_lock "" "" "$start"
