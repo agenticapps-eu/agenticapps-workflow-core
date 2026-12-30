@@ -45,14 +45,14 @@ keep the behaviour of the personal version measured on 2026-12-18.
 ### Requirement: The calling host is found from the process tree
 
 `flow_host` SHALL walk the parent processes of the calling script and SHALL
-return the first of `codex`, `claude` or `raycast` it meets, or none; `raycast`
+return the first of `codex`, `claude`, `opencode` or `raycast` it meets, or none; `raycast`
 is a process named `Raycast Agents`. No environment variable SHALL decide the
 host. A `--host` argument SHALL override the walk. `flow-start` SHALL accept
-only `claude` and `codex` as hosts and SHALL treat any other host the walk finds
+only `claude`, `codex` and `opencode` as hosts and SHALL treat any other host the walk finds
 as none. The step that `flow-start --here` prints and the session that
 `--new-session` starts SHALL follow the host. A started session SHALL NOT
 inherit the caller's `CLAUDECODE`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`,
-`FLOW_CHANGE` or `FLOW_EPIC`.
+`FLOW_OPENCODE_SESSION`, `FLOW_CHANGE` or `FLOW_EPIC`.
 
 #### Scenario: Codex started from inside a Claude pane
 
@@ -79,6 +79,19 @@ inherit the caller's `CLAUDECODE`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`,
 - **THEN** the started command SHALL be `codex -C <worktree>`
 - **AND** its environment SHALL NOT contain `CLAUDECODE` or the caller's
   `CODEX_THREAD_ID`
+
+#### Scenario: flow-start --here from OpenCode
+
+- **WHEN** an OpenCode session runs `flow-start --here <change>`
+- **THEN** the lock SHALL name host `opencode` and the session id from
+  `FLOW_OPENCODE_SESSION`
+- **AND** the printed next step SHALL be the one Codex gets
+
+#### Scenario: flow-start --new-session with OpenCode
+
+- **WHEN** `flow-start --new-session --host opencode <change>` runs
+- **THEN** in Orca the session SHALL be started with `--agent opencode`
+- **AND** in Rex the started command SHALL be `opencode <worktree> --prompt <task>`
 
 #### Scenario: No host and no Rex
 
@@ -260,8 +273,8 @@ a hook can export to) and SHALL tell the session what to do without it.
 
 ### Requirement: Before each prompt, new mail is announced
 
-`flow-session-prompt --host <claude|codex>` SHALL be the `UserPromptSubmit`
-hook. For mail it SHALL read `cwd` and `session_id` from the payload on stdin
+`flow-session-prompt --host <claude|codex|opencode>` SHALL be the `UserPromptSubmit`
+hook; for OpenCode the plugin calls it. For mail it SHALL read `cwd` and `session_id` from the payload on stdin
 and nothing else; it SHALL hand the payload to `flow-overview hook prompt`,
 in any directory and before the check for a store, which
 returns at once. In a repository with a store, it SHALL print the output of
@@ -514,7 +527,7 @@ difference to this.
 When `flow-start` starts a new session, it SHALL refuse with exit 3, before it
 creates a worktree, a lock or a session, when the sessions it counts have reached
 `FLOW_MAX_SESSIONS` (default 3). The orchestrator of a new session is the calling
-`claude` or `codex` agent in Orca, a chat or a terminal; `--host` makes no caller
+`claude`, `codex` or `opencode` agent in Orca, a chat or a terminal; `--host` makes no caller
 an orchestrator. With one, `flow-start` SHALL count the live and the starting
 Orca sessions of every repository whose lock names it as `reports_to`, and no
 others. Without one, it SHALL count the sessions that report to nobody, and no
@@ -865,4 +878,70 @@ SHALL NOT write what it protects.
 
 - **WHEN** a mark is older than ten minutes and the process that set it still runs
 - **THEN** `flow-start` and other clean-ups SHALL leave the change to it
+
+### Requirement: An OpenCode session runs the flow hooks through the plugin
+
+On the first message of a session in an OpenCode process, before the model answers, the
+plugin SHALL run `flow-session-start --host opencode` with the directory, the session id
+and `source` `startup` for a session created since the process started, else `resume`.
+Its output SHALL be in the system prompt of every model call of that session. Every
+variable it exports, and `FLOW_OPENCODE_SESSION` with the session id, SHALL be in the
+environment of the shell commands of that OpenCode process in that directory, those of
+subagents included. Messages SHALL be handled one after the other. On each message the plugin SHALL run
+`flow-session-prompt` and add its output, if any, to the message. A hook that is
+missing, fails or takes too long (30 seconds at the start, 3 for the mail) SHALL NOT
+stop the message.
+
+The scripts SHALL be run by absolute path with the payload on stdin, and no value
+SHALL become part of the text of a shell command. The file that carries the variables SHALL be readable only by the user and be
+deleted on every path. No value of `DATABASE_URL` SHALL be logged or put into a prompt
+by the plugin.
+
+After the OpenCode process has ended, `flow-session-end --host opencode` SHALL run with
+the directory and the id of the session whose start ran last, which is the one the lock
+names. The script decides whether that session owns the lock. When the plugin is unloaded and the process
+goes on for more than ten seconds, it SHALL NOT run.
+
+The plugin SHALL run nothing in a process below another `claude`, `codex` or `opencode`,
+and nothing for a session that has a parent session or about which OpenCode gives no
+answer.
+
+#### Scenario: A worker starts in Orca
+
+- **WHEN** `flow-start` started an OpenCode session and its first message arrives
+- **THEN** the starting lock SHALL carry its block and session id
+- **AND** the epic SHALL be in the system prompt, and `BEADS_DIR` and the lock's
+  `DATABASE_URL` in the environment of its shell commands
+
+#### Scenario: A reviewer below another agent
+
+- **WHEN** a Claude Code session that holds a lock runs `opencode run`
+- **THEN** the lock SHALL be unchanged during that run and after it
+
+#### Scenario: A subagent
+
+- **WHEN** a session with a parent session gets a message
+- **THEN** no hook SHALL run, and its shell commands SHALL have the variables
+
+#### Scenario: A new session in the same process
+
+- **WHEN** the user starts another session in the same OpenCode
+- **THEN** `flow-session-start` SHALL run for it with `source` `startup`, and the lock
+  SHALL carry its id
+
+#### Scenario: OpenCode ends in a Rex pane
+
+- **WHEN** the process of the session that holds the lock ends
+- **THEN** the lock SHALL be released
+
+#### Scenario: OpenCode reloads its configuration
+
+- **WHEN** the plugin is unloaded and the process goes on
+- **THEN** the lock SHALL stay
+- **AND** when the process ends later, also without another message, the lock SHALL be released in a Rex pane
+
+#### Scenario: A repository without a store
+
+- **WHEN** a session runs in a repository without a store
+- **THEN** nothing SHALL be added to its prompt
 
