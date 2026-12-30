@@ -57,3 +57,9 @@ is of the plan before these repairs.
 - What ADR-0039 did and did not show: corrected in the design. A real worker run per model
   is not part of this change, which may start no workers of its own; the run through the
   throwaway repository has to show it.
+
+## Code and security review of the diff
+
+Codex, 17 425 bytes, whole input: APPROVE, no findings. Left out as generated: the files of
+this change under `openspec/`. Gemini did not run (quota). The `cso` skill did not run; the
+security questions were part of the Codex review.
