@@ -22,6 +22,7 @@ that wrote the change. The order is Codex, Gemini, Vibe on a Mistral model, Open
 on a Qwen model. The next is asked only when one is missing, out of its limit, failing or
 timed out. A review that requests changes counts. If all fail, the session stops and asks.
 Vibe and OpenCode serve models of several vendors, so the wrapper refuses all others.
+Both run read-only, and the settings of the repository under review do not reach them.
 
 ## Rejected alternatives
 

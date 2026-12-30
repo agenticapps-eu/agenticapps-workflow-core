@@ -75,8 +75,9 @@ it as a file, never as an argument. The wrapper SHALL pass a model whose name st
 serves other vendors' models. `read_file` SHALL be the only tool enabled, and any request
 for approval SHALL be denied. Reads SHALL be possible inside the repository the wrapper
 runs in and inside the shared skill store, under the conditions the `gemini` arm sets for
-that store, and nowhere else. The wrapper SHALL NOT trust the folder and SHALL NOT change
-Vibe's settings. A run that returns no text SHALL exit non-zero.
+that store, and nowhere else. Vibe settings and instruction files in the repository SHALL
+have no effect, even when the user has trusted that repository. The wrapper SHALL NOT
+change Vibe's settings. A run that returns no text SHALL exit non-zero.
 
 #### Scenario: A Vibe review is requested in a folder Vibe does not know
 
@@ -90,16 +91,25 @@ Vibe's settings. A run that returns no text SHALL exit non-zero.
   the repository
 - **THEN** each is denied and the turn goes on
 
+#### Scenario: The repository is trusted and brings its own Vibe settings
+
+- **WHEN** a repository the user has trusted allows reads outside it, or puts another
+  vendor's model behind a `mistral-` name
+- **THEN** the read is denied and the review runs on the Mistral model
+
 #### Scenario: A model of another vendor is configured for Vibe
 
 - **WHEN** `REVIEWER_VIBE_MODEL` names a model that does not start with `mistral-`
 - **THEN** the wrapper exits 3 and Vibe is not started
 
-### Requirement: The opencode reviewer runs on a Qwen model of OpenCode Go
+### Requirement: The opencode reviewer runs read-only on a Qwen model of OpenCode Go
 
 The reviewer wrapper SHALL pass OpenCode a model that starts with `opencode-go/qwen` on
 every run and SHALL refuse any other before OpenCode starts. It SHALL NOT fall back to
-another provider or to a free model.
+another provider or to a free model. It SHALL allow OpenCode to read, search and list
+only, SHALL deny `.env` files and every path outside the repository except the shared
+skill store, under the conditions the `gemini` arm sets for that store, and SHALL keep the
+repository's OpenCode config, instruction files and plugins from loading.
 
 #### Scenario: An OpenCode review is requested
 
@@ -110,6 +120,12 @@ another provider or to a free model.
 
 - **WHEN** `REVIEWER_OPENCODE_MODEL` is `opencode-go/gpt-6-luna` or `opencode/qwen-free`
 - **THEN** the wrapper exits 3 and OpenCode is not started
+
+#### Scenario: The repository's OpenCode config allows everything
+
+- **WHEN** the wrapper is called for `opencode` in a repository whose config allows every
+  tool and ships a plugin
+- **THEN** writing, editing and running a command are refused, and the plugin is not loaded
 
 ### Requirement: A used-up limit is named as the reason
 

@@ -27,12 +27,14 @@ could ask for two opinions without a second setting.
 
 Measured with Vibe 3.2.9 on 2026-12-30:
 
-    vibe --workdir <repo> --prompt-file <file> --model <mistral-*> \
-         --approval-policy ask --enabled-tools read_file [--add-dir <skill store>] < /dev/null
+    VIBE_INCLUDE_PROJECT_CONTEXT=false \
+    vibe --workdir <empty directory> --add-dir <repo> [--add-dir <skill store>] \
+         --prompt-file <file> --model <mistral-*> --approval-policy ask \
+         --enabled-tools read_file < /dev/null
 
 | Check | Result |
 |---|---|
-| Folder not trusted, no `--trust` | no question, answers; the project's Vibe settings and `AGENTS.md` are ignored |
+| Repository trusted by the user, hostile `.vibe/config.toml` and `AGENTS.md` | both ignored |
 | Read inside the repository | works |
 | Read outside, or through a link that leads outside | denied, the turn goes on |
 | Read in a directory given by `--add-dir` | works; a link leading out of it is denied |
@@ -40,8 +42,12 @@ Measured with Vibe 3.2.9 on 2026-12-30:
 | Unknown model | exit 1 |
 | `~/.vibe/config.toml`, `trusted_folders.toml` | unchanged |
 
-`--trust` is left out on purpose. The repository holds the change under review; its own
-settings must not configure its reviewer. `--approval-policy ask` is explicit because a
+The repository holds the change under review, so its own settings must not configure its
+reviewer. The first version ran in the repository without `--trust`. The code review
+showed that this is not enough: in a repository the user had trusted before, its settings
+opened a file outside and put GLM behind a `mistral-*` name. So Vibe works in an empty
+directory, and the repository is only a directory it may read. The prompt gets one line
+in front that says where it is. `--approval-policy ask` is explicit because a
 user's default could approve everything; nobody can answer in this mode, so asking means
 no. The skill store is allowed for the same reason and under the same checks as in the
 Gemini arm.
@@ -55,6 +61,18 @@ those are refused before it starts.
 `opencode run --model opencode-go/qwen4-max`. `REVIEWER_OPENCODE_MODEL` may name another
 `opencode-go/qwen*` and nothing else. The provider alone is no guarantee: OpenCode Go
 also sells Claude, GPT and Gemini.
+
+The arm was the only one of the four in the order whose write access this repository
+could close and had not. Rules in `OPENCODE_CONFIG_CONTENT` outrank every config file:
+everything denied, then read, search and list allowed, `.env` files denied, and outside
+the repository only the skill store. `OPENCODE_DISABLE_PROJECT_CONFIG` and
+`OPENCODE_PURE` keep the repository's config, `AGENTS.md` and plugins out. Checked
+without a model through `opencode debug agent build --tool`, in a repository whose own
+config allows everything and ships a plugin: shell, write, edit and web are off, a read
+outside is refused, the plugin does not run.
+
+One gap stays: OpenCode judges a read by the path it is given, so a link in the
+repository that leads outside is followed. Vibe and agy judge the target.
 
 ## D4. A used-up limit has its own exit code, 6
 

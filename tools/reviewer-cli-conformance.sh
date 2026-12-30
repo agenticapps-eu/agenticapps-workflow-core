@@ -85,6 +85,7 @@ make_fixture() {
 [ -n "${ARGV_WITNESS:-}" ] && printf '%s\n' "$@" > "$ARGV_WITNESS"
 seen="$(cat 2>/dev/null | head -c 200)"
 [ -n "${STDIN_WITNESS:-}" ] && printf '%s' "$seen" > "$STDIN_WITNESS"
+[ -n "${ENV_WITNESS:-}" ] && env | grep '^OPENCODE_' > "$ENV_WITNESS"
 printf 'VERDICT ok\n'
 STUB
     chmod +x "$d/stub/$v"
@@ -122,7 +123,9 @@ STUB
 [ -n "${ARGV_WITNESS:-}" ] && printf '%s\n' "$@" > "$ARGV_WITNESS"
 seen="$(cat 2>/dev/null | head -c 200)"
 [ -n "${STDIN_WITNESS:-}" ] && printf '%s' "$seen" > "$STDIN_WITNESS"
+[ -n "${ENV_WITNESS:-}" ] && env | grep '^VIBE_' > "$ENV_WITNESS"
 while [ $# -gt 0 ]; do
+  [ "$1" = "--workdir" ] && [ -n "${ENV_WITNESS:-}" ] && printf 'WORKDIR_FILES=%s\n' "$(find "$2" -mindepth 1 | wc -l | tr -d ' ')" >> "$ENV_WITNESS"
   [ "$1" = "--prompt-file" ] && [ -n "${PROMPT_WITNESS:-}" ] && cat "$2" > "$PROMPT_WITNESS"
   shift
 done
@@ -401,18 +404,27 @@ SLOW
   # repository with a relative prompt path; sets $argv, $got (exit) and $out.
   local out
   score_arm() {
-    : > "$FX/argv.witness"; : > "$FX/stdin.witness"; rm -f "$FX/prompt.witness" "$FX/model"
+    : > "$FX/argv.witness"; : > "$FX/stdin.witness"; rm -f "$FX/prompt.witness" "$FX/model" "$FX/env.witness"
     cp "$FX/prompt.txt" "$FX/repo/sub/p.txt"
     out="$( CLI="$(cd "$(dirname "$CLI")" && pwd -P)/$(basename "$CLI")"
       cd "$FX/repo/sub" && HOME="$2" PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" \
-        STDIN_WITNESS="$FX/stdin.witness" PROMPT_WITNESS="$FX/prompt.witness" REVIEWER_MODEL_FILE="$FX/model" \
+        STDIN_WITNESS="$FX/stdin.witness" PROMPT_WITNESS="$FX/prompt.witness" ENV_WITNESS="$FX/env.witness" REVIEWER_MODEL_FILE="$FX/model" \
         bounded_cli "$1" p.txt 2>/dev/null )"; got=$?
     argv="$(tr '\n' ' ' < "$FX/argv.witness")"
   }
   score_arm vibe "$FX/home-store"
   grep -q 'review this change' "$FX/prompt.witness" 2>/dev/null; f_row "vibe: the prompt arrives as a file, from a relative path too" "$((! $?))"
   [ ! -s "$FX/stdin.witness" ] && [ -n "$argv" ]; f_row "vibe: stdin is closed" "$((! $?))"
-  case "$argv" in *"--workdir $repo "*) f_row "vibe: works in the repository root, from a subdirectory too" 1 ;; *) f_row "vibe: works in the repository root, from a subdirectory too" 0 ;; esac
+# A repository Vibe already trusts would configure its own reviewer, so it is
+  # never the workdir: it is added as a directory to read.
+  local workdir
+  workdir="$(awk 'p { print; exit } $0 == "--workdir" { p = 1 }' "$FX/argv.witness")"
+  [ -n "$workdir" ] && case "$workdir/" in "$repo"/*) false ;; esac && grep -qx 'WORKDIR_FILES=0' "$FX/env.witness"
+  f_row "vibe: works in an empty directory outside the repository" "$((! $?))"
+  [ -n "$workdir" ] && [ ! -e "$workdir" ]; f_row "vibe: that directory is gone after the run" "$((! $?))"
+  case "$argv" in *"--add-dir $repo "*) f_row "vibe: may read the repository root, from a subdirectory too" 1 ;; *) f_row "vibe: may read the repository root, from a subdirectory too" 0 ;; esac
+  grep -qx 'VIBE_INCLUDE_PROJECT_CONTEXT=false' "$FX/env.witness"; f_row "vibe: the repository's AGENTS.md is not loaded" "$((! $?))"
+  grep -qF "$repo" "$FX/prompt.witness" 2>/dev/null; f_row "vibe: the prompt says where the repository is" "$((! $?))"
   case "$argv" in *"--model mistral-"*) f_row "vibe: pins a mistral-* model" 1 ;; *) f_row "vibe: pins a mistral-* model" 0 ;; esac
   [ "$(grep -c '^--enabled-tools$' "$FX/argv.witness")" = 1 ] && case "$argv" in *"--approval-policy ask "*"--enabled-tools read_file"*) ;; *) false ;; esac
   f_row "vibe: read_file is the only tool, and approval is never automatic" "$((! $?))"
@@ -420,7 +432,7 @@ SLOW
   f_row "vibe: the folder is not trusted and nothing is auto-approved" "$((! $?))"
   case "$argv" in *"--add-dir $store "*) f_row "vibe: may read the skill store at its real path" 1 ;; *) f_row "vibe: may read the skill store at its real path" 0 ;; esac
   score_arm vibe "$FX/home-loop"
-  [ -n "$argv" ] && ! grep -q '^--add-dir$' "$FX/argv.witness"; f_row "vibe: a store that resolves to HOME is not allowed" "$((! $?))"
+  [ "$(grep -A1 '^--add-dir$' "$FX/argv.witness" | grep -v '^--')" = "$repo" ]; f_row "vibe: a store that resolves to HOME is not allowed" "$((! $?))"
   VIBE_EMPTY=1 score_arm vibe "$FX/home-bare"
   [ "$got" = 1 ]; f_row "vibe: an empty response is exit 1 (got $got)" "$((! $?))"
   REVIEWER_VIBE_MODEL=zai-glm-5-3 score_arm vibe "$FX/home-bare"
@@ -431,6 +443,23 @@ SLOW
   echo "  ── H. The opencode arm runs a Qwen model of OpenCode Go ──"
   score_arm opencode "$FX/home-bare"
   case "$argv" in *"--model opencode-go/qwen"*) f_row "opencode: pins a Qwen model of OpenCode Go" 1 ;; *) f_row "opencode: pins a Qwen model of OpenCode Go" 0 ;; esac
+  # The prompt carries the change under review, so it can carry instructions.
+  local policy
+  score_arm opencode "$FX/home-store"
+  policy="$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness")"
+  printf '%s' "$policy" | jq -e '.permission
+      | (keys_unsorted[0] == "*") and .["*"] == "deny"
+      and ([to_entries[] | select(.key != "*" and .value != "deny") | .key] | sort) == ["external_directory","glob","grep","list","read"]' >/dev/null 2>&1
+  f_row "opencode: may only read, search and list" "$((! $?))"
+  printf '%s' "$policy" | jq -e '.permission.read == {"*":"allow","*.env":"deny","*.env.*":"deny"}' >/dev/null 2>&1
+  f_row "opencode: does not read .env files" "$((! $?))"
+  printf '%s' "$policy" | jq -e --arg s "$store/*" '.permission.external_directory == {"*":"deny",($s):"allow"}' >/dev/null 2>&1
+  f_row "opencode: outside the repository, reads the skill store at its real path only" "$((! $?))"
+  grep -qx 'OPENCODE_DISABLE_PROJECT_CONFIG=1' "$FX/env.witness" && grep -qx 'OPENCODE_PURE=1' "$FX/env.witness"
+  f_row "opencode: the repository's config, AGENTS.md and plugins are not loaded" "$((! $?))"
+  score_arm opencode "$FX/home-loop"
+  sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness" | jq -e '.permission.external_directory == {"*":"deny"}' >/dev/null 2>&1
+  f_row "opencode: a store that resolves to HOME is not allowed" "$((! $?))"
   REVIEWER_OPENCODE_MODEL=opencode-go/qwen3.8-max score_arm opencode "$FX/home-bare"
   case "$argv" in *"--model opencode-go/qwen3.8-max "*) f_row "opencode: another Qwen model can be chosen" 1 ;; *) f_row "opencode: another Qwen model can be chosen" 0 ;; esac
   local m

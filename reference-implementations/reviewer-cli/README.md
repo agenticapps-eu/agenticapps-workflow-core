@@ -59,9 +59,16 @@ writes denied by rule. A run that returns no review text exits `1`.
 ## The `vibe` arm
 
 Headless Vibe with `read_file` as its only tool. It reads the repository and the skill
-store; writes, commands and other reads are denied, probed on Vibe 3.2.9. The folder is
-not trusted, so Vibe settings in the repository under review stay without effect, and
+store; writes, commands and other reads are denied, probed on Vibe 3.2.9. It works in an
+empty directory and gets the repository as a directory to read, so Vibe settings and
+`AGENTS.md` in the repository under review have no effect, even if you trust it.
 `~/.vibe` settings are not changed.
+
+## The `opencode` arm
+
+Needs `jq`. OpenCode may read, search and list, in the repository and the skill store, but
+not `.env` files. The repository's own OpenCode config, `AGENTS.md` and plugins are not
+loaded. A link in the repository that leads outside is followed.
 
 ## The two properties this wrapper exists for
 

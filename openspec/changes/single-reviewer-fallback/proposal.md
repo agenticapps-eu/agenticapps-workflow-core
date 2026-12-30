@@ -16,7 +16,8 @@ vendor each. What matters is that there is always a next one to ask.
   skipped. A review that requests changes counts and ends the search. Today it asks
   Gemini, Codex and Claude, all of them.
 - `reviewer-cli.sh` can run Vibe, on a Mistral model and read-only. Its OpenCode arm
-  always runs a Qwen model of OpenCode Go; today it runs whatever OpenCode used last.
+  is read-only too and always runs a Qwen model of OpenCode Go; today it may write and run
+  commands, on whatever model OpenCode used last.
 - A used-up limit is named as the reason a reviewer dropped out.
 - `REVIEWS.md` says which model reviewed and which reviewers were not needed.
 - The gate counts a review by Vibe and no longer says that two are preferred. It still
@@ -27,4 +28,4 @@ If every reviewer fails, nothing is written, and the session stops and asks.
 
 Not in this change: the hand-made procedure of the plan-review skill
 (`workflow-skills-match-tooling`), the `flow-*` scripts, and write protection for the
-Codex, Claude and OpenCode arms.
+Codex and Claude arms.

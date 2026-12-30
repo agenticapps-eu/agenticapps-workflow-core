@@ -34,7 +34,7 @@
 #           set installed there; under 1.3.0 that read was auto-denied and
 #           every gemini review came back empty, exit 1.
 #   1.5.0 — a `vibe` arm (Mistral only, read-only), and the `opencode` arm is
-#           held to a Qwen model of OpenCode Go. Exit 6 says that the vendor's
+#           read-only and held to a Qwen model of OpenCode Go. Exit 6 says that the vendor's
 #           usage limit is used up. REVIEWER_MODEL_FILE reports the model
 #           (single-reviewer-fallback, ADR-0042).
 #
@@ -158,8 +158,10 @@ fi
 #
 # stderr is kept in a file, because only there do the CLIs say that a limit is
 # used up, and Codex which model it runs. It is passed on after the run.
-errlog="$(mktemp)" || die "mktemp failed"
-trap 'rm -f "$errlog"' EXIT
+scratch="$(mktemp -d)" || die "mktemp failed"
+trap 'rm -rf "$scratch"' EXIT
+errlog="$scratch/stderr"
+: > "$errlog"
 run_bounded() {   # stdin arrives already redirected by the caller
   if [ -n "$TIMEOUT_BIN" ]; then
     "$TIMEOUT_BIN" "$TIMEOUT" "$@" 2> "$errlog"
@@ -284,6 +286,18 @@ case "$vendor" in
       opencode-go/qwen*) ;;
       *) die "REVIEWER_OPENCODE_MODEL must be an opencode-go/qwen* model (got '$OPENCODE_MODEL')" ;;
     esac
+    command -v jq >/dev/null 2>&1 || die "jq not found on PATH (the opencode arm needs it to build its rules)"
+    # READ-ONLY, for the reason given in the gemini arm, probed with `opencode
+    # debug agent --tool`. Rules given in the environment outrank every config
+    # file. The repository's own config, AGENTS.md and plugins are not loaded.
+    # OpenCode judges a read by the path it is given, so a link in the repository
+    # that leads outside is still followed.
+    opencode_rules="$(jq -nc --arg store "$(skill_store_path)" '{permission: {
+        "*": "deny", glob: "allow", grep: "allow", list: "allow",
+        read: {"*": "allow", "*.env": "deny", "*.env.*": "deny"},
+        external_directory: ({"*": "deny"} + (if $store == "" then {} else {($store + "/*"): "allow"} end))
+      }}')" || die "could not build the opencode rules"
+    export OPENCODE_CONFIG_CONTENT="$opencode_rules" OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_PURE=1
     report_model "$OPENCODE_MODEL"
     # stdin. `--file` was tried first and is wrong twice over: it is an ARRAY
     # option, so it greedily consumed the message positional as a second
@@ -313,16 +327,21 @@ case "$vendor" in
       *) die "REVIEWER_VIBE_MODEL must be a mistral-* model (got '$VIBE_MODEL')" ;;
     esac
     report_model "$VIBE_MODEL"
-    case "$prompt_file" in /*) ;; *) prompt_file="$PWD/$prompt_file" ;; esac
     # READ-ONLY, probed on Vibe 3.2.9. Headless mode denies whatever needs an
-    # approval, so writes, commands and reads outside the workdir and the skill
-    # store fail and the turn goes on. The policy is explicit because a user's
-    # default may approve everything. No --trust: the repository holds the change
-    # under review, and its Vibe settings must not configure the reviewer.
-    set -- --workdir "$repo_root" --prompt-file "$prompt_file" --model "$VIBE_MODEL" \
-      --approval-policy ask
+    # approval, so writes, commands and reads outside the given directories fail
+    # and the turn goes on. The policy is explicit because a user's default may
+    # approve everything.
+    # The repository is a directory to read, never the workdir: in a workdir the
+    # user once trusted, its Vibe settings could open other paths and put another
+    # vendor's model behind a mistral-* name. Its AGENTS.md stays out as well.
+    mkdir "$scratch/workdir" || die "could not create the vibe workdir"
+    { printf 'The repository is at %s. Resolve relative paths against it.\n\n' "$repo_root"
+      cat "$prompt_file"; } > "$scratch/prompt" || die "could not write the vibe prompt"
+    set -- --workdir "$scratch/workdir" --add-dir "$repo_root" --prompt-file "$scratch/prompt" \
+      --model "$VIBE_MODEL" --approval-policy ask
     skill_store="$(skill_store_path)"
     [ -z "$skill_store" ] || set -- "$@" --add-dir "$skill_store"
+    export VIBE_INCLUDE_PROJECT_CONTEXT=false
     vibe_out="$(run_bounded vibe "$@" --enabled-tools read_file < /dev/null)"
     vibe_rc=$?
     if [ "$vibe_rc" -eq 0 ]; then
