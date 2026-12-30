@@ -20,11 +20,17 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`flow-start` can name the model.** `flow-start --new-session --model <id>` starts the
+session with that model, in Orca and in Rex, and the epic's note names it. A new
+OpenCode session now needs one, a DeepSeek, Qwen, Kimi or GLM model of `opencode-go`;
+without it `flow-start` refuses. Claude Code and Codex without `--model` start as
+before. Conformance impact for hosts: none.
+
 **OpenCode can carry a flow change.** An OpenCode session now sees its change's epic,
 takes and releases the lock, and has `BEADS_DIR` and the change's `DATABASE_URL` in
 every command. `flow-start` recognises it and starts it in Rex and Orca. It works through
 one plugin file that `install.sh` puts into `~/.config/opencode/plugins/`. Claude Code
-and Codex are unchanged. No model is named at the start yet. Conformance impact for
+and Codex are unchanged. Conformance impact for
 hosts: none.
 
 **The workflow skill limits test runs.** `agentic-apps-workflow` 4.5.0: during RED
