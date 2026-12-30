@@ -2,6 +2,6 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agenticapps-flow",
   "version": "1.0.0",
-  "description": "Runs the flow session hooks (ADR-0042)",
+  "description": "Runs the flow session hooks (ADR-0043)",
   "extensions": { "ai.mistral.vibe": { "schemaVersion": 1 } }
 }

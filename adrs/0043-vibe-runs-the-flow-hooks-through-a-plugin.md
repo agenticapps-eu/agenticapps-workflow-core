@@ -1,4 +1,4 @@
-# ADR-0042: Vibe runs the flow hooks through a plugin and gets its task in its own terminal
+# ADR-0043: Vibe runs the flow hooks through a plugin and gets its task in its own terminal
 
 **Status:** Accepted
 **Date:** 2026-12-30

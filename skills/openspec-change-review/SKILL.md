@@ -1,9 +1,9 @@
 ---
 name: openspec-change-review
-version: 2.0.0
+version: 2.1.0
 implements_spec: 1.0.0
 description: |
-  Step 2b of the workflow. Runs ≥2 adversarial reviewers of OTHER vendors over
+  Step 2b of the workflow. Runs one adversarial reviewer of ANOTHER vendor over
   an OpenSpec change BEFORE any code is written, and writes REVIEWS.md. Invoke
   after `openspec validate --all` is green and before the first code edit.
 ---
@@ -27,16 +27,18 @@ is a discipline you keep — the machine will let you skip it.
 
 ## The rule
 
-1. **At least two reviewers**, and they must be **distinct vendors**.
+1. **One complete review by another vendor.** Ask in this order and stop at the
+   first complete review: `codex`, `gemini`, `vibe` (a Mistral model), `opencode`
+   (a Qwen model of OpenCode Go). REQUEST-CHANGES is a complete review: act on it,
+   do not ask another vendor instead.
 2. **Never your own vendor.** A host must not review its own change. That
    exclusion is *this skill's* job: `reviewer-cli.sh` is one file shared by every
    host and ships every arm, including the one you must not call.
-3. **A reviewer that fails, times out, or is absent does not count.** Say so in
-   `REVIEWS.md` and run a different vendor. Silently counting an unreachable
-   reviewer lets one vendor satisfy a two-vendor rule.
-4. **Record the resolved model, not just the CLI name.** A client like
-   `opencode` is not a provider — two arms pointed at the same underlying model
-   are one opinion wearing two names.
+3. **Go on to the next only when one is missing, has used up its limit, fails or
+   times out.** It does not count; say so in `REVIEWS.md` with the reason. If all
+   four drop out, stop and ask the user, and write no `REVIEWS.md`.
+4. **Record the resolved model, not just the CLI name.** `opencode` and `vibe`
+   serve models of several vendors; the wrapper refuses the wrong ones.
 
 ## Procedure
 
@@ -77,18 +79,17 @@ CHANGE=openspec/changes/<name>
 } > /tmp/change-review-prompt.txt
 ```
 
-### 3. Run the reviewers through the wrapper
+### 3. Run the reviewer through the wrapper
 
-Never call a vendor CLI directly:
+Never call a vendor CLI directly. Start with the first vendor that is not yours:
 
 ```bash
-~/.agenticapps/bin/reviewer-cli.sh gemini /tmp/change-review-prompt.txt > /tmp/review-gemini.txt
-~/.agenticapps/bin/reviewer-cli.sh codex  /tmp/change-review-prompt.txt > /tmp/review-codex.txt
+REVIEWER_MODEL_FILE=/tmp/review-model.txt \
+  ~/.agenticapps/bin/reviewer-cli.sh codex /tmp/change-review-prompt.txt > /tmp/review-codex.txt
 ```
 
-Available vendors come from `AGENTICAPPS_REVIEWERS` (default:
-`gemini codex claude`; `opencode` only when named). Adding a vendor is
-configuration, not a code change.
+`run-plan-review.sh <change> --implementing-host <yours>` walks the whole order by
+itself.
 
 The wrapper is not ceremony. Some vendor CLIs read stdin and **hang** without
 `</dev/null`. The wrapper pins stdin and bounds the call with `timeout`
@@ -96,8 +97,8 @@ The wrapper is not ceremony. Some vendor CLIs read stdin and **hang** without
 neither `timeout` nor `gtimeout` on PATH it warns and runs unbounded, which is
 stock macOS; `brew install coreutils` before relying on the bound.
 
-Exit codes: **3** unavailable · **4** timed out · **5** unknown vendor · anything
-else is the vendor CLI's own code. Treat *any* non-zero as not counted, and
+Exit codes: **3** unavailable · **4** timed out · **5** unknown vendor · **6**
+usage limit reached · anything else is the vendor CLI's own code. Treat *any* non-zero as not counted, and
 distinguish 3 from 4 in what you write — "unavailable" sends someone to check
 PATH for a CLI that was present and merely slow.
 
@@ -111,24 +112,21 @@ this works while the gate is engaged.
 
 ```markdown
 ---
-reviewers: [gemini, codex]
-models: [gemini-3-pro, gpt-5.2-codex]
-verdicts: [APPROVE, REQUEST-CHANGES]
+reviewers: [gemini]
+models: [<model>]
+verdicts: [REQUEST-CHANGES]
 reviewed_artifacts_sha: <sha of the concatenated prompt>
 ---
 
 # Change review — <slug>
 
-## Reviewer: gemini (gemini-3-pro)
-VERDICT: APPROVE
-[MEDIUM] design.md — <problem> — <fix>
-
-## Reviewer: codex (gpt-5.2-codex)
+## Reviewer: gemini
+Model: <model>
 VERDICT: REQUEST-CHANGES
 [HIGH] spec delta — <problem> — <fix>
 
 ## Not counted
-- opencode — exit 4, timed out at 300s. Re-run or substitute a vendor.
+- codex — exit 6, usage limit reached.
 
 ## Resolution
 <For each HIGH and MEDIUM: what you changed, or why you are not changing it.>
@@ -136,7 +134,7 @@ VERDICT: REQUEST-CHANGES
 
 ### 5. Then proceed
 
-Two `REQUEST-CHANGES` verdicts open the gate exactly as two approvals do —
+A `REQUEST-CHANGES` verdict opens the gate exactly as an approval does —
 nothing here blocks. So the resolution section is the whole value: an
 unaddressed HIGH finding that you recorded and ignored is a decision; an
 unaddressed HIGH finding you never read is an accident.

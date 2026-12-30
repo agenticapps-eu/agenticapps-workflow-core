@@ -59,8 +59,8 @@ the installed CLI's file names differ from any prose here, the CLI wins.
 ```
    propose ─────▶ validate ─────▶ Superpowers-execute ─────▶ archive
    (open a       (validate green   (TDD, evidence,            (fold delta
-    change;       AND ≥2-reviewer   independent code review,   into specs/,
-    proposal +    multi-AI review   security/design/db/qa/     openspec
+    change;       AND one other-    independent code review,   into specs/,
+    proposal +    vendor review     security/design/db/qa/     openspec
     design +      BEFORE code)      lint gates as triggered)   archive)
     delta +                                                        │
     tasks)                                                         ▼

@@ -13,7 +13,7 @@
 #             opencode-plugin.js, which calls the same scripts (ADR-0040). Ours when
 #             it carries a flow-version; any other file of that name is left alone.
 #   vibe    ~/.vibe/plugins/agenticapps-flow/, a copy of vibe-plugin/, which calls the
-#           same scripts (ADR-0042). Ours when no part of it is a symlink and its
+#           same scripts (ADR-0043). Ours when no part of it is a symlink and its
 #           hooks.toml carries a flow-version. The user's hooks.toml is never read.
 #   other   "<host>: no flow adapter" — scripts published, nothing bound
 #

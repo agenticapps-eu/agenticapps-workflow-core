@@ -1,7 +1,7 @@
 ---
 id: 00-overview
 section_type: framing
-spec_version: 2.1.0
+spec_version: 2.2.0
 ---
 
 # 00 — Overview
@@ -96,6 +96,10 @@ every consumer, and prior-major conformance claims become obsolete per §09.
 **Section 13 (TS declare-first) is RETIRED at v2.0.0.** The number stays vacant
 and nothing is renumbered, exactly as §15's retirement established — closing the
 gap would invalidate every §14–§21 cross-reference in the fleet.
+
+**Spec 2.2.0 (2026-12-30)** makes one review by another vendor the target in §18
+and §07, where §18 preferred two (ADR-0042). Minor: a host that asks two still
+conforms.
 
 **Spec 2.1.0 (2026-08-10)** narrows §18's escape-hatch MUST. That clause requires
 a documented hatch for whatever a host blocks on, and it had been vacuous since

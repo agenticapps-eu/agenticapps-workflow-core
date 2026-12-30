@@ -43,7 +43,7 @@ the epic, the lock and the database into a session. Claude Code and Codex get
 entries in their hook file. OpenCode has no hook file, so it gets one plugin,
 `~/.config/opencode/plugins/agenticapps-flow.js`, that calls the same scripts
 (ADR-0040). Vibe gets one plugin directory, `~/.vibe/plugins/agenticapps-flow/`
-(ADR-0042). pi and omp have no flow hooks.
+(ADR-0043). pi and omp have no flow hooks.
 
 ## The three places files live
 
@@ -80,8 +80,8 @@ appear inside):
 
 - `agentic-apps-workflow` — the trigger skill. The loop, the gates, the coding
   discipline, task-size routing. Self-activates on any code-touching task.
-- `openspec-change-review` — step 2b. Runs ≥2 adversarial reviewers of *other*
-  vendors over a change before code exists.
+- `openspec-change-review` — step 2b. Runs one adversarial reviewer of *another*
+  vendor over a change before code exists.
 
 **Upstream skills core binds but does not own** — `cso`, `impeccable`, `qa`,
 `database-sentinel`, gstack, superpowers. Never vendored. If one is absent the
@@ -252,8 +252,6 @@ skill and the diagram disagree, the diagram wins.
   thing.
 - **`--check` reports a binding into an archived checkout as plain `bound`.** It
   does not run the archived-binding scan, which is install-mode only.
-- **`workflow.mmd` still says the gate requires "REVIEWS ≥ 2".** Untrue since
-  gate 2.0.0.
 
 ## Open design questions
 

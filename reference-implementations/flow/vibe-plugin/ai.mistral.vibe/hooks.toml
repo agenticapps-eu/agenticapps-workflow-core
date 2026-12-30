@@ -1,5 +1,5 @@
 # flow-version: 1.0.0
-# Installed by bind-flow.sh (ADR-0042). The logic is in flow-vibe-hook.
+# Installed by bind-flow.sh (ADR-0043). The logic is in flow-vibe-hook.
 
 [[hooks]]
 name = "flow-start"

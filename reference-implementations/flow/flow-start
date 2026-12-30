@@ -299,7 +299,7 @@ within() {
 orca_ok() { jq -e '.ok == true' >/dev/null 2>&1 <<<"$out"; }
 
 # Orca passes Vibe neither --trust nor a model, and calls a task delivered that a
-# sign-in then swallows (ADR-0039, ADR-0042). So Vibe is opened in a terminal and gets
+# sign-in then swallows (ADR-0039, ADR-0043). So Vibe is opened in a terminal and gets
 # its task once its session holds the lock. Leaves Orca's last answer in $out.
 vibe_in_orca() {
   local handle pane cmd note

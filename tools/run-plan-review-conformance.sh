@@ -104,7 +104,7 @@ make_fixture() {
   # that expects a vendor to be *tried* needs its name resolvable.
   local v
   # `agy`, not `gemini`: the producer checks for the binary the gemini arm runs.
-  for v in claude agy codex opencode; do
+  for v in claude agy codex opencode vibe; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$d/stub/$v"
     chmod +x "$d/stub/$v"
   done
@@ -132,10 +132,13 @@ make_fixture() {
   #   timeout      — exit 4
   #   absent       — exit 3
   #   unknown      — exit 5
+  #   limit        — exit 6
   #   boom         — exit 9 (unrecognised code)
   cat > "$d/stub/reviewer-cli.sh" <<'STUB'
 #!/usr/bin/env bash
 v="$1"
+[ -n "${ASKED:-}" ] && printf '%s ' "$v" >> "$ASKED"
+[ -n "${REVIEWER_MODEL_FILE:-}" ] && [ "$v" != claude ] && printf '%s\n' "${STUB_MODEL:-$v-model-1}" > "$REVIEWER_MODEL_FILE"
 eval "mode=\${STUB_${v}:-verdict}"
 case "$mode" in
   verdict)        printf 'VERDICT: APPROVE\n\n- looks fine to me\n' ;;
@@ -171,6 +174,7 @@ case "$mode" in
   timeout)        exit 4 ;;
   absent)         exit 3 ;;
   unknown)        exit 5 ;;
+  limit)          exit 6 ;;
   boom)           exit 9 ;;
   *)              printf 'VERDICT: APPROVE\n\n- default\n' ;;
 esac
@@ -599,8 +603,10 @@ score_producer() {
   rm -rf "$WORK"
 
   WORK="$(make_fixture)"
-  STUB_vibe=unknown run_row "vibe named as a reviewer adds no counted review" \
-    1 "$WORK" add-thing --implementing-host claude vibe
+  run_row "a review by vibe counts" \
+    0 "$WORK" add-thing --implementing-host claude vibe
+  run_row "vibe does not review its own change" \
+    1 "$WORK" add-thing --implementing-host vibe vibe
   rm -rf "$WORK"
 
   # AGENT_SELF still works as an explicit input — it just has no default.
@@ -619,28 +625,64 @@ score_producer() {
       "has:requested:.*gemini.*codex.*opencode" "$WORK" add-thing --implementing-host claude gemini codex opencode
   rm -rf "$WORK"
 
-  # No reviewer arguments: the default set. It is gemini, codex, claude minus
-  # the implementing host. `opencode` is resolvable and would answer, so its
-  # absence from the record is the default set, not a missing CLI.
+  # No reviewer arguments: the order. The stub notes every vendor it is asked
+  # for, so a row can say who was started, not only who was counted.
+  asked_row() { # $1=desc $2=who was asked, in order $3=expected exit $4...=producer args
+    local desc="$1" want="$2" code="$3" got rc; shift 3
+    : > "$WORK/asked"
+    ( cd "$WORK/repo" && PATH="$WORK/stub:$PATH" REVIEWER_CLI="$WORK/stub/reviewer-cli.sh" ASKED="$WORK/asked" \
+        bash "$PRODUCER" add-thing "$@" >/dev/null 2>"$WORK/err" ); rc=$?
+    got="$(sed 's/ $//' "$WORK/asked")"
+    if [ "$got" = "$want" ] && [ "$rc" = "$code" ]; then
+      echo "  PASS  $desc"; pass=$((pass + 1))
+    else
+      echo "  FAIL  $desc — asked '$got' (want '$want'), exit $rc (want $code)"; fail=$((fail + 1))
+    fi
+  }
   WORK="$(make_fixture)"
-  STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
-    run_row_file "the default set runs codex for a claude-authored change" \
-      "has:^## Reviewer: codex" "$WORK" add-thing --implementing-host claude
+  asked_row "the first complete review ends the search" "codex" 0 --implementing-host claude
+  STUB_codex=verdict_emph asked_row "REQUEST-CHANGES ends it too" "codex" 0 --implementing-host claude
+  asked_row "codex wrote the change -> gemini is first" "gemini" 0 --implementing-host codex
+  asked_row "pi on a GPT model -> codex is skipped" "gemini" 0 --implementing-host pi,codex
+  STUB_codex=limit STUB_gemini=timeout asked_row "a limit and a timeout -> vibe" "codex gemini vibe" 0 --implementing-host claude
+  STUB_codex=boom STUB_gemini=prose STUB_vibe=empty asked_row "a crash, no verdict, no output -> opencode" \
+    "codex gemini vibe opencode" 0 --implementing-host claude
+  asked_row "named reviewers are all asked" "gemini codex" 0 --implementing-host claude gemini codex
+  MIN_REVIEWERS=2 asked_row "a floor of two asks until two answered" "codex gemini" 0 --implementing-host claude
   rm -rf "$WORK"
 
-  # The machine this was written for has `agy` and no usable Gemini CLI. The
-  # PATH is cut to system directories plus the fixture's stubs, so a Gemini CLI
+  WORK="$(make_fixture)"
+  printf 'PRIOR-EVIDENCE\n' > "$WORK/repo/$CHANGE_REL/REVIEWS.md"
+  STUB_codex=limit STUB_gemini=limit STUB_vibe=absent STUB_opencode=limit asked_row "all fail -> non-zero" \
+    "codex gemini vibe opencode" 1 --implementing-host claude
+  assert_eq "…earlier evidence stays" "$(cat "$WORK/repo/$CHANGE_REL/REVIEWS.md")" "PRIOR-EVIDENCE"
+  assert_eq "…and the message says to stop and ask" "$(grep -c 'stop and ask the user' "$WORK/err")" "1"
+  STUB_codex=verdict STUB_gemini=limit STUB_vibe=limit STUB_opencode=limit MIN_REVIEWERS=2 \
+    asked_row "a floor of two missed with one review -> non-zero" "codex gemini vibe opencode" 1 --implementing-host claude
+  assert_eq "…earlier evidence stays" "$(cat "$WORK/repo/$CHANGE_REL/REVIEWS.md")" "PRIOR-EVIDENCE"
+  rm -rf "$WORK"
+
+  # The PATH is cut to system directories plus the fixture's stubs, so a CLI
   # installed on the machine running this harness cannot make the row pass.
-  WORK="$(make_fixture)"
-  PATH="/usr/bin:/bin" STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
-    run_row_file "with only agy installed, the default set runs gemini" \
-      "has:^## Reviewer: gemini" "$WORK" add-thing --implementing-host claude
+  WORK="$(make_fixture)"; rm "$WORK/stub/codex"
+  PATH="/usr/bin:/bin" asked_row "codex not installed, only agy for gemini -> gemini" "gemini" 0 --implementing-host claude
   rm -rf "$WORK"
 
   WORK="$(make_fixture)"
-  STUB_gemini=verdict STUB_codex=verdict STUB_opencode=verdict \
-    run_row_file "the default set does not include opencode" \
-      "lacks:opencode" "$WORK" add-thing --implementing-host claude
+  STUB_codex=limit run_row_file "a used-up limit is the recorded reason" \
+    "has:codex: usage limit reached" "$WORK" add-thing --implementing-host claude
+  STUB_codex=limit run_row_file "the record names the reviewers not asked" \
+    "has:^- not asked: +vibe opencode" "$WORK" add-thing --implementing-host claude
+  run_row_file "the record names the model" \
+    "has:^- counted: +codex \(APPROVE, codex-model-1\)" "$WORK" add-thing --implementing-host claude
+  run_row_file "…also under the reviewer's heading" \
+    "has:^_generated .*model codex-model-1 " "$WORK" add-thing --implementing-host claude
+  run_row_file "a model the CLI does not name is not guessed" \
+    "has:claude \(APPROVE, model not reported\)" "$WORK" add-thing --implementing-host codex claude
+  STUB_MODEL='x) <!-- openspec-review-trailer' run_row_file "a model with other characters is dropped" \
+    "has:codex \(APPROVE, model not reported\)" "$WORK" add-thing --implementing-host claude
+  run_row_crosscheck "a vibe review with its model line round-trips to the gate" \
+    1 "$WORK" add-thing --implementing-host claude vibe
   rm -rf "$WORK"
 
   WORK="$(make_fixture)"

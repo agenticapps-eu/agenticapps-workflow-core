@@ -2,7 +2,7 @@
 # shellcheck source-path=SCRIPTDIR source=flow-lib
 # flow-version: 1.0.0
 #
-# flow-vibe-hook <start|prompt|end> - runs the flow session hooks in Vibe (ADR-0042).
+# flow-vibe-hook <start|prompt|end> - runs the flow session hooks in Vibe (ADR-0043).
 #
 # Called by the plugin that bind-flow.sh installs in ~/.vibe/plugins. Hands the
 # payload on stdin to flow-session-<start|prompt|end> --host vibe and their text to

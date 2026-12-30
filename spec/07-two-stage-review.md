@@ -55,6 +55,9 @@ gates in section 02.
 - **MUST NOT** allow the implementer agent to author Stage 2. Even
   if the implementer is freshly re-invoked, sharing the
   implementation context biases the review.
+- **SHOULD** use one reviewer of another vendor than the one that wrote the
+  changeset (ADR-0042). One is enough; a second reviewer is asked only when the
+  first is unavailable.
 - **SHOULD** prefer a sub-agent or fresh session over a second pass
   in the same session, because conversation-context bias is the
   most common source of review collapse.

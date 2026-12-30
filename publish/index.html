@@ -228,7 +228,7 @@
       <div class="rail"><div class="badge sm">2b</div><div class="connector"></div></div>
       <div class="card">
         <div class="top"><h3>Plan-review</h3><span class="surface s-script">⚙ script</span><span class="cmd"><span class="p">›</span>run-plan-review.sh &lt;slug&gt;</span></div>
-        <div class="note">One command spawns <b>≥2 other-vendor agents headless</b> (<code>gemini -p …</code>, <code>codex exec … &lt;/dev/null</code>) to critique the <i>proposal + spec delta</i> → <code>changes/&lt;slug&gt;/REVIEWS.md</code>. You don't switch into them — they run and hand back a file. Read it, fix, re-validate.</div>
+        <div class="note">One command runs <b>one other-vendor agent headless</b> (Codex, then Gemini, Vibe, OpenCode if one drops out) to critique the <i>proposal + spec delta</i> → <code>changes/&lt;slug&gt;/REVIEWS.md</code>. You don't switch into it — it runs and hands back a file. Read it, fix, re-validate.</div>
       </div>
     </div>
 
@@ -236,7 +236,7 @@
       <div class="lock">🔒</div>
       <div class="g-body">
         <div class="gt"><h3>Gate — no code edits yet</h3><span class="auto">🔒 automatic · hook + CI</span></div>
-        <div class="cond"><span class="pill">validate GREEN</span> <span>+</span> <span class="pill">REVIEWS.md ≥ 2</span></div>
+        <div class="cond"><span class="pill">validate GREEN</span></div>
         <div class="esc">You don't run this — the hook + CI enforce it. It blocks on one thing: <code>openspec validate --all</code> not green.</div>
       </div>
     </div>

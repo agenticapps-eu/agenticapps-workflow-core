@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# reviewer-cli-version: 1.4.0
+# reviewer-cli-version: 1.5.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -33,13 +33,15 @@
 #           (gemini-arm-reads-skills). The plan-review prompt asks for a rule
 #           set installed there; under 1.3.0 that read was auto-denied and
 #           every gemini review came back empty, exit 1.
+#   1.5.0 — a `vibe` arm (Mistral only, read-only), and the `opencode` arm is
+#           read-only and held to a Qwen model of OpenCode Go. Exit 6 says that the vendor's
+#           usage limit is used up. REVIEWER_MODEL_FILE reports the model
+#           (single-reviewer-fallback, ADR-0042).
 #
 # reviewer-cli.sh — defensive wrapper for an external-vendor reviewer CLI (§18).
 #
-# The §18 change-gate requires the active change to carry independent multi-AI
-# review (>= 1 counted external vendor; 2 preferred) in REVIEWS.md before any code edit.
-# The review *producer* — each host's `openspec-change-review` skill — calls
-# this wrapper once per vendor to run the actual CLI.
+# A change needs one review by another vendor (ADR-0042). The review producer
+# calls this wrapper once per vendor to run the actual CLI.
 #
 # This wrapper exists because of cParX pilot friction #3: `codex exec "<prompt>"`
 # reads stdin and HANGS without `</dev/null` (a 4-minute stall on first attempt).
@@ -50,14 +52,19 @@
 #
 # Usage:
 #   reviewer-cli.sh <vendor> <prompt-file>
-#     <vendor>       claude | gemini | opencode | codex
-#                    (>= 1 counted vendor required by §18; 2 preferred)
+#     <vendor>       claude | gemini | opencode | codex | vibe
 #     <prompt-file>  path to a file holding the full review prompt
 #
 # Env:
 #   REVIEWER_TIMEOUT        hard wall-clock cap in seconds (default 300)
 #   REVIEWER_GEMINI_MODEL   model for the gemini arm (default gemini-4-neon-high);
 #                           must be a gemini-* name from `agy models`
+#   REVIEWER_VIBE_MODEL     model for the vibe arm (default mistral-large-4-0);
+#                           must be a mistral-* name
+#   REVIEWER_OPENCODE_MODEL model for the opencode arm (default
+#                           opencode-go/qwen4-max); must be opencode-go/qwen*
+#   REVIEWER_MODEL_FILE     when set, the model is written to this file; it stays
+#                           empty when the CLI does not say which one it used
 #
 # Output: the reviewer's raw verdict text on stdout. NOTE the producer must not
 #         assume this is review prose only — vendor CLIs print banners and
@@ -65,13 +72,14 @@
 #         inline with the review. Sanitising it is the PRODUCER's job (it knows
 #         the artifact format); this wrapper stays vendor-dispatch-only.
 # Exit:   0 on a completed review; 3 unavailable (CLI absent / usage error);
-#         4 timed out; 5 unknown vendor; otherwise the vendor CLI's own code
-#         (the gemini arm adds 1 for a run that returned no review text).
+#         4 timed out; 5 unknown vendor; 6 the vendor's usage limit is used up;
+#         otherwise the vendor CLI's own code (the gemini and vibe arms add 1 for
+#         a run that returned no review text).
 #         The producer MUST treat ANY non-zero as "not counted" and say so in
 #         REVIEWS.md — it must NEVER be silently counted as a passing reviewer,
-#         because that would let one reachable vendor satisfy a rule whose whole
-#         purpose is two independent ones. It SHOULD distinguish 3/4/5 in what it
-#         tells the operator: they have different fixes.
+#         because a change would then pass as reviewed when nobody read it. It
+#         SHOULD distinguish 3/4/5/6 in what it tells the operator: they have
+#         different fixes.
 #
 # VENDOR EXCLUSION IS THE PRODUCER'S JOB, NOT THE WRAPPER'S. A host must never
 # review its own change, but the arm for a host's own vendor still ships here:
@@ -95,7 +103,8 @@ TIMEOUT="${REVIEWER_TIMEOUT:-300}"
 #
 #   3  unavailable    — CLI not on PATH, or the wrapper was called wrong
 #   4  timed out      — the vendor was reachable and ran, but exceeded TIMEOUT
-#   5  unknown vendor — not one of claude | gemini | opencode | codex
+#   5  unknown vendor — not one of claude | gemini | opencode | codex | vibe
+#   6  usage limit    — the vendor refuses until its limit resets
 #
 # Before 1.1.0 all three were `exit 3` and the producer printed one string,
 # "reviewer unavailable". A live `opencode` that timed out at the default bound
@@ -109,6 +118,7 @@ TIMEOUT="${REVIEWER_TIMEOUT:-300}"
 die()         { printf 'reviewer-cli: %s\n' "$*" >&2; exit 3; }
 die_timeout() { printf 'reviewer-cli: %s\n' "$*" >&2; exit 4; }
 die_vendor()  { printf 'reviewer-cli: %s\n' "$*" >&2; exit 5; }
+die_limit()   { printf 'reviewer-cli: %s\n' "$*" >&2; exit 6; }
 
 # Both arguments are checked explicitly. Letting an empty prompt_file fall
 # through to `[ -f "" ]` reports `prompt file not found: ` with nothing after the
@@ -145,14 +155,50 @@ fi
 # like /dev/null does. Pilot friction #3 — `codex exec` hanging — was an empty
 # TTY, not an inability to read stdin; `codex exec --help` documents that
 # instructions are read from stdin when no PROMPT argument is given.
+#
+# stderr is kept in a file, because only there do the CLIs say that a limit is
+# used up, and Codex which model it runs. It is passed on after the run.
+# Its real path: OpenCode compares paths as written, and /var is a link on macOS.
+scratch="$(mktemp -d)" || die "mktemp failed"
+trap 'rm -rf "$scratch"' EXIT
+scratch="$(CDPATH='' cd -- "$scratch" && pwd -P)" || die "mktemp failed"
+errlog="$scratch/stderr"
+: > "$errlog"
 run_bounded() {   # stdin arrives already redirected by the caller
   if [ -n "$TIMEOUT_BIN" ]; then
-    "$TIMEOUT_BIN" "$TIMEOUT" "$@"
+    "$TIMEOUT_BIN" "$TIMEOUT" "$@" 2> "$errlog"
   else
-    "$@"
+    "$@" 2> "$errlog"
   fi
 }
 
+report_model() {
+  [ -z "${REVIEWER_MODEL_FILE:-}" ] || printf '%s\n' "$1" > "$REVIEWER_MODEL_FILE"
+}
+
+# A limit message counts only in the last ten lines and only on a line the CLI
+# marks as an error: Codex echoes the prompt to stderr, and the change under
+# review may itself talk about usage limits.
+limit_reached() {
+  tail -n 10 "$errlog" | LC_ALL=C grep -iE '^[[:space:]]*(agy_)?error|level=ERROR' \
+    | LC_ALL=C grep -qiE '(usage|rate) limit|quota'
+}
+
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
+
+# Prints the real path of the shared skill store, or nothing when a read-only arm
+# must not be given it: no absolute HOME; a store that resolves to / or to HOME or
+# above it (a symlink there would grant every file under HOME); a path with
+# characters agy reads as rule syntax.
+skill_store_path() {
+  local store home_real
+  case "${HOME:-}" in /*) ;; *) return 0 ;; esac
+  store="$(CDPATH='' cd -- "$HOME/.agents/skills" >/dev/null 2>&1 && pwd -P)" || return 0
+  home_real="$(CDPATH='' cd -- "$HOME" >/dev/null 2>&1 && pwd -P)" || home_real="$HOME"
+  case "$store" in ""|/|*[\*\?\[\]\(\)]*) return 0 ;; esac
+  case "$home_real/" in "$store"/*) return 0 ;; esac
+  printf '%s' "$store"
+}
 
 case "$vendor" in
   claude)
@@ -199,19 +245,7 @@ case "$vendor" in
     # its canonical target: a symlink in the store pointing elsewhere stays
     # unreadable, and so does a sibling such as ~/.agents/skills-private
     # (both probed on agy 1.6.0).
-    repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-    # Refused, leaving the repository the only root: no absolute HOME; a store
-    # that resolves to / or to HOME or above it (a symlink there would grant
-    # every file under HOME); a path with characters agy reads as rule syntax.
-    skill_store=""
-    case "${HOME:-}" in
-      /*) skill_store="$(CDPATH='' cd -- "$HOME/.agents/skills" >/dev/null 2>&1 && pwd -P)" || skill_store=""
-          home_real="$(CDPATH='' cd -- "$HOME" >/dev/null 2>&1 && pwd -P)" || home_real="$HOME"
-          case "$skill_store" in
-            ""|/|*[\*\?\[\]\(\)]*) skill_store="" ;;
-          esac
-          case "$home_real/" in "$skill_store"/*) skill_store="" ;; esac ;;
-    esac
+    skill_store="$(skill_store_path)"
     agy_settings="$(jq -nc --arg root "$repo_root" --arg store "$skill_store" '{
       allowNonWorkspaceAccess: false,
       toolPermission: "request-review",
@@ -220,6 +254,7 @@ case "$vendor" in
         deny: ["command(*)", "write_file(*)", "read_url(*)",
                "execute_url(*)", "download_url(*)", "mcp(*)"]
       }}')" || die "could not build the agy settings"
+    report_model "$GEMINI_MODEL"
     agy_out="$(mktemp)" || die "mktemp failed"
     jq -Rsc '{event:"user",message:{content:.}}' < "$prompt_file" \
       | run_bounded agy --mode plan --model "$GEMINI_MODEL" \
@@ -245,16 +280,48 @@ case "$vendor" in
     ;;
   opencode)
     command -v opencode >/dev/null 2>&1 || die "opencode CLI not found on PATH"
-    # `opencode` is a client, not a provider — the producer records the MODEL it
-    # resolved to (e.g. glm-5.2), not just the CLI name, so "distinct vendor" is
-    # judged on the model behind the client. Without this, two arms pointed at
-    # the same underlying model would count as two independent reviewers and
-    # §18's threshold would be satisfied by one opinion wearing two names.
+    # `opencode` is a client, not a provider, and OpenCode Go sells Claude, GPT
+    # and Gemini as well. Only Qwen is allowed: any of the others could be the
+    # vendor that wrote the change.
+    OPENCODE_MODEL="${REVIEWER_OPENCODE_MODEL:-opencode-go/qwen4-max}"
+    case "$OPENCODE_MODEL" in
+      opencode-go/qwen*) ;;
+      *) die "REVIEWER_OPENCODE_MODEL must be an opencode-go/qwen* model (got '$OPENCODE_MODEL')" ;;
+    esac
+    command -v jq >/dev/null 2>&1 || die "jq not found on PATH (the opencode arm needs it to build its rules)"
+    # READ-ONLY, for the reason given in the gemini arm, probed on OpenCode
+    # 1.19.6 with `opencode debug agent --tool`. The rules sit in an agent of
+    # their own, because the user's rules for `build` outrank general ones. The
+    # repository's config, AGENTS.md and plugins are not loaded.
+    opencode_rules="$(jq -nc --arg store "$(skill_store_path)" '{agent: {"readonly-reviewer": {
+        mode: "primary",
+        permission: {
+          "*": "deny", read: "allow", glob: "allow", grep: "allow", list: "allow",
+          external_directory: ({"*": "deny"} + (if $store == "" then {} else {($store + "/*"): "allow"} end))
+        }}}}')" || die "could not build the opencode rules"
+    # It works in a copy without links and .env files. OpenCode judges a path as
+    # it is written, so on a disk that ignores case no rule can keep them out.
+    mkdir "$scratch/repo" || die "could not create the opencode directory"
+    ( set -o pipefail; shopt -s nocasematch; cd "$repo_root" || exit 1
+      git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        case "$f" in *.env|*.env.*) continue ;; esac
+        # Git still lists a file whose directory has become a link.
+        d="$f"
+        while [ "$d" != "${d%/*}" ]; do d="${d%/*}"; [ ! -L "$d" ] || continue 2; done
+        printf '%s\0' "$f"
+      done | tar --null -T - -cf - | tar -xf - -C "$scratch/repo" ) \
+      || die "could not copy the repository for opencode"
+    export OPENCODE_CONFIG_CONTENT="$opencode_rules" OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_PURE=1
+    report_model "$OPENCODE_MODEL"
     # stdin. `--file` was tried first and is wrong twice over: it is an ARRAY
     # option, so it greedily consumed the message positional as a second
     # filename ("Error: File not found: <message>"), and even correctly formed
     # it returned no review. Smoke-tested: `opencode run < file` answers.
-    run_bounded opencode run < "$prompt_file"
+    # With its limit used up OpenCode prints nothing and retries until the time
+    # limit. The reason stands only in its log, hence --print-logs.
+    ( cd "$scratch/repo" && run_bounded opencode run --agent readonly-reviewer --model "$OPENCODE_MODEL" \
+        --print-logs --log-level ERROR ) < "$prompt_file"
     ;;
   codex)
     command -v codex >/dev/null 2>&1 || die "codex CLI not found on PATH"
@@ -262,12 +329,54 @@ case "$vendor" in
     # documented in `codex exec --help`. Friction #3 was an empty TTY, not an
     # inability to read stdin: a regular file EOFs and the hang does not recur.
     run_bounded codex exec < "$prompt_file"
+    codex_rc=$?
+    # The banner comes first; `model:` further down would be the prompt's.
+    report_model "$(head -n 10 "$errlog" | sed -n 's/^model: //p' | head -n 1)"
+    ( exit "$codex_rc" )
+    ;;
+  vibe)
+    command -v vibe >/dev/null 2>&1 || die "vibe CLI not found on PATH"
+    # Vibe serves DeepSeek and GLM as well; see the gemini arm.
+    VIBE_MODEL="${REVIEWER_VIBE_MODEL:-mistral-large-4-0}"
+    case "$VIBE_MODEL" in
+      mistral-*) ;;
+      *) die "REVIEWER_VIBE_MODEL must be a mistral-* model (got '$VIBE_MODEL')" ;;
+    esac
+    report_model "$VIBE_MODEL"
+    # READ-ONLY, probed on Vibe 3.2.9. Headless mode denies whatever needs an
+    # approval, so writes, commands and reads outside the given directories fail
+    # and the turn goes on. The policy is explicit because a user's default may
+    # approve everything.
+    # The repository is a directory to read, never the workdir: in a workdir the
+    # user once trusted, its Vibe settings could open other paths and put another
+    # vendor's model behind a mistral-* name. Its AGENTS.md stays out as well.
+    mkdir "$scratch/workdir" || die "could not create the vibe workdir"
+    { printf 'The repository is at %s. Resolve relative paths against it.\n\n' "$repo_root"
+      cat "$prompt_file"; } > "$scratch/prompt" || die "could not write the vibe prompt"
+    set -- --workdir "$scratch/workdir" --add-dir "$repo_root" --prompt-file "$scratch/prompt" \
+      --model "$VIBE_MODEL" --approval-policy ask
+    skill_store="$(skill_store_path)"
+    [ -z "$skill_store" ] || set -- "$@" --add-dir "$skill_store"
+    export VIBE_INCLUDE_PROJECT_CONTEXT=false
+    vibe_out="$(run_bounded vibe "$@" --enabled-tools read_file < /dev/null)"
+    vibe_rc=$?
+    if [ "$vibe_rc" -eq 0 ]; then
+      if [ -n "$vibe_out" ]; then
+        printf '%s\n' "$vibe_out"
+      else
+        printf 'reviewer-cli: vibe returned no review text\n' >&2
+        vibe_rc=1
+      fi
+    fi
+    ( exit "$vibe_rc" )
     ;;
   *)
-    die_vendor "unknown vendor '$vendor' (expected: claude | gemini | opencode | codex)"
+    die_vendor "unknown vendor '$vendor' (expected: claude | gemini | opencode | codex | vibe)"
     ;;
 esac
 rc=$?
+cat "$errlog" >&2
+[ "$rc" -eq 0 ] || ! limit_reached || die_limit "$vendor: usage limit reached"
 
 # `timeout(1)` returns 124 on expiry. Map it to the dedicated timeout code and
 # name the bound that was exceeded — the producer surfaces this verbatim, and

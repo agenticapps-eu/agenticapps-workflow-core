@@ -361,7 +361,7 @@ That binder may write the flow SessionStart, SessionEnd, UserPromptSubmit and
 Stop groups into `~/.claude/settings.json` and `~/.codex/hooks.json`, and the plugin
 file `~/.config/opencode/plugins/agenticapps-flow.js` and the plugin directory
 `~/.vibe/plugins/agenticapps-flow/`, and nothing
-else (ADR-0034, ADR-0036, ADR-0037, ADR-0040, ADR-0042). Apart from that call, a host receives skill bindings and nothing
+else (ADR-0034, ADR-0036, ADR-0037, ADR-0040, ADR-0043). Apart from that call, a host receives skill bindings and nothing
 else. `install.sh --check` SHALL call the binder's `--check` for `claude`, `codex`,
 `opencode` and `vibe`, which writes nothing.
 

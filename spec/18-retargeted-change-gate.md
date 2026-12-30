@@ -1,7 +1,7 @@
 ---
 id: 18-retargeted-change-gate
 section_type: declarative-contract
-spec_version: 1.5.0
+spec_version: 2.2.0
 ---
 
 # 18 — Retargeted Change-Gate
@@ -26,6 +26,9 @@ retained unchanged, and a host that wants to block on review state
 declares it as a documented §09 extension. Minor rather than major
 because of that extension: a host still blocking becomes a declaring
 host, not a non-conformant one.
+
+**Amended at spec v2.2.0.** The preference of two reviewers is gone: one review
+by another vendor is the target (ADR-0042).
 
 ## Concept
 
@@ -93,7 +96,6 @@ truth table is normative:
 | Active change, `validate` **fails** | **block** | `2` |
 | Active change, the `openspec` CLI is unavailable, so `validate` cannot be answered | **block** | `2` |
 | Active change, `validate` green **and** `REVIEWS.md` ≥ 1 counted reviewer | **allow** | `0` |
-| …with exactly 1 counted reviewer (below the preferred 2) | **allow + report** | `0` |
 | Reviewer section with no verdict line | **not counted** | — |
 | Reviewer section with a verdict but no body | **not counted** | — |
 | Reviewer section with two conflicting verdicts | **not counted (malformed)** | — |
@@ -107,7 +109,7 @@ truth table is normative:
   condition: `openspec validate --all` does not pass — including the case
   where the `openspec` CLI is unavailable, so the question cannot be
   answered. **MUST NOT** block on the state of `REVIEWS.md` in any of its
-  forms: absent, below the floor, below the preference, untrailered,
+  forms: absent, below the floor, untrailered,
   malformed, stale, or carrying an unresolved objection.
 
   **Why the enforcement was withdrawn (spec 1.5.0).** Measured on the core
@@ -179,37 +181,16 @@ truth table is normative:
   The digest is **drift detection, not authenticity**: it is computable by
   anyone holding the same artifacts, so it does not resist a forged
   `REVIEWS.md`, and no requirement here may be read as claiming it does.
-- **SHOULD** carry **two or more** independent reviewers. Two remains the
-  target, and a host **MUST** report when a change is proceeding on one —
-  the difference between "reviewed by one" and "reviewed by two" must not
-  be invisible at the moment it is being relied on.
-- **MUST NOT** block on the count at any point on it — not between the floor
-  and the preference, and not below the floor. A single reviewer is a
-  reportable condition; since 1.5.0 so is none. The floor of one is what the
-  gate counts and reports **against**, not a threshold it withholds work on.
-
-  **Why the floor moved from two to one (spec 1.1.0).** The original ≥2 came
-  from ADR-0018's independence property, and the evidence for it is real:
-  across three reviewed changes in the 2026-07-28 fleet migration, the single
-  most consequential finding was *unique to one vendor every time* and not
-  predictable in advance — on one change the three reviewers' top findings had
-  zero overlap, and the one that mattered (a factually false premise, verified
-  against git history) came from the reviewer a smaller quorum might not have
-  run.
-
-  That argues two reviewers are **better**, which is why it stays a SHOULD. It
-  does not argue that one reviewer is worse than *none*, which is what a hard
-  ≥2 floor effectively enforced whenever a vendor was slow, rate-limited or
-  down. Blocking all work because the second of two opinions timed out trades a
-  large, certain cost against a small, uncertain one.
-
-  1.1.0 moved the floor and kept it enforced; **1.5.0 stopped enforcing the
-  count altogether**, for the same argument carried one step further. If
-  blocking on the *second* opinion cost more than it caught, blocking on the
-  *first* did too — measured on the same repository, by the same reviewers,
-  failing for the same reasons. Both the floor and the preference are now
-  carried by reporting rather than by refusal, and the paragraphs above stand
-  as the reason the floor is worth *reporting against* accurately.
+- **SHOULD** carry **one** complete review by a vendor other than the one that
+  wrote the change (spec 2.2.0, ADR-0042). A host **SHOULD** keep an order of
+  reviewers and ask the next only when one is missing, out of its usage limit,
+  failing or timed out. Until 2.2.0 this was two or more, and proceeding on one
+  had to be reported; the vendors' limits made the second one unavailable for
+  days at a time.
+- **MUST NOT** block on the count at any point on it. The floor of one is what
+  the gate counts and reports **against**, not a threshold it withholds work on
+  (spec 1.5.0). A host **MAY** report a shortfall against a higher number of its
+  own.
 - **MUST** exempt writes to the OpenSpec artifacts themselves — the
   agent has to be able to *author* the change (proposal, design, delta,
   tasks) and its `REVIEWS.md` while the gate is engaged.
@@ -296,8 +277,8 @@ truth table is normative:
 
 #### Scenario: allow after review
 
-- **GIVEN** the same change now carrying `REVIEWS.md` with two
-  independent reviewers and still validating green
+- **GIVEN** the same change now carrying `REVIEWS.md` with one
+  independent reviewer and still validating green
 - **WHEN** the gate receives the same `Edit classify.go` payload
 - **THEN** it exits `0` (allow), with no review report to make.
 

@@ -17,7 +17,7 @@
 # IT WRITES ONE PIECE OF HOST CONFIGURATION: the flow session hooks, through
 # bind-flow.sh, which owns its entries per file by exact command and nothing
 # else (ADR-0034), for OpenCode one plugin file of its own (ADR-0040) and for Vibe one
-# plugin directory (ADR-0042).
+# plugin directory (ADR-0043).
 # Otherwise a host gets skills. The enforcement floor is git
 # and CI, which every host shares; the gate's per-host hook is not coming back.
 #
