@@ -6,5 +6,5 @@
       their rule, designs go to `openspec/changes/<id>/`. `CHANGELOG.md` entry.
 - [x] 1.3 Check with the real gate that a resolution above the trailer keeps it valid
       and one below does not.
-- [ ] 1.4 Code and security review of the diff.
-- [ ] 1.5 Full suite and `openspec validate --all` green.
+- [x] 1.4 Code and security review of the diff.
+- [x] 1.5 Full suite and `openspec validate --all` green.

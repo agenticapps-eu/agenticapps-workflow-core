@@ -28,6 +28,17 @@ Read and applied `the-pragmatic-programmer` mini rule set.
 
 Codex approved the plan and named no findings, so nothing changed after it.
 
+## Code and security review of the diff
+
+Reviewer: Codex, gpt-6.1-sol, with `the-pragmatic-programmer` and `refactoring`; approved
+without findings. Input: the diff against `origin/main` without `openspec/`, 10 526 bytes,
+received whole. Left out: this change's directory. Gemini, Vibe and OpenCode were not
+needed.
+
+Checked with the real gate on copies of this record: with the resolution above the trailer
+the reviewer counts, below it the gate says `trailer-not-final`, and a verdict line in the
+resolution brings the count to zero.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:420f8e090d678aefe1e7037e203683cbb4899f7240a304f15dcc20ff1d955f03
