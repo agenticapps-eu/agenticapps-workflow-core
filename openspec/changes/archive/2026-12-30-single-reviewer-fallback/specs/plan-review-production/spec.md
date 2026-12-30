@@ -276,6 +276,11 @@ places rather than one. The implementation is correct; this text was not.
   returns a review
 - **THEN** it records `implementing-host: vibe`, and the gate counts that review
 
+#### Scenario: Vibe is named as a reviewer
+
+- **WHEN** a caller names `vibe` among the reviewers of a change another vendor wrote
+- **THEN** Vibe is asked, and its complete review counts
+
 #### Scenario: Vibe is named as a reviewer of its own change
 
 - **WHEN** the producer runs with `--implementing-host vibe` and `vibe` is among the

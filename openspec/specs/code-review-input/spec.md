@@ -1,8 +1,8 @@
 # code-review-input Specification
 
 ## Purpose
-What a code review reads, what it leaves out, and how many external vendors
-read it. The input is the diff a person wrote: generated files and the OpenSpec
+What a code review reads, what it leaves out, and which external vendor reads
+it. The input is the diff a person wrote: generated files and the OpenSpec
 change directory are left out, named in the record, and never dropped silently.
 ## Requirements
 ### Requirement: Code review reads the written diff
@@ -86,30 +86,22 @@ as having done so.
   the change directory
 - **THEN** its record SHALL name the input size and each left-out path
 
-### Requirement: A large input goes to one external vendor
+### Requirement: The code goes to one reviewer of another vendor
 
-A session that sends the code to external vendors SHALL send it to one vendor
-when the review input is over 200 000 bytes. At or below that size, the number of
-vendors SHALL NOT change. The size SHALL be counted on the review input, after
-generated files and `openspec/` are left out.
+The code review SHALL be done by one reviewer of a vendor other than the one that wrote
+the change. The session SHALL ask in the order of the plan review and SHALL go on to the
+next only when a reviewer is missing, has used up its limit, fails or times out. A
+complete review that requests changes SHALL count. When all fail, the session SHALL stop
+and ask the user. The record SHALL name the reviewer with its model, and each one that
+dropped out with the reason.
 
-Core SHALL NOT name a vendor for code review. Its base stays one independent
-reviewer (§07); this requirement governs only sessions that add vendors.
+#### Scenario: Codex reviews a change by Claude
 
-#### Scenario: The input is over the threshold
+- **WHEN** a session on Claude has the diff reviewed and Codex returns a review
+- **THEN** no other vendor SHALL receive the code
 
-- **WHEN** a session that uses external vendors builds a review input of
-  250 000 bytes
-- **THEN** it SHALL send the input to one vendor
+#### Scenario: Codex drops out
 
-#### Scenario: The full diff is large but the input is not
-
-- **WHEN** the full diff is 1.8 MB and the review input is 150 000 bytes
-- **THEN** the session SHALL send the input to as many vendors as it otherwise
-  would
-
-#### Scenario: A session uses no external vendor
-
-- **WHEN** the code review is one independent reviewer and no vendor
-- **THEN** the threshold SHALL NOT apply
+- **WHEN** Codex has used up its limit
+- **THEN** the session SHALL ask Gemini and SHALL record why Codex did not review
 
