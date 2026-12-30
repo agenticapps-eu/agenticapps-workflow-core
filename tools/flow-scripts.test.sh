@@ -41,12 +41,12 @@ fresh() {
   git -C "$MAIN" init -q -b main && git -C "$MAIN" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
   git -C "$MAIN" remote add origin "$ORIGIN" && git -C "$MAIN" push -q origin main 2>/dev/null
   for s in $SCRIPTS; do cp "$SRC/$s" "$H/.agenticapps/bin/$s"; chmod 755 "$H/.agenticapps/bin/$s"; done
-  for s in bd rex wt gh ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
+  for s in bd rex orca wt gh ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
   cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; cp "$STUBS/fakehost" "$H/stubs/opencode"; cp "$STUBS/fakehost" "$H/stubs/vibe"; chmod 755 "$H/stubs/claude" "$H/stubs/codex" "$H/stubs/opencode" "$H/stubs/vibe"
   # shellcheck disable=SC2016  # the stub expands these when it runs
   printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n' > "$H/stubs/docker"; chmod 755 "$H/stubs/docker"
   export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" \
-         FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp"
+         FAKE_REX_PANES="$H/panes" FAKE_PS="$H/ps" FAKE_HOST_REC="$H/host" TMPDIR="$H/tmp" FLOW_REX_APP="$H/app/rex"
   mkdir -p "$TMPDIR"; : > "$FAKE_LOG"; : > "$FAKE_REX_PANES"; echo '[]' > "$FAKE_BD_DB"
   unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY ORCA_CLI_COMMAND CLAUDECODE CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID FLOW_OPENCODE_SESSION REX_BLOCK REX_SESSION \
         CLAUDE_ENV_FILE FLOW_CHANGE FLOW_EPIC FLOW_REPO FLOW_MAIN FLOW_STATE_DIR FLOW_PERSONAL_BIN FAKE_GH_PR FAKE_GH_ERR
@@ -1131,6 +1131,53 @@ export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234
 CWD="$d" run flow-done; DETAIL="$OUT"; check "flow-done without the mutex: exit 1, nothing released or recorded" test "$RC" = 1 -a -f "$STATE/x6/mx.json" -a ! -e "$D/mx.json"
 rm -f "$M/pid"; rmdir "$M"; CWD="$d" run flow-done; DETAIL="$OUT"; check "and then it records the merge" test "$RC" = 0 -a ! -e "$STATE/x6/mx.json" -a "$(jq .merged "$D/mx.json" 2>/dev/null || echo true)" = true -a ! -e "$M"
 unset FAKE_GH_PR FLOW_MUTEX_TRIES
+
+echo "Y. a session without a lock keeps the worktree (flow-cleanup-foreign-sessions)"
+fresh y1; orca_env; host_is claude; export REX_BLOCK=""; printf 'y1:\n  db_service: db\n' | repos_yaml
+merged f orca:C9; jq '.database = "postgres://postgres@127.0.0.1:5432/y1_f"' "$STATE/y1/done/f.json" > "$H/t" && cp "$H/t" "$STATE/y1/done/f.json"
+ln -s "$d" "$H/link"; mkdir "$d/sub"
+stays() { : > "$FAKE_LOG"; run flow-cleanup "${@:2}"; DETAIL="$OUT"; check "$1: worktree, containers, database and record stay" test -d "$d" -a -f "$STATE/y1/done/f.json" -a -z "$(grep '^docker' "$FAKE_LOG")"; }
+for how in "" --gone "--wait 0" --session-end; do
+  # shellcheck disable=SC2086
+  echo "chat C2 $d" > "$FAKE_ORCA_AGENTS"; stays "an Orca chat in the worktree (${how:-no option})" $how
+done
+DETAIL="$OUT"; check "it says which session" has "$OUT" "orca:C2 is open in $d"
+echo "chat C2 $d/sub" > "$FAKE_ORCA_AGENTS"; stays "a chat below it" --gone
+echo "chat C2 $H/link" > "$FAKE_ORCA_AGENTS"; stays "a chat in it by a symbolic link" --gone
+printf 'chat C2 folder:F1\nfolder F1 %s\n' "$d" > "$FAKE_ORCA_AGENTS"; stays "a chat in a folder workspace with its path" --gone
+echo "chat C2 folder:F1" > "$FAKE_ORCA_AGENTS"; stays "a folder workspace Orca does not list" --gone
+echo "chat C2 ?" > "$FAKE_ORCA_AGENTS"; stays "a chat without a directory" --gone
+check "it names Orca" has "$OUT" "Orca"
+echo "terminal t1:p1 $d" > "$FAKE_ORCA_AGENTS"; stays "an Orca terminal in it" --gone
+: > "$FAKE_ORCA_AGENTS"; echo "session:A block:A shell $d" > "$FAKE_REX_PANES"; stays "a Rex pane in it" --gone
+echo "session:A block:A shell /elsewhere $d" > "$FAKE_REX_PANES"; stays "a Rex shell in it that runs a program elsewhere" --gone
+echo "session:A block:A shell ?" > "$FAKE_REX_PANES"; stays "a Rex pane whose directory cannot be read" --gone
+echo "session:A block:A shell /elsewhere ?" > "$FAKE_REX_PANES"; stays "a Rex pane whose shell's directory cannot be read" --gone
+echo "session:A block:A shell /elsewhere !" > "$FAKE_REX_PANES"; stays "a Rex pane that does not name its shell" --gone
+check "it names Rex" has "$OUT" "Rex"
+git -C "$MAIN" worktree move "$d" "$d "; d="$d "; jq --arg wt "$d" '.worktree = $wt' "$STATE/y1/done/f.json" > "$H/t" && cp "$H/t" "$STATE/y1/done/f.json"
+echo "session:A block:A shell ${d// /%20}" > "$FAKE_REX_PANES"; stays "a Rex pane in a worktree whose name ends in a space" --gone
+git -C "$MAIN" worktree move "$d" "${d% }"; d="${d% }"; jq --arg wt "$d" '.worktree = $wt' "$STATE/y1/done/f.json" > "$H/t" && cp "$H/t" "$STATE/y1/done/f.json"
+printf 'session:A block:A shell %s\nsession:A block:B shell %s\n' "$d" "$d" > "$FAKE_REX_PANES"
+REX_BLOCK=block:A stays "one of two panes in it ends" --session-end
+: > "$FAKE_REX_PANES"; mv "$H/stubs/rex" "$H/rex.away"; PATH="$H/stubs:$NOREX_PATH" stays "Rex is not there, the record names Orca" --gone
+mkdir -p "$H/app"; cp "$H/rex.away" "$H/app/rex"; echo "session:A block:A shell $d" > "$FAKE_REX_PANES"
+PATH="$H/stubs:$NOREX_PATH" stays "rex is only in the app, with a pane in it" --gone; check "it was asked" has "$OUT" "block:A is open"
+mv "$H/rex.away" "$H/stubs/rex"; : > "$FAKE_REX_PANES"
+jq '.block = "block:Z"' "$STATE/y1/done/f.json" > "$H/t" && cp "$H/t" "$STATE/y1/done/f.json"; FAKE_ORCA_DOWN=1 stays "Orca does not answer, the record names Rex" --gone
+echo "session:A block:A shell $d" > "$FAKE_REX_PANES"; (cd "$MAIN" && exec "$H/.agenticapps/bin/flow-cleanup" --wait 1) >/dev/null 2>&1 & w=$!
+sleep 2; check "--wait: it stays while the session is open" there f
+printf 'chat C2 %s-2\nchat C3\n' "$d" > "$FAKE_ORCA_AGENTS"; echo "session:A block:A shell -" > "$FAKE_REX_PANES"
+check "and goes once only sessions elsewhere are left" soon_gone f; wait "$w"
+merged g orca:C9; echo "session:A block:A shell $d" > "$FAKE_REX_PANES"; REX_BLOCK=block:A run flow-cleanup --session-end
+DETAIL="$OUT"; check "the last session in it ends in Rex: it goes" gone g
+merged own block:A; echo "session:A block:A shell $d" > "$FAKE_REX_PANES"; echo "chat C2 $d" > "$FAKE_ORCA_AGENTS"
+REX_BLOCK=block:A run flow-cleanup; DETAIL="$OUT"; check "the caller's own record, another session in it: it stays" there own
+: > "$FAKE_ORCA_AGENTS"; REX_BLOCK=block:A run flow-cleanup; DETAIL="$OUT"; check "without the other one it goes" gone own
+merged a orca:C9; merged b orca:C9
+printf '#!/bin/sh\necho "session:A block:A shell %s" > "%s"\n' "$H/worktrees/y1/b" "$FAKE_REX_PANES" > "$H/stubs/docker"; run flow-cleanup --gone
+DETAIL="$OUT"; check "a session opened during the first removal keeps the second worktree" test ! -d "$H/worktrees/y1/a" -a -d "$H/worktrees/y1/b"
+unset REX_BLOCK
 unset FLOW_SWEEP_S
 
 echo

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.2.0
+# flow-version: 1.3.0
 #
 # flow-cleanup — remove the worktrees of finished flow changes once no session
 # works in them any more.
@@ -20,8 +20,9 @@
 # record waits for that, or the time is over.
 # A record not merged yet is kept, and so is a worktree with uncommitted or
 # unpushed work or another branch, one whose state cannot be read and one a lock
-# names. Files git ignores are not looked at: they go with the worktree. The database
-# service comes from repos.yaml (db_service).
+# names. So is one that any other session in Orca or Rex is in, and everything when one
+# of the two does not answer. Files git ignores are not looked at: they go with the
+# worktree. The database service comes from repos.yaml (db_service).
 set -uo pipefail
 . "$(dirname "$0")/flow-lib"
 ending=0 dry=0 gone_only=0 wait_min=""
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
     --wait) gone_only=1 wait_min="${2:-}"; shift; [ $# -eq 0 ] || shift
       [[ "$wait_min" =~ ^[0-9]{1,5}$ ]] || { echo "flow-cleanup: --wait needs minutes" >&2; exit 2; } ;;
     --dry-run) dry=1; shift ;;
-    -h | --help) sed -n '4,23p' "$0"; exit 0 ;;
+    -h | --help) sed -n '4,25p' "$0"; exit 0 ;;
     *) echo "flow-cleanup: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -92,10 +93,14 @@ unclaim() {
 # limited <cmd…> - at most two minutes: a mark counts for ten.
 limited() { local deadline; deadline=$(($(date +%s) + ${FLOW_CLEAN_S:-120})); by_deadline "$@" >/dev/null 2>&1; }
 
+# tell <text> - said once, however many passes there are.
+told=""
+tell() { [[ "$told" == *"$1"* ]] || echo "$1"; told="$told$1"$'\n'; }
+
 # pass - one look at every merged record; sets waiting when one waits for its
 # session or has to be tried again.
 pass() {
-  local rec recs=() texts=() text i live repo wt branch main db block head gone mine svc u name
+  local rec recs=() texts=() text i live="" sessions asked=0 other repo wt branch main db block head gone mine svc u name
   waiting=0
   # Before the terminals are asked: a session that began since is not in their answer.
   for rec in "$FLOW_STATE"/*/done/*.json; do
@@ -103,23 +108,31 @@ pass() {
     recs+=("$rec") texts+=("$text")
   done
   [ ${#recs[@]} -gt 0 ] || return 0
-  live="$(live_blocks)"
   for i in "${!recs[@]}"; do
     rec="${recs[$i]}" text="${texts[$i]}"
     repo="$(basename "$(dirname "$(dirname "$rec")")")"
     wt="$(jq -r .worktree <<<"$text")"; branch="$(jq -r .branch <<<"$text")"; main="$(jq -r .main <<<"$text")"
     db="$(jq -r '.database // empty' <<<"$text")"; block="$(jq -r '.block // empty' <<<"$text")"; head="$(jq -r '.head // empty' <<<"$text")"
     [ "$gone_only" = 0 ] || [ -n "$block" ] || continue
+    if [ "$asked" = 0 ]; then
+      sessions="$(open_sessions)" || { waiting=1; tell "flow-cleanup: $sessions does not answer in full, so a session may be open; nothing removed"; return 0; }
+      live="$(cut -f1 <<<"$sessions")" asked=1
+    fi
     gone=1; [ -n "$block" ] && is_live "$block" "$live" && gone=0
     mine=0; [ "$gone_only" = 0 ] && [ -n "$block" ] && [ "$block" = "$FLOW_BLOCK" ] && mine=1
     if [ "$gone" = 0 ]; then
       [ "$mine" = 1 ] || { waiting=1; continue; }
       [ "$ending" = 1 ] || [ "$wt" != "$here" ] || continue
     fi
+    other=""; [ "$ending" = 0 ] || other="$FLOW_BLOCK"
+    if [ -d "$wt" ] && other="$(session_in "$wt" "$sessions" "$block" "$other")"; then
+      waiting=1; tell "flow-cleanup: session $other is open in $wt; kept"; continue
+    fi
     ! removing "$rec" || { waiting=1; continue; }
     if [ "$dry" = 1 ]; then kept "$wt" "$branch" "$head" || echo "flow-cleanup: removing $wt"; continue; fi
     claim "$rec" "$text" || continue
     echo "flow-cleanup: removing $wt"
+    asked=0   # this can take minutes: ask again before the next one
     if [ -d "$wt" ]; then
       (cd "$wt" && limited docker compose down)
       # Not in the background, which goes on after wt returned; by path, the one looked at.
