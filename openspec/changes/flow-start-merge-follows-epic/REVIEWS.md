@@ -35,3 +35,14 @@ tasks-digest: sha256:c043212ffe2be40d8404d9fc2a0eefea6b7d6c4dbc4dbd376cebbf28afe
 
 One round. Both minor points are folded in, so the digest above is of the plan before them:
 the design names the merge after the 180 minutes, and the scenario names "report first".
+
+## Code and security review of the diff
+
+Codex (gpt-6.1-sol), 9 899 bytes, whole input: REQUEST-CHANGES, one finding. Left out as
+generated: the files of this change under `openspec/`. Gemini, Vibe and OpenCode were not
+asked, because Codex answered. The `cso` skill did not run; the security questions were
+part of the Codex review, which found no injection.
+
+- MEDIUM, the exception named `flow-done` without its path, which is usually not on `PATH`:
+  fixed in the prompt and the skill, and the test now asks for the path. This fix was not
+  reviewed again.

@@ -89,8 +89,8 @@ A change gets a fresh context; Beads carry everything across.
 - **The end:** when the change is archived, set its PR to auto-merge, land the
   plane, then run `~/.agenticapps/bin/flow-done` from the worktree. **When the
   epic says not to merge or to report first, the epic wins:** leave the PR open,
-  set no auto-merge, run `flow-done` all the same and report that the PR is open.
-  Make no bead for the yes to the merge; an open one keeps the epic open. `flow-done`
+  set no auto-merge, run the same command and report that the PR is open. Make
+  no bead for the yes to the merge; an open one keeps the epic open. `flow-done`
   refuses while work is uncommitted or unpushed or there is no PR (the lock
   stays), releases the lock, closes the epic once the PR merged (waiting in the
   background when it has not), and lists the ready changes. When Beads refuses

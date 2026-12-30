@@ -23,7 +23,7 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name" "${
 has() { grep -q -- "$2" <<<"$1"; }
 hasnt() { ! grep -q -- "$2" <<<"$1"; }
 # The task a session starts with; the printed command has it with escaped spaces.
-epic_wins() { tr -d '\134' <<<"$1" | grep -q "set its PR to auto-merge, then run .*flow-done\. If the epic says not to merge or to report first, the epic wins: leave the PR open, set no auto-merge, run flow-done and report"; }
+epic_wins() { tr -d '\134' <<<"$1" | grep -q "set its PR to auto-merge, then run .*flow-done\. If the epic says not to merge or to report first, the epic wins: leave the PR open, set no auto-merge, run /.*/flow-done all the same and report"; }
 
 SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-prompt flow-session-end flow-vibe-hook flow-store-link flow-lib"
 for s in $SCRIPTS; do
