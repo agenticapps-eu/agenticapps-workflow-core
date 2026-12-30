@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.7.0
+# flow-version: 1.7.1
 #
 # flow-start — take up one change in a flow session.
 #
@@ -280,7 +280,7 @@ sweep() { (cd / && detach "$FLOW_BIN/flow-cleanup" --gone >/dev/null 2>&1) || tr
 
 # A new session: the calling host, else claude.
 start="${host:-claude}"
-prompt="Continue change $change from its epic $epic (flow-beads skill). Work from the epic's beads; when the change is archived and its PR is set to auto-merge, run $FLOW_BIN/flow-done."
+prompt="Continue change $change from its epic $epic (flow-beads skill). Work from the epic's beads. When the change is archived, set its PR to auto-merge, then run $FLOW_BIN/flow-done. If the epic says not to merge or to report first, the epic wins: leave the PR open, set no auto-merge, run flow-done and report that the PR is open."
 
 # drop_lock [any] - removes the lock only while it is this start's: without a block, or with any.
 drop_lock() {

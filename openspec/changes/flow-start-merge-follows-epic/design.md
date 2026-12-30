@@ -5,6 +5,7 @@
   would be a second place to say what the epic already says, and it would be forgotten.
 - **A held PR ends with the plain `flow-done`, not `--blocked`.** `flow-done` releases the
   lock, watches the PR for up to 180 minutes and closes the epic after the merge.
+  A merge later than that needs another `flow-done`, which it already says.
   `--blocked` would need a new session only to close the epic.
 - **The user's yes to the merge gets no bead of its own.** An open `needs-decision` bead
   keeps `flow-done` from closing the epic after the merge. The report carries the question.

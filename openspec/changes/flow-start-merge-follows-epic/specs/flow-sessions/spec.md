@@ -14,8 +14,8 @@ this exception.
 
 - **WHEN** `flow-start --new-session <change>` starts a session or prints its command
 - **THEN** its task SHALL name auto-merge as the normal end
-- **AND** SHALL say that the epic wins on merging, and that the PR then stays open and is
-  reported
+- **AND** SHALL say that the epic wins when it says not to merge, and also when it says to
+  report first, and that the PR then stays open and is reported
 
 #### Scenario: The epic says not to merge
 
