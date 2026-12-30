@@ -22,6 +22,8 @@ bad() { echo "  FAIL  $1"; shift; for l in "$@"; do echo "        $l"; done; fai
 check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name" "${DETAIL:-}"; fi; DETAIL=""; }
 has() { grep -q -- "$2" <<<"$1"; }
 hasnt() { ! grep -q -- "$2" <<<"$1"; }
+# The task a session starts with; the printed command has it with escaped spaces.
+epic_wins() { tr -d '\134' <<<"$1" | grep -q "set its PR to auto-merge, then run .*flow-done\. If the epic says not to merge or to report first, the epic wins: leave the PR open, set no auto-merge, run /.*/flow-done all the same and report"; }
 
 SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-prompt flow-session-end flow-vibe-hook flow-store-link flow-lib"
 for s in $SCRIPTS; do
@@ -111,13 +113,16 @@ check "with -C <worktree>" has "$rec" "argv: codex -C $H/worktrees/r4/panel-z"
 check "no CLAUDECODE" hasnt "$rec" "env: CLAUDECODE="
 check "no inherited CODEX_THREAD_ID" hasnt "$rec" "env: CODEX_THREAD_ID=old"
 check "FLOW_CHANGE is the new change" has "$rec" "env: FLOW_CHANGE=panel-z"
+DETAIL="$rec"; check "codex: the epic decides about merging" epic_wins "$rec"
 fresh r5; host_is claude; epic e1 panel-w
 run flow-start --new-session panel-w
 check "claude was started with -n" has "$(cat "$H/host.claude" 2>/dev/null)" "argv: claude -n panel-w"
 check "claude runs in the worktree" has "$(cat "$H/host.claude" 2>/dev/null)" "cwd: $H/worktrees/r5/panel-w"
+check "claude: the epic decides about merging" epic_wins "$(cat "$H/host.claude" 2>/dev/null)"
 fresh r5o; host_is claude; epic e1 panel-q
 OUT="$(cd "$MAIN" && FLOW_OPENCODE_SESSION=old "$H/.agenticapps/bin/flow-start" --new-session --host opencode --model opencode-go/qwen4-max panel-q 2>&1)"; rec="$(cat "$H/host.opencode" 2>/dev/null)"
 DETAIL="$OUT$rec"; check "opencode was started with the worktree and a prompt" has "$rec" "argv: opencode $H/worktrees/r5o/panel-q --model opencode-go/qwen4-max --prompt Continue change panel-q"
+check "opencode: the epic decides about merging" epic_wins "$rec"
 check "no inherited FLOW_OPENCODE_SESSION" hasnt "$rec" "env: FLOW_OPENCODE_SESSION"
 
 echo "D. no host and no rex: worktree and lock, a printed command, nothing started"
@@ -127,6 +132,7 @@ DETAIL="$OUT"; check "exit 0" test "$RC" -eq 0
 check "worktree created" test -d "$H/worktrees/r6/solo"
 check "lock created with empty block" test "$(lock solo | jq -r '.block')" = ""
 check "prints a start command" has "$OUT" "claude"
+DETAIL="$OUT"; check "printed command: the epic decides about merging" epic_wins "$OUT"
 fresh r6b; host_is "/Applications/Raycast Agents.app/Contents/MacOS/Raycast Agents"; epic e1 solo; rm "$H/stubs/rex"
 PATH="$H/stubs:$NOREX_PATH" run flow-start solo
 DETAIL="$OUT"; check "from Raycast: treated as no host, exit 0" test "$RC" -eq 0
@@ -372,6 +378,7 @@ LOG="$(cat "$FAKE_LOG")"; DETAIL="$LOG"
 check "starts a worker in the change's worktree" has "$LOG" "orchestration worker-start .*--worktree path:$H/worktrees/o1/one --agent claude"
 check "no Rex session started" hasnt "$LOG" "rex new"
 check "the spec asks for worker_done" has "$(cat "$FAKE_ORCA_SPEC")" worker_done
+check "Orca: the epic decides about merging" epic_wins "$(cat "$FAKE_ORCA_SPEC")"
 check "the lock exists before the start, without a block" test "$(jq -r '.block' "$FAKE_ORCA_SPEC.locks")" = ""
 check "the lock names the orchestrator" test "$(lock one | jq -r .reports_to)" = orca:C1
 check "the mutex is free again" test ! -d "$STATE/o1/.mutex"
@@ -555,6 +562,7 @@ DETAIL="$LOG"; check "terminal in the worktree with trust, model, store and data
 DETAIL="$LOG"; check "the task goes to that terminal, without --worktree and --model" test -n "$(grep 'worker-start' <<<"$LOG" | grep -- '--terminal term_1' | grep -v -- '--worktree\|--model\|--agent')"
 check "the lock had its block before the task" test "$(jq -r .block "$FAKE_ORCA_SPEC.locks")" = orca:pane:tv:pv
 check "the task: report, and the orchestrator's messages belong to it" test -n "$(grep worker_done "$FAKE_ORCA_SPEC")" -a -n "$(grep -i 'messages of the orchestrator' "$FAKE_ORCA_SPEC")"
+check "Vibe in Orca: the epic decides about merging" epic_wins "$(cat "$FAKE_ORCA_SPEC")"
 check "the epic is taken up, the note names the model" test -n "$(notes | grep 'Change taken up' | grep 'vibe.*model mistral-5-0-flash')"
 check "the lock: vibe, reports back" test "$(lock one | jq -r '.host + " " + .session + " " + .reports_to')" = "vibe V1 orca:C1"
 vs s2 unsigned; go
@@ -577,6 +585,7 @@ DETAIL="$RC $OUT"; check "no --model: exit 2, named, no worktree" test "$RC" -eq
 unset ORCA_AGENT_SESSION_ID ORCA_PANE_KEY FLOW_VIBE_OPEN_S FLOW_VIBE_TASK_S FAKE_VIBE
 fresh s10; host_is claude; epic e1 one; run flow-start --new-session --host vibe --model zai-glm-5-3 one; rec="$(cat "$H/host.vibe" 2>/dev/null)"
 DETAIL="$OUT$rec"; check "Rex: command, directory and store" test -n "$(grep 'argv: vibe --trust --smart-approve --model zai-glm-5-3 Continue change one' <<<"$rec")" -a -n "$(grep "cwd: $H/worktrees/s10/one" <<<"$rec")" -a -n "$(grep "env: BEADS_DIR=$H/.beads-stores/s10" <<<"$rec")"
+check "Vibe in Rex: the epic decides about merging" epic_wins "$rec"
 
 echo "P. a plan: planned changes that wait on another are not offered"
 fresh p1; host_is claude; epic e1 first planned; epic e2 second planned
