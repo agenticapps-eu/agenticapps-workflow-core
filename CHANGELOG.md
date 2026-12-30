@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The full run at the end also counts at branch close.** This changes a gate.
+`agentic-apps-workflow` 4.8.0 no longer repeats the suite at branch close when the session
+names the command, result and commit of the earlier run and nothing it depends on has
+changed since. If something changed or it is unclear, the suite runs again. The skill also
+says that a plan from `writing-plans` is the change's `tasks.md`. Conformance impact for
+hosts: none.
+
 **A plan review made by the skill is one the gate can verify.** `openspec-change-review`
 2.2.0 has the agent run `run-plan-review.sh` instead of writing `REVIEWS.md` by hand
 without a trailer, and says that the resolution goes above the trailer.

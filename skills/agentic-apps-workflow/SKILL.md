@@ -147,7 +147,7 @@ Test enough to know, not more:
   in a README, needs no run.
 - **Passing runs:** do not repeat one unless something it depends on has changed
   since: code, tests, test data, configuration, dependencies or environment.
-  A gate whose skill asks for a run of its own still gets it, except branch close:
+  A gate whose skill asks for a run of its own still gets it, except branch close.
 - **Branch close:** the full run from the end counts here too, in place of the one
   `finishing-a-development-branch` asks for, if you can prove it. Name its command,
   its result and the commit it ran on with nothing uncommitted, in the PR body when
