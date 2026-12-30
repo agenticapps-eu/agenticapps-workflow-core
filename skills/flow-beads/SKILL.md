@@ -78,7 +78,8 @@ A change gets a fresh context; Beads carry everything across.
   either move this session into the worktree with the tool it names, or keep
   the session where it is and run every command with the worktree as its
   working directory. With `--new-session` it starts a fresh session in a new
-  pane instead. A repo whose `repos.yaml` names a database service gets a
+  pane instead, with the model `--model <id>` names. Some hosts start only with
+  one, and flow-start then says which it takes. A repo whose `repos.yaml` names a database service gets a
   database of its own; flow-start prints its `DATABASE_URL`.
 - **Refusals are answers.** flow-start refuses a change another live pane
   holds (and focuses that pane), a second change in one session, and a next
@@ -120,7 +121,7 @@ epic is closed when its last change is.
 Only when the user asks for it. The orchestrating session writes no code:
 
 1. `flow-next --repo <repo>`, then `flow-start --new-session <change>` for each
-   change it lists.
+   change it lists. Add `--model <id>` only when the user or the plan names a model.
 2. When `flow-start` says that the session reports back, end the turn. Never poll.
 3. A report or a message about a merge: say it in one line, back to step 1.
 4. A question: answer it when the plan or the beads do, otherwise ask the user
