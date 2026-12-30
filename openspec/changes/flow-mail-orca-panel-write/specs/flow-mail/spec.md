@@ -230,7 +230,8 @@ board reads the whole thread when that is its first message, so a reply that arr
 since is marked too; the panel SHALL load the thread again after marking, so that it is
 seen. "New
 message" SHALL offer the board's channels and profiles as targets, and no other; in a
-channel, that channel is chosen. The panel SHALL write only when Donald presses Send
+channel, that channel is chosen, unless a draft with text is waiting: it keeps its
+target. The panel SHALL write only when Donald presses Send
 (or its key) or "Mark as read"; opening, refreshing, closing and typing write nothing.
 
 A draft SHALL be stored per thread, and one for the new message, until it is sent or

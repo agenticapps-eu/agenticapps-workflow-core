@@ -38,6 +38,32 @@ All six findings of codex accepted, before any code:
 - Unclear outcomes: an unreadable answer counts like a timeout (exit 4), and every failed
   send keeps its key and says that repeating it unchanged is safe.
 
+## Code review
+
+By codex (via `reviewer-cli.sh`) on 2026-12-30, of the diff against `origin/main` without
+`openspec/`: 53,319 bytes, given whole. Left out: the five files of this change's
+directory, which it read as requirements. Gemini, Vibe and OpenCode were not asked. It
+read `the-pragmatic-programmer` and `refactoring` and requested changes:
+
+- HIGH, "New message" in a channel redirected a waiting draft: fixed. A draft with text
+  keeps its target. Test added.
+- HIGH, an earlier send could unlock a later one: fixed. The lock ends with the request,
+  before the thread loads. The same in "Mark as read". Test added.
+- HIGH, a crash within 400 ms of a draft's first character loses its id: not changed.
+  The text is lost with it, and an acknowledged store needs `storage:own`, which this
+  change must not ask for. Written down in design D3.
+- MEDIUM, a finished post pulled Donald out of a new message begun since: fixed. Test
+  added.
+
+The three new tests fail on the reviewed version and pass on the fixed one. No second
+round.
+
+Security check by the implementer: ids, names and keys pass a pattern before use, and no
+option matches one; text goes over stdin and a 0600 file in a 0700 directory, never in the
+process list; the actor id in the mention cannot hold `]` or a space; the worker starts
+one program without a shell; writing is reachable only from the two buttons and the send
+key; the manifest still asks for `workspace:read` alone.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:0187cd57350be86e85001b401e0592e3b4a942672886d3fa1b29ca9228109642

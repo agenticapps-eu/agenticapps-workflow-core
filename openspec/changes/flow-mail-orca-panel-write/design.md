@@ -32,7 +32,10 @@ the old one the board would drop the change without a word. The price: if the lo
 first send did arrive, the changed text is a second message. The panel says that the
 message may have been sent. Orca stores an atom 400 ms after a change or when the
 panel closes (read in its runtime), so a key made on Send could be lost in a crash; one
-that follows from the draft is not. Every failed send says that sending it
+that follows from the draft is not. What stays open is a crash within 400 ms of a
+draft's first character: then the text is lost too and Donald writes it anew. An
+acknowledged store would need the capability `storage:own`, which this change must not
+ask for. Every failed send says that sending it
 unchanged does not send it twice; the panel need not know whether the failure was before
 or after the board. Rejected: `--after <newest>`, which refuses a reply when
 something newer arrived; the thread is loaded after sending and shows it anyway.

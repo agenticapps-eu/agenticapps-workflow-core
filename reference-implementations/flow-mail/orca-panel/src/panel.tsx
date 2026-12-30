@@ -119,8 +119,10 @@ function hash(text: string): string {
 const keyOf = ({ id, text, to = '' }: Draft) => `${id}-${hash(`${to}\n${text}`)}`
 
 function compose(here: View): Promise<void> {
-  if (here.channel) keep(NEW, { to: `channel:${here.channel}` })
-  else if (!read(drafts)[NEW]?.text) set(drafts, without(read(drafts), NEW))
+  if (!read(drafts)[NEW]?.text) {
+    set(drafts, without(read(drafts), NEW))
+    if (here.channel) keep(NEW, { to: `channel:${here.channel}` })
+  }
   return go({ ...here, compose: true })
 }
 
@@ -135,23 +137,24 @@ async function send(id: string): Promise<void> {
   if (!draft?.text.trim() || read(writing)) return
   const { text, to } = draft
   const key = keyOf(draft)
+  const mine = visit
+  let posted: { id: string; channel: string } | null = null
   set(failures, without(read(failures), id))
   set(writing, true)
   try {
-    const posted = id === NEW ? await plugin.request('mail.post', { to: target(to!), text, key }) : null
-    if (!posted) await plugin.request('mail.reply', { id, text, key })
+    if (id === NEW) posted = await plugin.request('mail.post', { to: target(to!), text, key })
+    else await plugin.request('mail.reply', { id, text, key })
     const now = read(drafts)[id]
     if (now?.text === text && now.to === to) set(drafts, without(read(drafts), id))
     else if (now) keep(id, { id: newId() })
-    set(writing, false)
-    const here = read(view)
-    if (posted && here.compose) await go({ tab: 'channels', channel: posted.channel, thread: posted.id })
-    else if (here.thread === id) await reload()
   } catch (error) {
     set(failures, { ...read(failures), [id]: words(error) })
+    return
   } finally {
     set(writing, false)
   }
+  if (posted && mine === visit) return go({ tab: 'channels', channel: posted.channel, thread: posted.id })
+  if (read(view).thread === id) return reload()
 }
 
 async function mark(id: string): Promise<void> {
@@ -160,14 +163,15 @@ async function mark(id: string): Promise<void> {
   set(writing, true)
   try {
     await plugin.request('mail.mark', { id })
-    if (mine !== visit) return
-    set(marked, true)
-    await reload()
   } catch (error) {
     if (mine === visit) set(problem, words(error))
+    return
   } finally {
     set(writing, false)
   }
+  if (mine !== visit) return
+  set(marked, true)
+  return reload()
 }
 
 export function setup(ctx: PanelContext): void {

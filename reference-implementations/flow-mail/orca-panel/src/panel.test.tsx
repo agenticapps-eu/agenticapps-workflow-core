@@ -510,3 +510,58 @@ test('the longest list of targets fits', async () => {
   assert.ok(shows(/more on the board/))
   clean()
 })
+
+test('New message in a channel keeps the recipient of a draft that has text', async () => {
+  await open({}, true, { drafts: { new: { id: 'd-1', text: 'for codex', to: 'profile:codex-app' } } })
+  await panel!.select({ type: 'Tabs' }, 'channels')
+  await press(/core/)
+  await press('New message')
+  assert.equal(field().props.value, 'for codex')
+  assert.equal(panel!.find({ type: 'Select' })!.props.value, 'profile:codex-app')
+})
+
+test('one write at a time, also when an earlier one still loads its thread', async () => {
+  const loads: ReturnType<typeof later<ReturnType<typeof conversation>>>[] = []
+  const second = later<{ id: string }>()
+  let sends = 0
+  await open({
+    'mail.reply': () => (++sends === 1 ? { id: '42' } : second.promise),
+    'mail.thread': ({ id }) => {
+      if (sends === 0) return conversation(id)
+      loads.push(later())
+      return loads.at(-1)!.promise
+    }
+  })
+  await press(/subject 7/)
+  await type('one')
+  await start(press('Send'))
+  // The kit waits after each character, so it can type only one while a request is open.
+  await start(panel!.type({ type: 'Textarea' }, '2'))
+  await start(press('Send'))
+  assert.equal(sends, 2)
+  loads[0]!.resolve(conversation('7'))
+  await redraw()
+  await start(panel!.type({ type: 'Textarea' }, '3'))
+  assert.ok(sendButton().disabled, 'the second send still runs')
+  second.resolve({ id: '43' })
+  await redraw()
+  for (const { resolve } of loads) resolve(conversation('7'))
+  await panel!.settled()
+  assert.ok(!sendButton().disabled)
+})
+
+test('a sent message does not take Donald out of a new message begun since', async () => {
+  const answer = later<{ id: string; channel: string }>()
+  await open({ 'mail.post': () => answer.promise })
+  await press('New message')
+  await panel!.select({ type: 'Select' }, 'channel:core')
+  await type('one')
+  await start(press('Send'))
+  await start(press('Back'))
+  await start(press('New message'))
+  await start(type('another'))
+  answer.resolve({ id: '42', channel: 'core' })
+  await panel!.settled()
+  assert.equal(field().props.value, 'another')
+  assert.ok(!shows(/text 42/))
+})
