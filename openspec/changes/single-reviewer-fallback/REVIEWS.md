@@ -29,3 +29,28 @@ digest: sha256:8235c981467b8ff5a06cf670666af9097255e4ebcf7f34ad072f86e1780509f4
 producer-version: 1.3.2
 tasks-digest: sha256:8e7071b5650585d09a1373414cf8bcc35f0afecb9bc9e136d34b2f9d56cef16e
 -->
+
+## Resolution
+
+Codex reviewed the plan. Gemini, Vibe and OpenCode were not needed. All four findings are
+in the plan: the vendor behind the model is what counts, and a host that runs several is
+named with it (`pi,codex`); naming a used-up limit is a best effort; a named reviewer that
+wrote the change is skipped; a floor of two that is not reached fails and keeps the old
+record. The trailer above describes the text Codex read, not the repaired one.
+
+## Code review
+
+Reviewer: Codex, gpt-6.1-sol, with `the-pragmatic-programmer` and `refactoring`. Input: the
+diff against `origin/main` without `openspec/`, 85 752 bytes, read whole. Left out: this
+change's directory. Nobody else was needed.
+
+1. First round, REQUEST-CHANGES: a repository the user had trusted could configure its own
+   Vibe reviewer. Confirmed with a hostile repository, fixed, confirmed again.
+2. An automated security check of the commit: the OpenCode arm could write and run
+   commands. Fixed with rules given in the environment, checked in a hostile repository.
+3. Second round, on the fix (22 878 bytes), REQUEST-CHANGES: `grep` printed lines of
+   `.env` files. Confirmed, `grep` is now denied.
+
+Known and left: OpenCode follows a link in the repository that leads outside. The Codex
+and Claude arms are not read-only. A complete review by Qwen has not been seen, because
+the OpenCode Go limit is used up until about 2027-01-03.

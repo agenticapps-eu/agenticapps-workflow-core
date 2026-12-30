@@ -31,6 +31,10 @@ makes OpenCode read-only on a Qwen model of OpenCode Go and reports a used-up li
 reviewer. `agentic-apps-workflow` 4.6.0, `openspec-change-review` 2.1.0. Spec 2.1.0 →
 2.2.0, minor: a host that asks two still conforms. ADR-0042.
 
+**Core carries no copies of the OpenSpec commands and skills.** `/opsx:*` and the
+`openspec-*` skills resolve from the machine, as `project-onboarding` already
+requires of every repository. Conformance impact for hosts: none.
+
 **`flow-start` can name the model.** `flow-start --new-session --model <id>` starts the
 session with that model, in Orca and in Rex, and the epic's note names it. A new
 OpenCode session now needs one, a DeepSeek, Qwen, Kimi or GLM model of `opencode-go`;
