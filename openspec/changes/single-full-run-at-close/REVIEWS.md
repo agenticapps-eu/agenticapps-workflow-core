@@ -31,6 +31,13 @@ Read and applied `the-pragmatic-programmer` mini rule set.
 
 The digest below is from before these repairs.
 
+## Code and security review of the diff
+
+Reviewer: Codex, gpt-6.1-sol, with `the-pragmatic-programmer` and `refactoring`; approved
+without findings. Input: the diff against `origin/main` without `openspec/`, 3168 bytes,
+received whole. Left out: this change's directory. Gemini, Vibe and OpenCode were not
+needed.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:0ff56dad35f7a73209dc40b1f1ee0871cf37c6ff23e4051ba12469773dce50d5
