@@ -19,7 +19,7 @@ SessionEnd group, one UserPromptSubmit group (ADR-0036) and one Stop group
 (ADR-0037), of the form stated in the design, without a `matcher`. Each command SHALL be
 `$HOME/.agenticapps/bin/flow-session-<start|end|prompt|stop> --host <h>`. The Codex
 SessionEnd handler and all UserPromptSubmit and Stop handlers SHALL carry
-`"timeout": 3`. For `opencode` it SHALL install the plugin file of the requirement
+`"timeout": 3`. For `opencode` and `vibe` it SHALL install the plugin of the requirements
 below. For every other host it SHALL report "no flow adapter", SHALL write no host configuration, and SHALL
 NOT fail. It SHALL print every file it wrote, or "no host configuration
 written".
@@ -169,4 +169,38 @@ SHALL NOT be installed, because the hooks need it.
 
 - **WHEN** the binder binds and then removes
 - **THEN** the plugin file SHALL be gone and the other plugins SHALL be unchanged
+
+### Requirement: Vibe gets one plugin directory
+
+For `vibe` the binder SHALL install `plugin.json` and `ai.mistral.vibe/hooks.toml` in
+`~/.vibe/plugins/agenticapps-flow/` and SHALL write nothing else under `~/.vibe`. The
+hooks SHALL call `$HOME/.agenticapps/bin/flow-vibe-hook` for `session_start`, for
+`pre_agent` of the main agent and for `session_end`. The directory is the binder's when
+neither it, nor `ai.mistral.vibe`, nor one of the two files is a symlink and its
+`hooks.toml` carries a `flow-version` marker. One that is not SHALL
+be left unchanged, reported, and make binding exit 1. An installed newer version SHALL
+stay. `--check` SHALL report the plugin as present, missing, different or not ours.
+`--remove` SHALL delete the two files only when the directory is the binder's, then the
+directories if they are empty, and SHALL otherwise leave it, say so and exit 0. Without
+`jq` the plugin SHALL NOT be installed.
+
+#### Scenario: Vibe is bound
+
+- **WHEN** `bind-flow.sh --host vibe` runs in a home whose `~/.vibe` holds an
+  `AGENTS.md`, a `hooks.toml`, a `config.toml` and another plugin
+- **THEN** the plugin SHALL be there and every other file SHALL be unchanged
+- **AND** a second run SHALL change nothing
+
+#### Scenario: A foreign directory of that name
+
+- **WHEN** the directory exists and its `hooks.toml` has no marker, or it, its
+  `ai.mistral.vibe` or one of the two files is a symlink
+- **THEN** binding SHALL leave it, name it and exit 1
+- **AND** the target of the symlink SHALL be unchanged
+- **AND** `--check` SHALL report it as not ours, and `--remove` SHALL leave it
+
+#### Scenario: Remove
+
+- **WHEN** the binder binds and then removes
+- **THEN** the plugin SHALL be gone and the other files SHALL be unchanged
 

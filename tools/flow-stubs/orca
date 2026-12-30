@@ -4,6 +4,10 @@
 # $FAKE_ORCA_DOWN=1: the app does not answer. $FAKE_ORCA_FAIL=1: worker-start
 # fails. The spec of a started worker is copied to $FAKE_ORCA_SPEC, and the lock
 # directory as it was at the start to $FAKE_ORCA_SPEC.locks.
+# `terminal create` stands in for a Vibe in pane tv:pv, through the real hook.
+# $FAKE_VIBE: unsigned (opens no session), deaf (gets no message), typed (got one
+# before the task and none after), stolen (another start took the lock), noterm
+# (Orca refuses the terminal).
 set -uo pipefail
 echo "orca $*" >> "${FAKE_LOG:-/dev/null}"
 [ "${FAKE_ORCA_DOWN:-0}" = 0 ] || { echo '{"ok":false,"error":{"code":"runtime_unavailable","message":"down"}}'; exit 1; }
@@ -11,7 +15,20 @@ started() {
   cat "$HOME/.local/state/flow"/*/*.json > "${FAKE_ORCA_SPEC:-/dev/null}.locks" 2>/dev/null
   [ "${FAKE_ORCA_FAIL:-0}" = 0 ] || { echo '{"ok":false,"error":{"code":"agent_readiness","message":"no agent"}}'; exit 1; }
 }
+vibe() {
+  printf '{"cwd":"%s","session_id":"V1","source":"startup"}' "$wt" | ORCA_AGENT_SESSION_ID="" ORCA_PANE_KEY=tv:pv "$HOME/.agenticapps/bin/flow-vibe-hook" "$1" >/dev/null 2>&1
+}
+arg() { local n="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$n" ] && { printf '%s' "$2"; return; }; shift; done; }
 case "${1:-} ${2:-}" in
+  "terminal create")
+    [ "${FAKE_VIBE:-}" != noterm ] || { echo '{"ok":false,"error":{"code":"x","message":"no terminal"}}'; exit 1; }
+    wt="$(arg --worktree "$@")"; wt="${wt#path:}"; c="$(arg --command "$@")"; echo "$wt" > "$HOME/vibe.wt"
+    case "${FAKE_VIBE:-}" in
+      unsigned) ;;
+      stolen) for f in "$HOME/.local/state/flow"/*/*.json; do jq '.token = "OTHER" | .block = "orca:C9"' "$f" > "$f.t" && mv "$f.t" "$f"; done ;;
+      *) vibe start; { [ "${FAKE_VIBE:-}" != typed ] && [[ "$c" != *Continue*change* ]]; } || vibe prompt ;;
+    esac
+    echo '{"ok":true,"result":{"terminal":{"handle":"term_1","paneKey":"tv:pv"}}}' ;;
   "agent list")
     jq -Rnc '{ok: true, result: {agents: [inputs | split(" ") | select(.[0] == "chat") | {kind: "chat", orcaSessionId: .[1]}]}}' < "${FAKE_ORCA_AGENTS:-/dev/null}" ;;
   "terminal list")
@@ -21,7 +38,8 @@ case "${1:-} ${2:-}" in
     [ "$n" -ge "${FAKE_ORCA_SEND_FAILS:-0}" ] || { echo '{"ok":false}'; exit 1; }; echo '{"ok":true}' ;;
   "orchestration worker-start")
     while [ $# -gt 0 ]; do [ "$1" = --spec-file ] && cp "$2" "${FAKE_ORCA_SPEC:-/dev/null}"; shift; done
-    started; echo '{"ok":true,"result":{"dispatchId":"ctx_1","taskId":"task_1","runId":"run_1","state":"ready"}}' ;;
+    started; wt="$(cat "$HOME/vibe.wt" 2>/dev/null)"; [ -z "$wt" ] || [ -n "${FAKE_VIBE:-}" ] || vibe prompt
+    echo '{"ok":true,"result":{"dispatchId":"ctx_1","taskId":"task_1","runId":"run_1","state":"ready"}}' ;;
   "agent launch") started; echo '{"ok":true,"result":{"outcome":{"kind":"structured","sessionId":"new-chat"}}}' ;;
   *) echo '{"ok":true,"result":{}}' ;;
 esac

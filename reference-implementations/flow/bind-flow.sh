@@ -12,6 +12,9 @@
 #   opencode  ~/.config/opencode/plugins/agenticapps-flow.js, a copy of
 #             opencode-plugin.js, which calls the same scripts (ADR-0040). Ours when
 #             it carries a flow-version; any other file of that name is left alone.
+#   vibe    ~/.vibe/plugins/agenticapps-flow/, a copy of vibe-plugin/, which calls the
+#           same scripts (ADR-0043). Ours when no part of it is a symlink and its
+#           hooks.toml carries a flow-version. The user's hooks.toml is never read.
 #   other   "<host>: no flow adapter" — scripts published, nothing bound
 #
 # Ownership is the exact command string: a group is ours when it has hooks and
@@ -39,7 +42,7 @@ while [ $# -gt 0 ]; do
     --check) mode=check; shift ;;
     --remove) mode=remove; shift ;;
     --host) [ $# -ge 2 ] || { echo "bind-flow: --host needs a value" >&2; exit 2; }; hosts="$hosts $2"; shift 2 ;;
-    -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,33p' "$0"; exit 0 ;;
     *) echo "bind-flow: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -147,6 +150,33 @@ bind_file() {
   fi
 }
 
+bind_vibe() {
+  local src="$HERE/vibe-plugin" dir="$HOME/.vibe/plugins/agenticapps-flow" toml=ai.mistral.vibe/hooks.toml state p
+  if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then state=missing
+  elif ! grep -q '^# flow-version: ' "$dir/$toml" 2>/dev/null; then state="not ours"
+  elif cmp -s "$src/$toml" "$dir/$toml" && cmp -s "$src/plugin.json" "$dir/plugin.json"; then state=present
+  else state=different; fi
+  for p in "$dir" "$dir/ai.mistral.vibe" "$dir/$toml" "$dir/plugin.json"; do [ ! -L "$p" ] || state="not ours"; done
+  case "$mode/$state" in
+    check/*) echo "vibe plugin: $state" ;;
+    */"not ours") echo "vibe: $dir is not flow's; left unchanged"; [ "$mode" = remove ] || rc=1 ;;
+    bind/present) echo "vibe: $dir already bound" ;;
+    bind/*)
+      # hooks.toml first: its marker makes the directory ours.
+      "$SHARED" "$src/$toml" "$dir/$toml" flow-version >/dev/null 2>&1
+      case $? in
+        0) if p="$(mktemp "$dir/.plugin.XXXXXX")" && cat "$src/plugin.json" > "$p" && chmod 644 "$p" && mv "$p" "$dir/plugin.json"; then
+             wrote=1; echo "vibe: installed the flow plugin in $dir; Vibe loads it at its next start"
+           else echo "vibe: could not write $dir/plugin.json"; rc=1; fi ;;
+        3) echo "vibe: $dir is newer; left" ;;
+        *) echo "vibe: could not write $dir"; rc=1 ;;
+      esac ;;
+    remove/missing) echo "vibe: $dir already clear of flow hooks" ;;
+    remove/*)
+      if rm -f "$dir/plugin.json" "$dir/$toml"; then wrote=1; echo "vibe: removed the flow plugin from $dir"; else echo "vibe: could not remove $dir"; rc=1; fi
+      rmdir "$dir/ai.mistral.vibe" "$dir" 2>/dev/null ;;
+  esac
+}
 bind_plugin() {
   local src="$HERE/opencode-plugin.js" file="$HOME/.config/opencode/plugins/agenticapps-flow.js" state
   if [ ! -e "$file" ] && [ ! -L "$file" ]; then state=missing
@@ -172,6 +202,7 @@ bind_plugin() {
 for h in $hosts; do
   case "$h" in
     opencode) bind_plugin ;;
+    vibe) bind_vibe ;;
     claude) bind_file claude "$HOME/.claude/settings.json" ;;
     codex)
       bind_file codex "$HOME/.codex/hooks.json"
@@ -182,6 +213,6 @@ for h in $hosts; do
     *) echo "$h: no flow adapter (scripts published, nothing bound)" ;;
   esac
 done
-[ "$mode" = bind ] && [ "$wrote" = 0 ] && [ "$rc" = 0 ] && ! printf '%s' "$hosts" | grep -qwE 'claude|codex|opencode' \
+[ "$mode" = bind ] && [ "$wrote" = 0 ] && [ "$rc" = 0 ] && ! printf '%s' "$hosts" | grep -qwE 'claude|codex|opencode|vibe' \
   && echo "no host configuration written"
 exit "$rc"
