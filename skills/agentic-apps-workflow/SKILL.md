@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.4.0
+version: 4.5.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -139,6 +139,25 @@ everywhere and is the only name that does.
 everywhere but invoked **on demand** rather than fired automatically on any UI
 change. Nothing blocks branch close on either any more (ADR-0030, superseding
 ADR-0011 and ADR-0012). Bind a skill to either gate if you want it back.
+
+## Test runs
+
+Test enough to know, not more:
+
+- **RED and GREEN:** run only the tests for what you changed and for what
+  depends on it. If you cannot tell what depends on it, run more. RED and GREEN
+  stay two runs whose output you read.
+- **At the end:** run the full suite once, at step 5, or in
+  `verification-before-completion` on the shorter routes. If it fails, or a fix
+  comes after it, run it again. A change that no test can notice, such as a typo
+  in a README, needs no run.
+- **Passing runs:** do not repeat one unless something it depends on has changed
+  since: code, tests, test data, configuration, dependencies or environment.
+- **Benchmarks:** only for performance work, before and after the change.
+- **Migrations, security changes and hard-to-reproduce bugs:** check as much as
+  you need, on top of the runs above.
+
+This lifts no gate and no review, and hooks and CI run what they run.
 
 ## Decisions and domain language
 

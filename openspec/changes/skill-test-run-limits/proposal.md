@@ -14,9 +14,9 @@ time and shows nothing new.
 - `agentic-apps-workflow` 4.4.0 -> 4.5.0 gains a short *Test runs* section:
   - during RED and GREEN, only the tests for what changed;
   - the full suite once, at the end;
-  - no repeat of a passing run unless something it covers has changed;
+  - no repeat of a passing run unless something it depends on has changed;
   - benchmarks only for performance work;
-  - no limit for migrations, security changes and hard-to-reproduce bugs.
+  - no upper limit for migrations, security changes and hard-to-reproduce bugs.
 
 ## Not in scope
 

@@ -20,6 +20,12 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The workflow skill limits test runs.** `agentic-apps-workflow` 4.5.0: during RED
+and GREEN only the tests for the change, the full suite once at the end, no repeat
+of a passing run while nothing it depends on has changed. Migrations, security
+changes and hard-to-reproduce bugs have no upper limit. TDD, gates and reviews stay
+as they are. Conformance impact for hosts: none.
+
 **`flow-start` does not hang on Rex, and no live session is lost.** On a busy
 machine a live session could count as gone: `flow-start` then gave its change to a
 second session, `flow-next` dropped its lock and `flow-cleanup` could remove its

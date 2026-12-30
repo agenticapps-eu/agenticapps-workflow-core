@@ -12,13 +12,14 @@ would change the spec for every host to say something only the skill needs.
 Code review (step 4) comes before verification (step 5), and its fixes change the
 code. A full run before the review would have to be repeated after it. Tiny and
 small work has no step 5 of its own; there the end is
-`verification-before-completion`, which both routes already name.
+`verification-before-completion`, which both routes already name. A change that no
+test can notice needs no run.
 
 ## D3. What the rule does not lift
 
 - RED and GREEN each need a run that is seen to fail and to pass.
-- "Done" still needs output that was read. A run counts while nothing it covers
-  has changed, so branch close can rely on the run of step 5.
+- "Done" still needs output that was read. A run counts while nothing it depends
+  on has changed, so branch close can rely on the run of step 5.
 - Rule 4 asks for a measurement before and after performance work. "Benchmark only
   for performance work" leaves both in place.
 - A gate, a git hook and CI run what they run.

@@ -6,14 +6,18 @@
 
 The workflow skill SHALL tell a session how much to test and how often:
 
-- During RED and GREEN, only the tests for what changed.
+- During RED and GREEN, only the tests for what changed and for what depends on
+  it; more when the session cannot tell what depends on it.
 - The full suite once, at the end: at verification, after the fixes from code
-  review.
-- A passing run SHALL NOT be repeated unless something it covers has changed since.
+  review, or in `verification-before-completion` on the routes without a step 5.
+  It runs again when it failed or when a fix came after it. A change that no test
+  can notice needs no run.
+- A passing run SHALL NOT be repeated unless something it depends on has changed
+  since: code, tests, test data, configuration, dependencies or environment.
 - Benchmarks only for performance work, before and after the change.
 
 For migrations, security changes and hard-to-reproduce bugs the skill SHALL set no
-such limit.
+upper limit. The runs above remain due for them.
 
 The rule SHALL NOT remove a RED run, a GREEN run, a gate, a review or a check that
 a hook or CI runs. Its text SHALL name no host and SHALL stand outside the
@@ -23,22 +27,45 @@ canonical block of spec section 11.
 
 - **WHEN** a session writes a failing test and then the code that makes it pass
 - **THEN** it runs the tests for that change at RED and again at GREEN
-- **AND** it does not run the full suite for that task
+- **AND** it does not run the full suite at RED or at GREEN
+- **AND** the full suite runs once at verification
 
 #### Scenario: Code review leads to a fix
 
 - **WHEN** code changes after code review
 - **THEN** the full suite runs at verification, on the changed code
 
+#### Scenario: The full run fails
+
+- **WHEN** the full suite fails at verification and the session fixes the cause
+- **THEN** the full suite runs again
+
+#### Scenario: A dependency is updated after a passing run
+
+- **WHEN** a run passed and a dependency it uses is updated afterwards
+- **THEN** that run no longer counts and is repeated
+
+#### Scenario: A typo in a README
+
+- **WHEN** a change touches only text that no test reads
+- **THEN** no test run is needed for it
+
 #### Scenario: Nothing changed since the full run
 
-- **WHEN** the full suite passed at verification and nothing it covers has changed
+- **WHEN** the full suite passed at verification and nothing it depends on
+  has changed
 - **THEN** branch close relies on that run and does not repeat it
 
 #### Scenario: Performance work
 
 - **WHEN** a task is performance work
 - **THEN** it is measured before the change and again after it
+
+#### Scenario: A migration
+
+- **WHEN** a change contains a migration
+- **THEN** the session may run more checks than the limits name
+- **AND** RED, GREEN and the full run at the end are still due
 
 #### Scenario: A bug that does not reproduce reliably
 
