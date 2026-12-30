@@ -20,6 +20,12 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The epic decides about merging.** A session that `flow-start --new-session` starts was
+told to set its PR to auto-merge even when the change's epic says not to merge or to
+report first. Now the epic wins: the PR stays open and the session reports it. Without
+such a word in the epic nothing changes. Applies to every host. Conformance impact for
+hosts: none.
+
 **Mistral Vibe can carry a flow change.** A Vibe session now sees its change's epic and
 takes and releases the lock. `flow-start --new-session --host vibe --model <id>` starts
 one in Rex and Orca with `BEADS_DIR` and the change's `DATABASE_URL`; `--model` is
