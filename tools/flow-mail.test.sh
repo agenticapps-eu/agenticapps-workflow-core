@@ -583,10 +583,10 @@ for p in nobody two odd other; do JW hello post-to $p $KEY; check "json post-to 
 export FAKE_VB_ACTORS='{"actors":{}}'; JS profiles; check "json profiles: rubbish is a failure" failed 1; unset FAKE_VB_ACTORS
 JS mark 9; check "json mark: names the message" jj '. == {id:"9"}'
 check "json mark: that call and nothing else" bash -c '[ "$(grep "^vb " <<<"$1")" = "vb inbox mark 9 --json --url $2" ]' _ "$LOG" "$URL"
-big="$(printf 'x%.0s' $(seq 1 65537))"
-for t in '' $' \n\t' "$big"; do for a in "reply 7" "post core" "post-to codex-app"; do read -ra w <<<"$a"
+long="$(printf 'x%.0s' $(seq 1 65537))"
+for t in '' $' \n\t' "$long"; do for a in "reply 7" "post core" "post-to codex-app"; do read -ra w <<<"$a"
   JW "$t" "${w[@]}" $KEY; check "json $a: ${#t} characters without content or too many: exit 2, nothing called" refused; done; done
-JW "${big:1}" reply 7 $KEY; check "json reply: 65,536 bytes are passed on" jj '.id == "42"'
+JW "${long:1}" reply 7 $KEY; check "json reply: 65,536 bytes are passed on" jj '.id == "42"'
 for a in '7; x' -1 ''; do JW hi reply "$a" $KEY; check "json reply '$a': exit 2, nothing called" refused; JS mark "$a"; check "json mark '$a': exit 2, nothing called" refused; done
 for a in --help 18 a/../b; do JW hi post "$a" $KEY; check "json post '$a': exit 2, nothing called" refused; done
 for a in --as A 'a b' ''; do JW hi post-to "$a" $KEY; check "json post-to '$a': exit 2, nothing called" refused; done
