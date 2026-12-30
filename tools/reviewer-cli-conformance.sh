@@ -446,6 +446,9 @@ SLOW
   # The prompt carries the change under review, so it can carry instructions.
   local policy agent
   mkdir -p "$FX/repo/dir"; echo x > "$FX/repo/dir/new file.txt"; echo KEY=x > "$FX/repo/dir/.ENV"
+  # A tracked file whose directory has since become a link out of the repository.
+  mkdir "$FX/repo/was" "$FX/away"; echo x > "$FX/repo/was/secret"; echo x > "$FX/away/secret"
+  git -C "$FX/repo" add was; rm -r "$FX/repo/was"; ln -s "$FX/away" "$FX/repo/was"
   echo KEY=x > "$FX/repo/a.env.local"; ln -s "$FX/prompt.txt" "$FX/repo/dir/link"
   score_arm opencode "$FX/home-store"
   agent="$(awk 'p { print; exit } $0 == "--agent" { p = 1 }' "$FX/argv.witness")"
@@ -460,11 +463,13 @@ SLOW
   grep -qx 'OPENCODE_DISABLE_PROJECT_CONFIG=1' "$FX/env.witness" && grep -qx 'OPENCODE_PURE=1' "$FX/env.witness"
   f_row "opencode: the repository's config, AGENTS.md and plugins are not loaded" "$((! $?))"
   grep -qxF 'HAS=./dir/new file.txt' "$FX/env.witness"; f_row "opencode: gets the repository's files, uncommitted ones too" "$((! $?))"
-  grep -q '^CWD=' "$FX/env.witness" && ! grep -qE '^HAS=.*(link|\.ENV|\.env\.local)$' "$FX/env.witness"
+  grep -q '^CWD=' "$FX/env.witness" && ! grep -qE '^HAS=.*(link|secret|\.ENV|\.env\.local)$' "$FX/env.witness"
   f_row "opencode: gets no links and no .env files, in any case" "$((! $?))"
   got="$(sed -n 's/^CWD=//p' "$FX/env.witness")"
+  case "$got" in "$(cd "${TMPDIR:-/tmp}" && pwd -P)"/*) f_row "opencode: its directory is given by its real path" 1 ;; *) f_row "opencode: its directory is given by its real path" 0 ;; esac
   [ -n "$got" ] && [ ! -e "$got" ]; f_row "opencode: its copy is gone after the run" "$((! $?))"
-  rm -rf "$FX/repo/dir" "$FX/repo/a.env.local"
+  git -C "$FX/repo" rm -qf --cached was/secret
+  rm -rf "$FX/repo/dir" "$FX/repo/was" "$FX/repo/a.env.local"
   score_arm opencode "$FX/home-loop"
   sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' "$FX/env.witness" | jq -e '[.agent[].permission.external_directory] == [{"*":"deny"}]' >/dev/null 2>&1
   f_row "opencode: a store that resolves to HOME is not allowed" "$((! $?))"

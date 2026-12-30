@@ -7,4 +7,4 @@
 - [x] 1.3 Gate: `vibe` counts, one reviewer draws no note. Tests first. Version.
 - [x] 1.4 Skills, `spec/`, `workflow.mmd`, living documents, ADR-0042, `CHANGELOG.md`.
 - [x] 1.5 One real run per new arm: a review by Vibe, the limit report of Qwen.
-- [ ] 1.6 Code and security review of the diff.
+- [x] 1.6 Code and security review of the diff.

@@ -158,8 +158,10 @@ fi
 #
 # stderr is kept in a file, because only there do the CLIs say that a limit is
 # used up, and Codex which model it runs. It is passed on after the run.
+# Its real path: OpenCode compares paths as written, and /var is a link on macOS.
 scratch="$(mktemp -d)" || die "mktemp failed"
 trap 'rm -rf "$scratch"' EXIT
+scratch="$(CDPATH='' cd -- "$scratch" && pwd -P)" || die "mktemp failed"
 errlog="$scratch/stderr"
 : > "$errlog"
 run_bounded() {   # stdin arrives already redirected by the caller
@@ -304,6 +306,9 @@ case "$vendor" in
       git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         case "$f" in *.env|*.env.*) continue ;; esac
+        # Git still lists a file whose directory has become a link.
+        d="$f"
+        while [ "$d" != "${d%/*}" ]; do d="${d%/*}"; [ ! -L "$d" ] || continue 2; done
         printf '%s\0' "$f"
       done | tar --null -T - -cf - | tar -xf - -C "$scratch/repo" ) \
       || die "could not copy the repository for opencode"

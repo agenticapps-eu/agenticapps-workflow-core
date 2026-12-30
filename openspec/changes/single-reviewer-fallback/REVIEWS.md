@@ -53,6 +53,12 @@ change's directory. Nobody else was needed.
 4. A second security check: OpenCode followed links out of the repository, and the user's
    own rules for its `build` agent could allow the shell again. Both confirmed. OpenCode
    now has an agent of its own and works in a copy without links and `.env` files.
+5. Third round, REQUEST-CHANGES: a tracked file whose directory has become a link was still
+   copied. Confirmed, fixed.
+6. Own check with the real OpenCode: it could not read its copy at all on macOS, because the
+   temporary path runs through a link. Fixed by using the real path.
+7. Fourth round, REQUEST-CHANGES for a test fixture that did not clean up its index; the
+   leak itself is closed. Fixed, no further round.
 
 Known and left: the Codex and Claude arms are not read-only. A complete review by Qwen has not been seen, because
 the OpenCode Go limit is used up until about 2027-01-03.
