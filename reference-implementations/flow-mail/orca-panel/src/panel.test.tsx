@@ -37,19 +37,23 @@ async function pass(seconds: number): Promise<void> {
   await panel!.settled()
 }
 type Requests = NonNullable<NonNullable<Parameters<typeof mockHost>[0]>['requests']>
-async function open(requests: Requests, visible = true): Promise<{ panel: TestPanel; calls: string[] }> {
+async function open(requests: Requests, visible = true, persisted: Record<string, unknown> = {}): Promise<{ panel: TestPanel; calls: string[] }> {
   const calls: string[] = []
   const defaults: Requests = {
     'mail.inbox': ({ all }) => ({ threads: all ? [thread('7'), thread('3', { unread: 0 })] : [thread('7')], more: false }),
     'mail.channels': () => ({ channels: [{ name: 'core', threads: 1 }, { name: 'app', threads: 6 }], more: false, current: 'app' }),
     'mail.channel': ({ name }) => ({ threads: [thread('9', { channel: name, unread: null })], more: true }),
-    'mail.thread': ({ id }) => conversation(id)
+    'mail.thread': ({ id }) => conversation(id),
+    'mail.targets': () => ({ channels: ['core', 'app'], profiles: ['codex-app'], more: false }),
+    'mail.reply': () => ({ id: '42' }),
+    'mail.post': ({ to }) => ({ id: '42', channel: 'channel' in to ? to.channel : 'donald' }),
+    'mail.mark': ({ id }) => ({ id })
   }
   const all = { ...defaults, ...requests } as Record<string, (input: never) => unknown>
   const logged = Object.fromEntries(
     Object.entries(all).map(([name, run]) => [name, (input: never) => (calls.push(name), run(input))])
   )
-  panel = await mount(panelModule, { host: mockHost({ capabilities: ['workspace:read'], requests: logged as Requests }), visible })
+  panel = await mount(panelModule, { host: mockHost({ capabilities: ['workspace:read'], requests: logged as Requests }), visible, persisted: { plugin: persisted } })
   return { panel, calls }
 }
 /** Redraws, also while a request is open; settled() alone would wait for it. */
@@ -294,5 +298,215 @@ test('the largest thread fits and says what is missing', async () => {
   const drawn = JSON.stringify(panel!.tree()).replaceAll(/\\u[dD][89a-fA-F]../g, 'SPLIT')
   assert.ok(!drawn.includes('SPLIT'), 'no split character')
   assert.equal(drawn.split('\u{1F600}').length - 1, 48000)
+  clean()
+})
+
+type Sent = { id?: string; to?: { channel: string } | { profile: string }; text: string; key: string }
+const field = () => panel!.find({ type: 'Textarea' })!
+const sendButton = () => panel!.find({ role: 'button', text: 'Send' })!
+const press = (text: string | RegExp) => panel!.press({ role: 'button', text })
+const type = (text: string) => panel!.type({ type: 'Textarea' }, text, { replace: true })
+const start = async (act: Promise<unknown>) => {
+  void act.catch(() => {})
+  await new Promise((done) => setTimeout(done, 30))
+}
+
+test('a reply goes out once, on Send, and the thread is loaded again', async () => {
+  const sent: Sent[] = []
+  const { calls } = await open({
+    'mail.reply': (input) => (sent.push(input), { id: '42' }),
+    'mail.thread': ({ id }) => conversation(id, [message(id), ...sent.map(({ text }) => message('42', { from: 'don', text }))])
+  })
+  await press(/subject 7/)
+  assert.ok(sendButton().disabled)
+  await type('  \n')
+  assert.ok(sendButton().disabled)
+  await type('ok, do it')
+  assert.equal(sent.length, 0)
+  await press('Send')
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.id, '7')
+  assert.equal(sent[0]!.text, 'ok, do it')
+  assert.match(sent[0]!.key, /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/)
+  assert.ok(shows('ok, do it'))
+  assert.equal(field().props.value, '')
+  assert.deepEqual(panel!.persisted.plugin.drafts, {})
+  assert.ok(!calls.includes('mail.mark'))
+  clean()
+})
+
+test('opening, typing, refreshing and hiding write nothing', async () => {
+  const { calls } = await open({})
+  await press(/subject 7/)
+  await type('draft')
+  await panel!.press({ label: 'Refresh' })
+  await pass(60)
+  await panel!.setVisible(false)
+  await panel!.setVisible(true)
+  await press('Back')
+  await press('New message')
+  await pass(31)
+  assert.deepEqual(calls.filter((name) => ['mail.reply', 'mail.post', 'mail.mark'].includes(name)), [])
+})
+
+test('mark as read: up to the newest shown message, and only from the inbox', async () => {
+  const marked: string[] = []
+  let late = false
+  await open({
+    'mail.mark': ({ id }) => (marked.push(id), { id }),
+    'mail.thread': ({ id }) => conversation(id, [message(id), message('9'), ...(late ? [message('10', { text: 'arrived since' })] : [])])
+  })
+  await press(/subject 7/)
+  late = true
+  await press('Mark as read')
+  assert.deepEqual(marked, ['9'])
+  assert.ok(shows(/arrived since/))
+  assert.ok(shows('Marked as read.'))
+  await press('Back')
+  assert.ok(!shows('Marked as read.'))
+  await panel!.select({ type: 'Tabs' }, 'channels')
+  await press(/core/)
+  await press(/subject 9/)
+  assert.equal(panel!.find({ role: 'button', text: 'Mark as read' }), null)
+  clean()
+})
+
+test('a failed mark says why', async () => {
+  await open({
+    'mail.mark': () => {
+      throw hostError('action_failed', 'The board does not answer.')
+    }
+  })
+  await press(/subject 7/)
+  await press('Mark as read')
+  assert.ok(shows(/does not answer/))
+  assert.ok(shows(/text 7/))
+  assert.ok(!shows('Marked as read.'))
+})
+
+test('a new message to a channel and to a profile', async () => {
+  const sent: Sent[] = []
+  await open({ 'mail.post': (input) => (sent.push(input), { id: '42', channel: 'channel' in input.to ? input.to.channel : 'donald' }) })
+  await press('New message')
+  await type('hello')
+  assert.ok(sendButton().disabled, 'no target yet')
+  const options = (panel!.find({ type: 'Select' })!.props.options as { value: string }[]).map(({ value }) => value)
+  assert.deepEqual(options, ['channel:core', 'channel:app', 'profile:codex-app'])
+  await panel!.select({ type: 'Select' }, 'profile:codex-app')
+  await press('Send')
+  assert.deepEqual(sent[0]!.to, { profile: 'codex-app' })
+  assert.ok(shows(/text 42/), 'the new thread is shown')
+  await press('Back')
+  assert.ok(shows('donald'))
+  await press('Back')
+  await press(/core/)
+  await press('New message')
+  assert.equal(panel!.find({ type: 'Select' })!.props.value, 'channel:core')
+  assert.equal(field().props.value, '')
+  await type('again')
+  await press('Send')
+  assert.deepEqual(sent[1]!.to, { channel: 'core' })
+  assert.equal(sent[1]!.text, 'again')
+  assert.equal(sent.length, 2)
+  clean()
+})
+
+test('a target the board no longer lists cannot be sent to', async () => {
+  await open({}, true, { view: { tab: 'inbox', compose: true }, drafts: { new: { id: 'd', text: 'x', to: 'channel:gone' } } })
+  assert.ok(sendButton().disabled)
+})
+
+test('the same text again keeps its key; changed text or target gets another', async () => {
+  const sent: Sent[] = []
+  await open({
+    'mail.post': (input) => {
+      sent.push(input)
+      throw hostError('action_failed', 'the board did not confirm the message; it may have been sent')
+    }
+  })
+  await press('New message')
+  await panel!.select({ type: 'Select' }, 'channel:core')
+  await type('one')
+  await press('Send')
+  assert.ok(shows(/may have been sent/))
+  assert.ok(shows(/does not send it twice/))
+  assert.equal(field().props.value, 'one')
+  await press('Send')
+  await type('two')
+  await press('Send')
+  await panel!.select({ type: 'Select' }, 'channel:app')
+  await press('Send')
+  const keys = sent.map(({ key }) => key)
+  assert.equal(keys[0], keys[1])
+  assert.equal(new Set(keys).size, 3)
+  for (const key of keys) assert.match(key, /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/)
+})
+
+test('a draft and its key survive closing the panel, also during a send', async () => {
+  const sent: Sent[] = []
+  await open({ 'mail.reply': (input) => (sent.push(input), new Promise(() => {})) })
+  await press(/subject 7/)
+  await type('half')
+  await type('half a thought')
+  assert.equal(sent.length, 0)
+  await start(press('Send'))
+  const kept = structuredClone(panel!.persisted.plugin)
+  void panel!.unmount().catch(() => {})
+  await open({ 'mail.reply': (input) => (sent.push(input), { id: '42' }) }, true, kept)
+  assert.equal(field().props.value, 'half a thought')
+  await press('Send')
+  assert.equal(sent.length, 2)
+  assert.equal(sent[0]!.key, sent[1]!.key)
+})
+
+test('moving on while a reply is sent', async () => {
+  for (const fails of [false, true]) {
+    const answer = later<{ id: string }>()
+    await open({ 'mail.reply': () => answer.promise, 'mail.inbox': () => ({ threads: [thread('7'), thread('8')], more: false }) })
+    await press(/subject 7/)
+    await type('for seven')
+    await start(press('Send'))
+    assert.ok(sendButton().disabled, 'one send at a time')
+    await start(press('Back'))
+    await start(press(/subject 8/))
+    assert.equal(field().props.value, '')
+    if (fails) answer.reject(hostError('action_failed', 'No such thread.'))
+    else answer.resolve({ id: '42' })
+    await panel!.settled()
+    assert.ok(shows(/text 8/))
+    assert.ok(!shows(/No such thread/))
+    await press('Back')
+    await press(/subject 7/)
+    assert.equal(field().props.value, fails ? 'for seven' : '')
+    assert.equal(shows(/No such thread/), fails)
+    await panel!.unmount()
+  }
+  panel = undefined
+})
+
+test('text changed during a send is kept', async () => {
+  const answer = later<{ id: string }>()
+  const keys: string[] = []
+  await open({ 'mail.reply': ({ key }) => (keys.push(key), answer.promise) })
+  await press(/subject 7/)
+  await type('one')
+  await start(press('Send'))
+  await start(type('one and more'))
+  answer.resolve({ id: '42' })
+  await panel!.settled()
+  assert.equal(field().props.value, 'one and more')
+  // The first text again is a new message now, not a repeated send.
+  await type('one')
+  await press('Send')
+  assert.equal(keys.length, 2)
+  assert.notEqual(keys[0], keys[1])
+})
+
+test('the longest list of targets fits', async () => {
+  const names = (letter: string, length: number) => Array.from({ length: 200 }, (_, i) => `${letter}${i}`.padEnd(length, letter))
+  await open({ 'mail.targets': () => ({ channels: names('c', 100), profiles: names('p', 64), more: true }) })
+  await press('New message')
+  assert.equal((panel!.find({ type: 'Select' })!.props.options as unknown[]).length, 400)
+  assert.ok(shows(/more on the board/))
   clean()
 })

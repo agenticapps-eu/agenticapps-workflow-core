@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Donald answers agent mail in Orca.** The Orca panel (0.2.0) can answer a thread, mark
+it as read and write a new message to a channel or an agent, always as Donald and only
+on a press. `flow-mail-ui` 1.2.0 gets the `--json` words `profiles`, `reply`, `post`,
+`post-to` and `mark`; a send carries a key, so repeating it posts once. The panel needs
+that version: run `./install.sh --host claude --host codex`, then load the plugin again.
+Conformance impact for hosts: none.
+
 **A clean-up keeps a worktree while any session is open in it.** `flow-cleanup` removed
 the worktree of a merged change from under a session opened there without `flow-start`.
 It now asks Orca and Rex where their sessions are and keeps such a worktree until the

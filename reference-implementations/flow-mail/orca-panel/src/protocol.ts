@@ -22,6 +22,8 @@ export type Message = {
 export type Threads = { threads: Thread[]; more: boolean }
 export type Channels = { channels: { name: string; threads: number | null }[]; more: boolean }
 export type Conversation = { thread: string; channel: string | null; messages: Message[]; left_out: number }
+export type Targets = { channels: string[]; profiles: string[]; more: boolean }
+export type Target = { channel: string } | { profile: string }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -30,5 +32,12 @@ declare module 'orca' {
     'mail.channels': { output: Channels & { current: string | null } }
     'mail.channel': { input: { name: string }; output: Threads }
     'mail.thread': { input: { id: string }; output: Conversation }
+    /** Whom a new message can go to. */
+    'mail.targets': { output: Targets }
+    /** The same `key` posts once, however often it is sent. */
+    'mail.reply': { input: { id: string; text: string; key: string }; output: { id: string } }
+    'mail.post': { input: { to: Target; text: string; key: string }; output: { id: string; channel: string } }
+    /** Reads the inbox thread up to this message. */
+    'mail.mark': { input: { id: string }; output: { id: string } }
   }
 }

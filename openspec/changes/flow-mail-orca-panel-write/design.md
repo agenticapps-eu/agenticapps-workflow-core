@@ -25,13 +25,14 @@ arguments; each has a pattern that no option matches. Rejected: teaching
 
 A send can reach the board while its answer is lost: deadline, network, panel closed.
 Donald then presses Send again. The board keeps an idempotency key for good and
-answers a second post under it with the first one. So the panel makes a key when Send
-is pressed and stores it with the draft. The same text to the same target is sent
-again under the same key. Changed text or another target gets a new key, because under
+answers a second post under it with the first one. So each draft gets
+a random id with its first character, and the key is that id plus a hash of target and
+text. The same text to the same target is sent again under the same key. Changed text or another target gets a new key, because under
 the old one the board would drop the change without a word. The price: if the lost
 first send did arrive, the changed text is a second message. The panel says that the
-message may have been sent. Text, target and key are stored before the request starts, so
-this also holds when the panel closes in between. Every failed send says that sending it
+message may have been sent. Orca stores an atom 400 ms after a change or when the
+panel closes (read in its runtime), so a key made on Send could be lost in a crash; one
+that follows from the draft is not. Every failed send says that sending it
 unchanged does not send it twice; the panel need not know whether the failure was before
 or after the board. Rejected: `--after <newest>`, which refuses a reply when
 something newer arrived; the thread is loaded after sending and shows it anyway.

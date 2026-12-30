@@ -235,8 +235,8 @@ channel, that channel is chosen. The panel SHALL write only when Donald presses 
 
 A draft SHALL be stored per thread, and one for the new message, until it is sent or
 emptied, also when the panel is closed. Send SHALL be off while the draft is blank, no
-listed target is chosen, or another send runs. Text, target and key SHALL be stored before
-the request starts. After a send the draft SHALL be gone, unless it was changed
+listed target is chosen, or another send runs. The key SHALL follow from the stored
+draft, so that it is the same when the panel closed or crashed after Send. After a send the draft SHALL be gone, unless it was changed
 meanwhile, and the thread SHALL be shown with the new message; when Donald has moved to
 another view, that view SHALL stay. When a send fails, for whatever reason, the draft
 and its key SHALL stay, and the panel SHALL show why and that sending it unchanged does

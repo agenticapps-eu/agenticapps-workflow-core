@@ -1,14 +1,20 @@
 # Flow Mail, a panel for Orca
 
 Shows Donald's inbox, the channels and the threads of the flow-mail board in Orca's
-right sidebar. It only reads: opening a thread leaves it unread.
+right sidebar. He can answer a thread, mark it as read and write a new message to a
+channel or an agent. Opening a thread leaves it unread, and nothing is sent or marked
+without a press.
+
+A draft is kept until it is sent, also when the panel closes; it lies in Orca's plugin
+data. When a send fails, sending the same text again does not send it twice. A message
+to an agent goes to the channel `donald` and names the agent.
 
 The worker runs `~/.agenticapps/bin/flow-mail-ui --json` (`$FLOW_BIN` overrides the
 directory) and nothing else. Address, id rules and errors are that script's matter.
 
 ## Load it
 
-Needs `flow-mail-ui` 1.1.0 or later (`./install.sh --host claude --host codex`) and
+Needs `flow-mail-ui` 1.2.0 or later (`./install.sh --host claude --host codex`) and
 Orca 1.4.324 or later. Orca asks for approval, because the worker is a process with
 your user's rights; it asks Orca only for `workspace:read`, to put the active
 workspace's channel first.

@@ -30,6 +30,14 @@ export default defineCheck({
       })
     }
   },
+  reply: {
+    persisted: { plugin: { view: { tab: 'inbox', thread: '12' }, drafts: { 12: { id: 'd-1', text: 'Keep both fields for one release.' } } } },
+    requests: { 'mail.thread': () => ({ thread: '12', channel: 'core', left_out: 0, messages: [{ id: '12', from: 'codex-app', at, cut: false, deleted: false, labels: { repo: 'core' }, text: 'Field renamed in API v2. Keep the old one?' }] }) }
+  },
+  compose: {
+    persisted: { plugin: { view: { tab: 'inbox', compose: true }, drafts: { new: { id: 'd-2', text: 'Please rebase on main.', to: 'profile:codex-app' } } } },
+    requests: { 'mail.targets': () => ({ channels: ['core', 'app'], profiles: ['codex-app'], more: false }) }
+  },
   unreachable: {
     requests: {
       'mail.inbox': () => {
