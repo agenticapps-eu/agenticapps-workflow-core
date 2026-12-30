@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Test stub for `rex`. Live panes come from $FAKE_REX_PANES, one per line:
-#   <session_id> <block_id> <label>
+#   <session_id> <block_id> <label> [<directory> [<directory of its shell>]]
+# The directory is /elsewhere when left out, "-" is a pane without a process and "?" one
+# whose directory cannot be read.
 # `rex new … -- cmd…` runs cmd in the -c directory (so a fake host can record
 # what it was started with) and prints a session JSON.
 set -uo pipefail
@@ -11,6 +13,10 @@ case "${1:-} ${2:-}" in
   "block ls")
     sid="$4"
     jq -Rn --arg s "$sid" '{blocks: [inputs | split(" ") | select(.[0] == $s) | {block_id: .[1], label: (.[2] // "")}]}' < "$P" ;;
+  "block call")
+    jq -Rnc --arg b "$6" 'first(inputs | split(" ") | select(.[1] == $b)) | {last_exit: null} + if .[3] == "-" then {} else
+      {child: {pid: 1, name: "login"}, foreground: ({pid: 3, name: "x"} + if .[3] == "?" then {} else {cwd: (.[3] // "/elsewhere")} end)}
+      + if .[4] then {ancestors: [{pid: 2, name: "zsh", cwd: .[4]}, {pid: 1, name: "login"}]} else {} end end' < "$P" ;;
   "block rename"|"focus "*) : ;;
   "new "*)
     shift 2; dir=""

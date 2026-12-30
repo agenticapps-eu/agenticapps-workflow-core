@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Test stub for `orca`. Live agents come from $FAKE_ORCA_AGENTS, one per line:
-#   chat <orcaSessionId> | terminal <paneKey>
+#   chat <orcaSessionId> [<directory>] | terminal <paneKey> [<directory>]
+#   folder <id> <directory>
+# The directory is /elsewhere when left out; "folder:<id>" names a folder's workspace
+# and "?" leaves it out of the answer.
 # $FAKE_ORCA_DOWN=1: the app does not answer. $FAKE_ORCA_FAIL=1: worker-start
 # fails. The spec of a started worker is copied to $FAKE_ORCA_SPEC, and the lock
 # directory as it was at the start to $FAKE_ORCA_SPEC.locks.
@@ -19,6 +22,7 @@ vibe() {
   printf '{"cwd":"%s","session_id":"V1","source":"startup"}' "$wt" | ORCA_AGENT_SESSION_ID="" ORCA_PANE_KEY=tv:pv "$HOME/.agenticapps/bin/flow-vibe-hook" "$1" >/dev/null 2>&1
 }
 arg() { local n="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$n" ] && { printf '%s' "$2"; return; }; shift; done; }
+WS='def ws: (.[2] // "/elsewhere") | if . == "?" then {} elif startswith("folder:") then {worktreeId: .} else {worktreeId: ("r::" + .)} end; '
 case "${1:-} ${2:-}" in
   "terminal create")
     [ "${FAKE_VIBE:-}" != noterm ] || { echo '{"ok":false,"error":{"code":"x","message":"no terminal"}}'; exit 1; }
@@ -30,9 +34,11 @@ case "${1:-} ${2:-}" in
     esac
     echo '{"ok":true,"result":{"terminal":{"handle":"term_1","paneKey":"tv:pv"}}}' ;;
   "agent list")
-    jq -Rnc '{ok: true, result: {agents: [inputs | split(" ") | select(.[0] == "chat") | {kind: "chat", orcaSessionId: .[1]}]}}' < "${FAKE_ORCA_AGENTS:-/dev/null}" ;;
+    jq -Rnc "$WS"'{ok: true, result: {agents: [inputs | split(" ") | select(.[0] == "chat") | {kind: "chat", orcaSessionId: .[1]} + ws]}}' < "${FAKE_ORCA_AGENTS:-/dev/null}" ;;
   "terminal list")
-    jq -Rnc '{ok: true, result: {terminals: [inputs | split(" ") | select(.[0] == "terminal") | .[1] | split(":") | {tabId: .[0], leafId: .[1], connected: true}]}}' < "${FAKE_ORCA_AGENTS:-/dev/null}" ;;
+    jq -Rnc "$WS"'{ok: true, result: {terminals: [inputs | split(" ") | select(.[0] == "terminal") | ws as $w | .[1] | split(":") | {tabId: .[0], leafId: .[1], connected: true} + $w]}}' < "${FAKE_ORCA_AGENTS:-/dev/null}" ;;
+  "worktree ps")
+    jq -Rnc '{ok: true, result: {worktrees: [inputs | split(" ") | select(.[0] == "folder") | {worktreeId: ("folder:" + .[1]), path: .[2]}]}}' < "${FAKE_ORCA_AGENTS:-/dev/null}" ;;
   "agent send")
     n="$(cat "$HOME/sends" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$HOME/sends"
     [ "$n" -ge "${FAKE_ORCA_SEND_FAILS:-0}" ] || { echo '{"ok":false}'; exit 1; }; echo '{"ok":true}' ;;

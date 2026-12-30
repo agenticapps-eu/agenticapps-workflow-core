@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.7.0
+# flow-version: 1.8.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -139,18 +139,20 @@ orcac() {
   if [ -n "${ask_until:-}" ]; then deadline="$ask_until" by_deadline "$c" "$@"; else "$c" "$@"; fi
 }
 
-# orca_blocks — the block of every chat and every connected terminal; fails when
-# Orca does not answer, or not with all of them. Terminals come from the terminal list: after a restart
+# orca_sessions — "<block><tab><workspace>" of every chat and every connected terminal;
+# fails when Orca does not answer, or not with all of them. Terminals come from the terminal list: after a restart
 # the agent list leaves a terminal agent out until its next turn.
-orca_blocks() {
+orca_sessions() {
   local a t ask_until; ask_until=$(($(date +%s) + ${FLOW_ASK_S:-10}))
   a="$(orcac agent list --json 2>/dev/null)" && t="$(orcac terminal list --limit 1000 --json 2>/dev/null)" || return 1
   t="$(printf '%s\n%s\n' "$a" "$t" | jq -rs 'def id: if type == "string" and test("^\\S+$") then . else error("no id") end;
+    def ws: "\t" + (.worktreeId | if type == "string" and (test("[\\t\\n]") | not) then . else "" end);
     if all(.[]; .ok and (.result.truncated | not)) and length == 2 then . else error("no answer") end
-    | (.[0].result.agents[] | select(.kind == "chat") | "orca:" + (.orcaSessionId | id)),
-      (.[1].result.terminals[] | select(.connected) | "orca:pane:" + (.tabId | id) + ":" + (.leafId | id))' 2>/dev/null)" || return 1
+    | (.[0].result.agents[] | select(.kind == "chat") | "orca:" + (.orcaSessionId | id) + ws),
+      (.[1].result.terminals[] | select(.connected) | "orca:pane:" + (.tabId | id) + ":" + (.leafId | id) + ws)' 2>/dev/null)" || return 1
   printf '%s\n' "$t"
 }
+orca_blocks() { local o; o="$(orca_sessions)" || return 1; cut -f1 <<<"$o"; }
 
 # named_blocks <orca|rex> — the blocks of that terminal in locks and done records.
 named_blocks() {
@@ -198,6 +200,58 @@ live_blocks() {
   orca_live
   rex_blocks || named_blocks rex
   return 0
+}
+
+# open_sessions — "<block><tab><directory>" of every session in Orca and Rex, whoever
+# opened it; a Rex pane has a line per directory its processes are in, or an empty one.
+# Fails when one of the two does not answer in full, and then prints its name. rex is
+# on PATH only in Rex: else the one in the app.
+open_sessions() {
+  local o ws="" b id dir rex s l p t out="" ask_until deadline
+  o="$(orca_sessions)" || { echo Orca; return 1; }
+  if [ -n "$o" ] && grep -qv '::/' <<<"$o"; then
+    ask_until=$(($(date +%s) + ${FLOW_ASK_S:-10}))
+    { ws="$(orcac worktree ps --limit 1000 --json 2>/dev/null)" && ws="$(jq -er 'if .ok and (.result.truncated | not) then .result.worktrees | map("\(.worktreeId)\t\(.path)") | join("\n") else error("no answer") end' <<<"$ws" 2>/dev/null)"; } || { echo Orca; return 1; }
+  fi
+  while IFS=$'\t' read -r b id; do
+    [ -n "$b" ] || continue
+    case "$id" in *::/*) dir="${id#*::}" ;; *) dir="$(awk -F'\t' -v i="$id" 'i != "" && $1 == i { print $2; exit }' <<<"$ws")" ;; esac
+    [[ "$dir" == /* ]] || { echo Orca; return 1; }
+    out="$out$b"$'\t'"$dir"$'\n'
+  done <<<"$o"
+  rex="$(command -v rex 2>/dev/null)" || rex="${FLOW_REX_APP:-/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex}"
+  deadline=$(($(date +%s) + ${FLOW_ASK_S:-10}))
+  { l="$([ -x "$rex" ] && by_deadline "$rex" ls --json 2>/dev/null)" && l="$(jq -er '.sessions | map(.session_id | if type == "string" and test("^\\S+$") then . else error("no id") end) | join("\n")' <<<"$l" 2>/dev/null)"; } || { echo Rex; return 1; }
+  for s in $l; do
+    { p="$(by_deadline "$rex" block ls -s "$s" --json 2>/dev/null)" && p="$(jq -er '.blocks | map((.block_id | if type == "string" and test("^\\S+$") then . else error("no id") end) + "\t" + (.creator_name // "com.superlogical.terminal")) | join("\n")' <<<"$p" 2>/dev/null)"; } || { echo Rex; return 1; }
+    while IFS=$'\t' read -r b t; do
+      [ -n "$b" ] || continue
+      dir=""
+      # Only a terminal runs a session, and only its process knows a directory.
+      if [ "$t" = com.superlogical.terminal ]; then
+        { dir="$(by_deadline "$rex" block call -s "$s" -b "$b" process 2>/dev/null)" && dir="$(jq -ers 'if length == 1 and (.[0] | type == "object" and has("last_exit")) then .[0] else error("no answer") end
+          | [.foreground, .child, (.ancestors // [])[]] | map(select(.)) | if . == [] then "" else
+            map(.cwd // empty | select(startswith("/") and (test("[\\t\\n]") | not))) | unique | if . == [] then error("no directory") else join("\n") end end' <<<"$dir" 2>/dev/null)"; } || { echo Rex; return 1; }
+      fi
+      while read -r t; do out="$out$b"$'\t'"$t"$'\n'; done <<<"$dir"
+    done <<<"$p"
+  done
+  printf '%s' "$out"
+}
+
+# session_in <directory> <open sessions> [block…] — the first session in it or below,
+# leaving out these blocks. Symbolic links are resolved.
+session_in() {
+  local wt b dir list="$2" x
+  wt="$(cd "$1" 2>/dev/null && pwd -P)" || wt="$1"
+  shift 2
+  while IFS=$'\t' read -r b dir; do
+    [ -n "$dir" ] || continue
+    for x in "$@"; do [ "$x" != "$b" ] || continue 2; done
+    dir="$(cd "$dir" 2>/dev/null && pwd -P || printf '%s' "$dir")"
+    [[ "$dir/" != "$wt/"* ]] || { printf '%s' "$b"; return 0; }
+  done <<<"$list"
+  return 1
 }
 
 # is_live <block> <list> — compared in bash: grep -q leaves a pipe at the first
