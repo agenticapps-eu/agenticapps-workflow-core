@@ -287,7 +287,7 @@ run_row_stderr_lacks() { # $1=desc $2=expected $3=marker $4=fixture $5=payload $
   local err got
   err="$(
     cd "$fx/repo" || exit 99
-    printf '%s' "$payload" | bash "$GATE" "$@" 2>&1 >/dev/null
+    printf '%s' "$payload" | PATH="$fx/stub:$PATH" bash "$GATE" "$@" 2>&1 >/dev/null
   )"
   got="$(
     cd "$fx/repo" || exit 99
@@ -602,7 +602,7 @@ score_gate() {
   #     different mechanism than their names and comments described.
   #   * the self-reviewer was named `pi`, which is a HOST but not a reviewer
   #     vendor. The gate drops any section whose name is outside
-  #     claude|codex|gemini|opencode before exclusion is ever consulted, so
+  #     the reviewer set before exclusion is ever consulted, so
   #     nothing was excluded — the section was never counted in the first place.
   # Verified: with the host set to `codex` and no env var, the old fixtures
   # produced an identical result with exclusion never reached.
@@ -632,15 +632,22 @@ score_gate() {
   # and `## Reviewer: codex-2` is covered by the name-filter rows above.
 
   echo "  ── E2. Reviewer floor vs preference (spec 1.1.0) ──"
-  # 1.4.0: MUST >= 1 (blocks), SHOULD >= 2 (reports). The gap must never block.
+  # One counted reviewer is enough (ADR-0042). Fewer is reported, never blocked.
   fx="$(make_fixture 0)"   # zero reviewers
   run_row_stderr_has "0 reviewers -> noted, never blocked" 0 \
     "not blocking" "$fx" "$(p_claude src/main.go)"
   rm -rf "$fx"
 
   fx="$(make_fixture 0)"; reviewers "$fx/repo/openspec/changes/add-thing" gemini
-  run_row_stderr_has "1 reviewer -> ALLOW, and says 2 is preferred" 0 \
+  run_row_stderr_lacks "1 reviewer -> allow, no shortfall note" 0 \
+    "preferred" "$fx" "$(p_claude src/main.go)"
+  PREFERRED_REVIEWERS=2 run_row_stderr_has "PREFERRED_REVIEWERS=2 brings the note back" 0 \
     "2 preferred" "$fx" "$(p_claude src/main.go)"
+  rm -rf "$fx"
+
+  fx="$(make_fixture 0)"; reviewers "$fx/repo/openspec/changes/add-thing" vibe
+  run_row_stderr_lacks "a review by vibe counts" 0 \
+    "NOTE" "$fx" "$(p_claude src/main.go)"
   rm -rf "$fx"
 
   fx="$(make_fixture 0)"; reviewers "$fx/repo/openspec/changes/add-thing" gemini codex
@@ -863,8 +870,8 @@ score_gate() {
     "1/2 reviewers" "$fx" "$(p_claude src/main.go)"
   rm -rf "$fx"
 
-  fx="$(make_fixture 0)"; reviewers_host "$fx/repo/openspec/changes/add-thing" claude vibe
-  run_row_stderr_has "a section headed 'vibe' is not a reviewer -> counts zero" 0 \
+  fx="$(make_fixture 0)"; reviewers_host "$fx/repo/openspec/changes/add-thing" claude pi
+  run_row_stderr_has "a section headed 'pi' is not a reviewer -> counts zero" 0 \
     "0/1 reviewers" "$fx" "$(p_claude src/main.go)"
   rm -rf "$fx"
 

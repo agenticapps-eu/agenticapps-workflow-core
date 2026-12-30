@@ -16,8 +16,8 @@ that rule the hard way and this artifact is one directory over.
 | | |
 |---|---|
 | Invocation | `reviewer-cli.sh <vendor> <prompt-file>` |
-| Vendors | `claude` · `gemini` · `opencode` · `codex` |
-| Prompt delivery | **argument**, never stdin (stdin is pinned) |
+| Vendors | `claude` · `gemini` · `opencode` · `codex` · `vibe` |
+| Prompt delivery | a file or stdin, never an argument |
 | Output | the reviewer's raw verdict text on stdout |
 
 ## Exit codes
@@ -25,16 +25,17 @@ that rule the hard way and this artifact is one directory over.
 | Code | Meaning |
 |---|---|
 | `0` | review completed |
-| `3` | usage error, unknown vendor, missing prompt file, CLI absent, or timeout |
+| `3` | usage error, missing prompt file, refused model, or CLI absent |
+| `4` | timed out |
+| `5` | unknown vendor |
+| `6` | the vendor's usage limit is used up |
 | other | the vendor CLI's own exit code, passed through |
 
-A non-zero vendor means **"reviewer unavailable"**, and the producer MUST record
-it in `REVIEWS.md` as such. It must never be silently counted as a passing
-reviewer — that would let one reachable vendor satisfy a rule whose entire
-purpose is two independent ones.
+A non-zero vendor never counts, and the producer records the reason in `REVIEWS.md`.
 
-Timeouts surface as `3`, not the raw `124`, so a producer does not need to know
-`timeout(1)`'s convention to interpret the result.
+Exit `6` is a best effort: the wrapper looks for a limit message on the error lines
+among the last ten lines of a failed run's stderr. OpenCode names its limit only in its
+log and retries until the time limit, so it takes that long to drop out.
 
 ## Environment
 
@@ -42,6 +43,9 @@ Timeouts surface as `3`, not the raw `124`, so a producer does not need to know
 |---|---|
 | `REVIEWER_TIMEOUT` | hard wall-clock cap in seconds (default `300`) |
 | `REVIEWER_GEMINI_MODEL` | model for the `gemini` arm (default `gemini-4-neon-high`); must be a `gemini-*` name from `agy models` |
+| `REVIEWER_VIBE_MODEL` | model for the `vibe` arm (default `mistral-large-4-0`); must be `mistral-*` |
+| `REVIEWER_OPENCODE_MODEL` | model for the `opencode` arm (default `opencode-go/qwen4-max`); must be `opencode-go/qwen*` |
+| `REVIEWER_MODEL_FILE` | when set, the model is written to this file; empty when the CLI does not name it |
 
 ## The `gemini` arm runs on `agy`
 
@@ -51,6 +55,21 @@ change, and neither did anything that counts reviews by it. The arm needs `agy`
 and `jq` on PATH. It always passes a `gemini-*` model, because `agy` also serves
 other vendors' models, and it runs read-only: plan mode, with commands and
 writes denied by rule. A run that returns no review text exits `1`.
+
+## The `vibe` arm
+
+Headless Vibe with `read_file` as its only tool. It reads the repository and the skill
+store; writes, commands and other reads are denied, probed on Vibe 3.2.9. It works in an
+empty directory and gets the repository as a directory to read, so Vibe settings and
+`AGENTS.md` in the repository under review have no effect, even if you trust it.
+`~/.vibe` settings are not changed.
+
+## The `opencode` arm
+
+Needs `jq` and `tar`, and runs only in a git repository. OpenCode works in a temporary copy
+of the repository's files, committed or not, without ignored files, links and `.env`
+files. It may read, search and list there and in the skill store, nothing else. The
+repository's own OpenCode config, `AGENTS.md` and plugins are not loaded.
 
 ## The two properties this wrapper exists for
 
@@ -79,10 +98,8 @@ Dropping an arm because "this host would never use it" is the direct cause of
 
 ## `opencode` is a client, not a provider
 
-The producer must record the **resolved model** (e.g. `glm-5.2`), not just the
-CLI name. A CLI name alone is not evidence of a distinct vendor — two arms
-pointed at the same underlying model would count as two independent reviewers
-and §18's threshold would be satisfied by one opinion wearing two names.
+OpenCode Go also sells Claude, GPT and Gemini. The arm passes a Qwen model and refuses
+everything else, so the review never comes from the vendor that wrote the change.
 
 ## Vendoring into a host
 

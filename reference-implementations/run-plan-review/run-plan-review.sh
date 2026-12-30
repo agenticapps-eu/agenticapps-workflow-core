@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# run-plan-review-version: 1.4.0
+# run-plan-review-version: 1.5.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. Installers MUST refuse to overwrite a higher
 # version (treat an unmarked file as 0.0.0). Bump whenever behaviour changes.
 #
+#   1.5.0 — without named reviewers it asks codex, gemini, vibe, opencode in this
+#           order and stops at the first complete review (ADR-0042). `vibe` has a
+#           reviewer arm. REVIEWS.md names the model and who was not asked.
+#           Needs reviewer-cli 1.5.0.
 #   1.4.0 — `vibe` is an implementing host. It has no reviewer arm.
 #   1.3.2 — `opencode` leaves the DEFAULT reviewer set, which is now gemini,
 #           codex, claude minus the implementing host. Its arm is unchanged and
@@ -58,9 +62,11 @@
 # verifier are deliberately separate processes that share one predicate.
 #
 # Usage: run-plan-review.sh <change-slug> --implementing-host <vendor>[,<vendor>...] [reviewers...]
-#   default reviewers tried (any that are installed, excluding the implementing host):
-#     gemini, codex, claude
-#   (`opencode` still has a wrapper arm and runs when named explicitly)
+#   Without reviewers: codex, gemini, vibe, opencode in this order, less the
+#   implementing host, until MIN_REVIEWERS complete reviews are in. A review that
+#   requests changes is complete. Named reviewers are all asked.
+#   The implementing host stands for its model's vendor: a host that ran on
+#   another reviewer's model names both, e.g. pi,codex.
 #
 # Env:
 #   AGENT_SELF        implementing host, if not passed as --implementing-host.
@@ -72,8 +78,8 @@
 # Pilot friction #3 — a reviewer CLI that reads stdin and hangs — is fixed in
 # reviewer-cli.sh, not here. This script picks the vendor set and records the
 # evidence; the wrapper pins stdin and bounds the clock for every arm. The
-# vendor set is core's: claude | gemini | opencode | codex. A name outside it is
-# reported unavailable rather than run unbounded.
+# vendor set is core's: claude | gemini | opencode | codex | vibe. A name outside
+# it is reported unavailable rather than run unbounded.
 
 set -uo pipefail
 SLUG="${1:-}"; shift || true
@@ -121,7 +127,8 @@ CHANGE_DIR="$ROOT/openspec/changes/$SLUG"
 [ -L "$CHANGE_DIR" ] && { echo "change dir is a symlink, refusing: $SLUG" >&2; exit 2; }
 
 TIMEOUT="${REVIEW_TIMEOUT:-180}"                 # seconds per reviewer
-REVIEWERS=("$@"); [ ${#REVIEWERS[@]} -gt 0 ] || REVIEWERS=(gemini codex claude)
+REVIEWERS=("$@"); IN_ORDER=0
+[ ${#REVIEWERS[@]} -gt 0 ] || { REVIEWERS=(codex gemini vibe opencode); IN_ORDER=1; }
 
 # Validate the identity against the closed vocabulary, before any egress.
 #
@@ -160,9 +167,9 @@ printf '%s' "$SELF_RAW" | LC_ALL=C grep -qE '^(claude|codex|gemini|opencode|pi|v
 # THE HOST SET IS NOT THE REVIEWER SET, and conflating them locks a host out.
 #
 #   hosts that author changes : claude · codex · opencode · pi · vibe
-#   vendors with reviewer arms: claude · codex · gemini · opencode
+#   vendors with reviewer arms: claude · codex · gemini · opencode · vibe
 #
-# `pi` and `vibe` are hosts with no reviewer arm; `gemini` is a reviewer with no host.
+# `pi` is a host with no reviewer arm; `gemini` is a reviewer with no host.
 # An earlier revision of this change validated the implementing host against
 # the REVIEWER set, which made a pi-authored change unreviewable: the producer
 # refused the identity, and had one been written by hand the gate would have
@@ -526,7 +533,11 @@ $CONTEXT"
 {
   echo "── review egress notice"
   echo "   sending: $SLUG's proposal, design and spec deltas"
-  echo "   to:      ${REVIEWERS[*]}"
+  if [ "$IN_ORDER" = 1 ]; then
+    echo "   to:      ${REVIEWERS[*]} (in this order, until $MIN complete)"
+  else
+    echo "   to:      ${REVIEWERS[*]}"
+  fi
   echo "   These are agentic CLIs running with your credentials. They can read"
   echo "   beyond this change, and they can write and execute. No secret or PII"
   echo "   screening is performed in either direction."
@@ -538,8 +549,8 @@ OUT="$CHANGE_DIR/REVIEWS.md"
 # the gate reads, and wiping it would silently re-block a reviewed change.
 # The trap is armed BEFORE the second mktemp, over both names, so a failure
 # between the two cannot leak the first file.
-TMP=""; PROMPT_FILE=""
-trap 'rm -f "$TMP" "$PROMPT_FILE"' EXIT
+TMP=""; PROMPT_FILE=""; MODEL_FILE=""
+trap 'rm -f "$TMP" "$PROMPT_FILE" "$MODEL_FILE"' EXIT
 TMP="$(mktemp "${TMPDIR:-/tmp}/reviews.XXXXXX")" || { echo "mktemp failed" >&2; exit 2; }
 # The wrapper takes the prompt as a FILE and hands it to the vendor as an
 # argument — stdin is pinned to /dev/null on every arm, so it can never be the
@@ -548,8 +559,9 @@ PROMPT_FILE="$(mktemp "${TMPDIR:-/tmp}/review-prompt.XXXXXX")" || { echo "mktemp
 # A short write (ENOSPC, EDQUOT) would hand every reviewer a truncated change to
 # review and their verdicts would still count. Fail instead of reviewing nothing.
 printf '%s' "$PROMPT" > "$PROMPT_FILE" || { echo "failed writing the review prompt" >&2; exit 2; }
+MODEL_FILE="$(mktemp "${TMPDIR:-/tmp}/review-model.XXXXXX")" || { echo "mktemp failed" >&2; exit 2; }
 count=0
-EXCLUDED=(); FAILED=(); COUNTED=(); SEEN=()
+EXCLUDED=(); FAILED=(); COUNTED=(); SEEN=(); NOT_ASKED=()
 for r in "${REVIEWERS[@]}"; do
   # A vendor named twice contributes at most one. Dropped here rather than at
   # counting time so the second mention is not also re-run — invoking the same
@@ -568,6 +580,10 @@ for r in "${REVIEWERS[@]}"; do
     EXCLUDED+=("$r")
     continue
   fi
+  if [ "$IN_ORDER" = 1 ] && [ "$count" -ge "$MIN" ]; then
+    NOT_ASKED+=("$r")
+    continue
+  fi
   # The vendor name is not always the binary name: `gemini` runs on `agy`.
   rbin="$r"; [ "$r" = "gemini" ] && rbin="agy"
   if ! command -v "$rbin" >/dev/null 2>&1; then
@@ -579,12 +595,12 @@ for r in "${REVIEWERS[@]}"; do
   # REVIEW_TIMEOUT is this producer's knob; REVIEWER_TIMEOUT is the wrapper's.
   # Map one onto the other so the cap documented at the top of this file is the
   # cap actually applied.
-  resp="$(REVIEWER_TIMEOUT="$TIMEOUT" "$REVIEWER_CLI" "$r" "$PROMPT_FILE" 2>/dev/null)"
+  : > "$MODEL_FILE"
+  resp="$(REVIEWER_TIMEOUT="$TIMEOUT" REVIEWER_MODEL_FILE="$MODEL_FILE" "$REVIEWER_CLI" "$r" "$PROMPT_FILE" 2>/dev/null)"
   rc=$?
-  # ANY non-zero wrapper exit means "not counted" — §18's whole purpose is TWO
-  # independent opinions, and one reachable vendor scored twice is one opinion
-  # wearing two names. Checked explicitly rather than inferred from empty
-  # output: a vendor can fail late and still have printed something.
+  # ANY non-zero wrapper exit means "not counted". Checked explicitly rather than
+  # inferred from empty output: a vendor can fail late and still have printed
+  # something.
   #
   # But WHICH failure decides what the operator does next, and collapsing them
   # sent someone to check PATH for an opencode that was present and working —
@@ -598,8 +614,10 @@ for r in "${REVIEWERS[@]}"; do
          FAILED+=("$r: CLI absent or usage error") ;;
       4) echo "  (reviewer timed out: $r exceeded ${TIMEOUT}s — not counted; raise REVIEW_TIMEOUT to keep this opinion)" >&2
          FAILED+=("$r: timed out at ${TIMEOUT}s") ;;
-      5) echo "  (unknown vendor: $r is not one of claude|gemini|opencode|codex — not counted)" >&2
+      5) echo "  (unknown vendor: $r is not one of claude|gemini|opencode|codex|vibe — not counted)" >&2
          FAILED+=("$r: unknown vendor") ;;
+      6) echo "  (usage limit reached: $r — not counted)" >&2
+         FAILED+=("$r: usage limit reached") ;;
       *) echo "  ($r failed with exit $rc — not counted)" >&2
          FAILED+=("$r: exit $rc") ;;
     esac
@@ -698,19 +716,24 @@ for r in "${REVIEWERS[@]}"; do
       continue ;;
   esac
 
+  # The model name comes from a vendor CLI, so only a plain token is taken.
+  model="$(head -n 1 "$MODEL_FILE")"
+  case "$model" in ""|*[!A-Za-z0-9._:/-]*) model="not reported" ;; esac
   {
     echo "## Reviewer: $r"
-    echo "_generated $(date -u +%Y-%m-%dT%H:%M:%SZ) · timeout ${TIMEOUT}s_"
+    echo "_generated $(date -u +%Y-%m-%dT%H:%M:%SZ) · model $model · timeout ${TIMEOUT}s_"
     echo
     printf '%s\n\n' "$resp"
   } >> "$TMP"
-  COUNTED+=("$r (${verdict_class#ok:})")
+  [ "$model" = "not reported" ] && model="model not reported"
+  COUNTED+=("$r (${verdict_class#ok:}, $model)")
   count=$((count+1))
 done
 
 if [ "$count" -lt "$MIN" ]; then
   echo "only $count reviewer(s) produced output (need $MIN) — ${OUT#"$ROOT"/} left unchanged." >&2
-  echo "Install another other-vendor agent CLI. Reviews do not block, so you may also proceed." >&2
+  for _f in ${FAILED[@]+"${FAILED[@]}"}; do echo "  - $_f" >&2; done
+  echo "No plan review: stop and ask the user how to go on." >&2
   exit 1
 fi
 
@@ -756,6 +779,7 @@ FINAL="$(mktemp "${TMPDIR:-/tmp}/reviews-final.XXXXXX")" || { echo "mktemp faile
   echo "- requested: ${REVIEWERS[*]}"
   echo "- counted:   ${COUNTED[*]:-(none)}"
   echo "- excluded:  ${EXCLUDED[*]:-(none)} (declared implementing host)"
+  [ "$IN_ORDER" = 0 ] || echo "- not asked: ${NOT_ASKED[*]:-(none)}"
   if [ ${#FAILED[@]} -eq 0 ]; then
     echo "- failed:    (none)"
   else

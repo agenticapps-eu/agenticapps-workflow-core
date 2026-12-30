@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-version: 2.3.0
+# gate-version: 2.4.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -7,6 +7,9 @@
 # a host still vendoring an older copy silently republishes it over a newer one
 # and reverts the fix for every agent on the machine. Installers MUST refuse to
 # overwrite a higher version. Bump this whenever the gate's behaviour changes.
+#   2.4.0 — a review by `vibe` counts, and PREFERRED_REVIEWERS defaults to 1:
+#           one reviewer of another vendor is enough (ADR-0042). Nothing that
+#           passed 2.3.0 fails.
 #   2.3.0 — `vibe` is an implementing host. Nothing that passed 2.2.0 fails.
 #   2.2.0 — the instruction-file pair admits THE POINTER: a `CLAUDE.md` that is
 #           exactly `@AGENTS.md`, optionally followed by one newline, passes
@@ -173,7 +176,8 @@
 #   OPENSPEC_GATE_STRICT=1 also block edits when there is NO active change ("no code without a change").
 #   MIN_REVIEWERS=1        selects which NOTE prints. NOT a blocking floor — nothing
 #                          here blocks on reviewer count.
-#   PREFERRED_REVIEWERS=2  reported-but-not-enforced target (spec 1.1.0 SHOULD).
+#   PREFERRED_REVIEWERS=1  reported-but-not-enforced target. Set 2 to be told when
+#                          only one reviewer counts.
 #   OPENSPEC_BIN=openspec  override the openspec CLI name/path.
 #   OPENSPEC_GATE_SELF     IGNORED since 1.5.0 — retained only so an operator
 #                          who exported it is not misled by silence. The
@@ -191,11 +195,10 @@
 # removed rather than kept as a name the gate still knows.
 
 set -uo pipefail
-# FLOOR (blocks) and PREFERENCE (reports). Spec 1.1.0 §18: MUST >= 1,
-# SHOULD >= 2. Raising MIN_REVIEWERS selects a different NOTE; it restores no
-# for a repo that wants it; both are env-overridable.
+# Both only select which NOTE prints; no value of either blocks. One reviewer of
+# another vendor is enough (ADR-0042).
 MIN_REVIEWERS="${MIN_REVIEWERS:-1}"
-PREFERRED_REVIEWERS="${PREFERRED_REVIEWERS:-2}"
+PREFERRED_REVIEWERS="${PREFERRED_REVIEWERS:-1}"
 # Indirect the CLI so the conformance harness can stub `validate` and assert THIS
 # script's logic hermetically, rather than testing OpenSpec. §18 requires the gate
 # be "demonstrable by direct script invocation with simulated payloads"; a
@@ -471,7 +474,7 @@ reviewer_count(){                      # $1 = change dir ; echo number of DISTIN
     BEGIN { n = split(self, a, ","); for (i = 1; i <= n; i++) excl[a[i]] = 1 }
     $1 == "SECTION" {
       name = $2; verdict = $3; substance = $4
-      if (name != "claude" && name != "codex" && name != "gemini" && name != "opencode") next
+      if (name != "claude" && name != "codex" && name != "gemini" && name != "opencode" && name != "vibe") next
       if (name in excl) next
       if (verdict == "none" || verdict == "conflict") next
       if (substance != "1") next
@@ -504,7 +507,7 @@ pending_rejections(){
     BEGIN { n = split(self, a, ","); for (i = 1; i <= n; i++) excl[a[i]] = 1 }
     $1 == "SECTION" {
       name = $2; verdict = $3; substance = $4
-      if (name != "claude" && name != "codex" && name != "gemini" && name != "opencode") next
+      if (name != "claude" && name != "codex" && name != "gemini" && name != "opencode" && name != "vibe") next
       if (name in excl) next
       if (substance != "1") next
       if (verdict != "REQUEST-CHANGES") next
@@ -578,17 +581,8 @@ gate_check(){
       esac
       continue
     fi
-    # Spec 1.1.0 moved the FLOOR to one reviewer and made two a SHOULD. The gap
-    # between them is reported, never enforced: a single reviewer is a
-    # reportable condition, not a failure.
-    #
-    # The evidence says two really is better — across three changes reviewed in
-    # the 2026-07-28 migration the decisive finding was unique to one vendor
-    # every time — but that argues one reviewer is worse than two, not that it
-    # is worse than none. A hard floor of two blocked all work whenever the
-    # second vendor was slow, rate-limited or down, which is what this split
-    # fixes. Silence would throw away the distinction entirely, so the shortfall
-    # is surfaced at the moment it is being relied on.
+    # Silent by default: one reviewer is enough. A repository that prefers more
+    # sets PREFERRED_REVIEWERS and is told about the shortfall, never blocked.
     if [ "$n" -lt "$PREFERRED_REVIEWERS" ]; then
       log "NOTE change '${d#"$ROOT"/}' has $n reviewer(s); $PREFERRED_REVIEWERS preferred — allowed on the floor, a second opinion would be stronger"
     fi

@@ -28,7 +28,9 @@ rule the hard way.
 | | |
 |---|---|
 | Invocation | `run-plan-review.sh <change-slug> --implementing-host <vendor>[,<vendor>...] [reviewer...]` |
-| Vendors | `claude` · `gemini` · `opencode` · `codex` |
+| Vendors | `claude` · `gemini` · `opencode` · `codex` · `vibe` |
+| Without named reviewers | `codex`, `gemini`, `vibe`, `opencode` in this order, less the implementing host, until the floor is met |
+| With named reviewers | all of them are asked |
 | Reviewer dispatch | delegated to `reviewer-cli.sh` — never reimplemented here |
 | Output | `openspec/changes/<slug>/REVIEWS.md`, plus progress on stderr |
 
@@ -42,7 +44,7 @@ an arbitrary file. A symlinked change directory is refused for the same reason.
 | Code | Meaning |
 |---|---|
 | `0` | the floor was met; `REVIEWS.md` was written |
-| `1` | fewer reviewers succeeded than the floor requires |
+| `1` | fewer reviewers succeeded than the floor requires; nothing was written — stop and ask the user |
 | `2` | usage error — bad slug, no such change, missing/invalid implementing host, bad floor, uncomputable digest, or the change moved mid-review |
 
 ## The implementing host is required
@@ -54,7 +56,8 @@ independent reviewer. The gate's own default was empty, applying no exclusion
 at all — two artifacts, two different wrong answers, neither visible in the
 evidence.
 
-Several vendors may be named for a change authored across a handoff:
+Several vendors may be named for a change authored across a handoff, or when the host ran
+on a model of another reviewer's vendor (`pi,codex`):
 `--implementing-host claude,codex`. The list grammar is the trailer's — a bare
 comma, no whitespace. `claude, codex` is a usage error rather than trimmed,
 because a producer that trimmed and a gate that rejected would disagree about
@@ -100,8 +103,8 @@ produced core#41 — three divergent copies of one wrapper, one missing the
 Fix vendor behaviour in `reference-implementations/reviewer-cli/` alongside a
 harness row and re-vendor. Never patch the arms back in here.
 
-A vendor name outside core's set (`claude` · `gemini` · `opencode` · `codex`)
-is reported unavailable rather than run unbounded.
+A vendor name outside core's set (`claude` · `gemini` · `opencode` · `codex` ·
+`vibe`) is reported unavailable rather than run unbounded.
 
 ## The egress boundary
 
@@ -130,11 +133,9 @@ meaning, and the capability says so rather than claiming otherwise.
 
 ## Independence is a different CLI, not a different model
 
-The vendor vocabulary names CLIs. `opencode` can be configured to route to the
-same provider and model as the implementing host, in which case two counted
-"independent" reviewers are one model answering twice. The claim is made in its
-weaker, true form. Recording provider and model identity would strengthen it and
-is not attempted — the CLIs do not report it uniformly.
+The vendor vocabulary names CLIs. The wrapper holds `gemini`, `vibe` and `opencode` to
+one vendor's models. `codex` and `claude` run what the user configured. The record names
+the model where the CLI reports it; Claude does not.
 
 ## Why this is published
 

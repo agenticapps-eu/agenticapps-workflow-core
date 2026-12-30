@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.5.0
+version: 4.6.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -33,7 +33,7 @@ wins and this file is wrong.
 | **0** | Pick the Linear issue | the issue ID, written as a plain string in `proposal.md` |
 | **1** | `propose` | proposal + design + **spec delta** + tasks under `openspec/changes/<id>/` |
 | **2** | `openspec validate --all` | green, meaning every requirement has a scenario |
-| **2b** | plan-review | `REVIEWS.md` — ≥2 agents of *other* vendors adversarially review the delta |
+| **2b** | plan-review | `REVIEWS.md` — one agent of *another* vendor adversarially reviews the delta |
 | **gate** | hook · `git commit` · CI | **no code edits before this point** |
 | **3** | `apply` | TDD, RED before GREEN, plus the conditional gates below |
 | **4** | code-review | an independent reviewer reads the **diff**, not the plan |
@@ -242,6 +242,17 @@ never a block. Do not load `clean-code` beside `the-pragmatic-programmer`, or
 `a-philosophy-of-software-design` beside `codebase-design`: each pair pushes the
 same decision twice, and the second copy only adds tokens.
 
+**One reviewer of another vendor**, at plan review and at code review. Ask in this
+order: Codex, Gemini, Vibe on a Mistral model, OpenCode Go on a Qwen model. Skip
+the vendor that wrote the change. Go on to the next only when one is missing, has
+used up its limit, fails or times out; a complete review that requests changes
+counts, so act on it instead of asking another vendor. If all fail, stop and ask
+the user. The record names the reviewer with its model and who dropped out, and
+why. `run-plan-review.sh` walks this order for the plan. For the code, put the
+request and the review input below into a file and call
+`~/.agenticapps/bin/reviewer-cli.sh <codex|gemini|vibe|opencode> <file>`; it runs
+without a way for the reviewer to ask back.
+
 **What code review reads.** The diff from where the branch left `origin/main`,
 without generated files and without `openspec/`. Run this in the change's own
 worktree, because git reads `.gitattributes` from the checkout, and hand the
@@ -260,9 +271,7 @@ repository without `origin/main` uses its own default branch in its place. Plan 
 directory: point the reviewer at its `proposal.md`, `tasks.md` and spec deltas
 as the requirements, not as code to review. The record states the input's size
 (the second line piped into `wc -c`), lists what the third line prints, and says
-if a reviewer received less than the whole input. A session that also sends the
-code to external vendors sends it to **one** when the input is over 200 000
-bytes, and to as many as usual at or below that.
+if a reviewer received less than the whole input.
 
 ## Coding Discipline (NON-NEGOTIABLE)
 

@@ -79,8 +79,8 @@ appear inside):
 
 - `agentic-apps-workflow` — the trigger skill. The loop, the gates, the coding
   discipline, task-size routing. Self-activates on any code-touching task.
-- `openspec-change-review` — step 2b. Runs ≥2 adversarial reviewers of *other*
-  vendors over a change before code exists.
+- `openspec-change-review` — step 2b. Runs one adversarial reviewer of *another*
+  vendor over a change before code exists.
 
 **Upstream skills core binds but does not own** — `cso`, `impeccable`, `qa`,
 `database-sentinel`, gstack, superpowers. Never vendored. If one is absent the
@@ -251,8 +251,6 @@ skill and the diagram disagree, the diagram wins.
   thing.
 - **`--check` reports a binding into an archived checkout as plain `bound`.** It
   does not run the archived-binding scan, which is install-mode only.
-- **`workflow.mmd` still says the gate requires "REVIEWS ≥ 2".** Untrue since
-  gate 2.0.0.
 
 ## Open design questions
 
