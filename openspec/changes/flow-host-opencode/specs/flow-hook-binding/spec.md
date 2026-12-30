@@ -4,10 +4,12 @@
 
 For `opencode` the binder SHALL install
 `~/.config/opencode/plugins/agenticapps-flow.js` through the shared installer, and SHALL
-read and write nothing else under `~/.config/opencode`. The file is the binder's when it
+leave nothing else behind under `~/.config/opencode`. The file is the binder's when it
 carries a `flow-version` marker. A file of that name without the marker SHALL be left
-unchanged, reported, and make the run exit 1. `--check` SHALL report the plugin as
-present, missing or different. `--remove` SHALL delete it only when it is the binder's.
+unchanged, reported, and make binding exit 1. `--check` SHALL report the plugin as
+present, missing, different or not ours. `--remove` SHALL delete it only when it is the
+binder's, and SHALL otherwise leave it, say so and exit 0. Without `jq` the plugin
+SHALL NOT be installed, because the hooks need it.
 
 #### Scenario: OpenCode is bound
 
@@ -20,7 +22,7 @@ present, missing or different. `--remove` SHALL delete it only when it is the bi
 
 - **WHEN** the file exists without the marker
 - **THEN** binding SHALL leave it, name it and exit 1
-- **AND** `--remove` SHALL leave it
+- **AND** `--check` SHALL report it as not ours, and `--remove` SHALL leave it
 
 #### Scenario: Remove
 

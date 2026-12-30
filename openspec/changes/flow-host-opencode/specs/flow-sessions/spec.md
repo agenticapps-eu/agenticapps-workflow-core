@@ -7,12 +7,20 @@ plugin SHALL run `flow-session-start --host opencode` with the directory, the se
 and `source` `startup` for a session created since the process started, else `resume`.
 Its output SHALL be in the system prompt of every model call of that session. Every
 variable it exports, and `FLOW_OPENCODE_SESSION` with the session id, SHALL be in the
-environment of the session's shell commands. On each message the plugin SHALL run
+environment of the shell commands of that OpenCode process in that directory, those of
+subagents included. Messages SHALL be handled one after the other. On each message the plugin SHALL run
 `flow-session-prompt` and add its output, if any, to the message. A hook that is
-missing, fails or takes longer than 30 seconds SHALL NOT stop the message.
+missing, fails or takes too long (30 seconds at the start, 3 for the mail) SHALL NOT
+stop the message.
+
+The scripts SHALL be run by absolute path with the payload on stdin, and no value
+SHALL become part of the text of a shell command. The file that carries the variables SHALL be readable only by the user and be
+deleted on every path. No value of `DATABASE_URL` SHALL be logged or put into a prompt
+by the plugin.
 
 After the OpenCode process has ended, `flow-session-end --host opencode` SHALL run with
-the id of the session whose hooks ran last. When the plugin is unloaded and the process
+the directory and the id of the session whose start ran last, which is the one the lock
+names. The script decides whether that session owns the lock. When the plugin is unloaded and the process
 goes on for more than ten seconds, it SHALL NOT run.
 
 The plugin SHALL run nothing in a process below another `claude`, `codex` or `opencode`,

@@ -40,11 +40,20 @@ the file exports and deletes it. The script stays as it is, and says correctly t
 `BEADS_DIR` is exported. The session id goes along as `FLOW_OPENCODE_SESSION`, because
 `flow-start --here` has to write it into the lock and OpenCode has no variable for it.
 
+The file lies in a directory of its own with mode 0700, and its values are quoted by the
+script (`%q`). OpenCode loads the plugin once per directory, so another repository in the
+same process has its own variables. Sessions in one directory share them: there is one
+pane, so one lock and one database. A subagent gets the id of its parent for the same
+reason: the lock is the pane's.
+
 ## D4. Whose session it is
 
 The plugin does nothing when `claude`, `codex` or another `opencode` is above its
 process. A reviewer or helper that an agent starts inherits the pane's id. It would
 otherwise write itself into that agent's lock and release it when it ends.
+
+The other direction, a Claude Code or Codex reviewer below another agent in a Rex pane,
+exists today and is not part of this change.
 
 It also does nothing for a subagent's session (one with a parent). When OpenCode gives
 no answer about a session, that message goes without flow and the next one asks again.
@@ -65,6 +74,13 @@ deletes only ours. Nothing else under `~/.config/opencode` is read or written.
 OpenCode has no tool that moves the session, so it gets the text Codex gets: run every
 command with the worktree as its working directory. OpenCode asks for permission for
 files outside its directory; a new session in the worktree does not have that problem.
+
+## D7. The model
+
+ADR-0039 allows only models of `opencode-go`. `flow-start` cannot name one before
+`flow-start-model`. OpenCode then takes `model` from its configuration, else the model
+used last, which is one of `opencode-go` on Donald's machine today. ADR-0040 says so, and
+that a worker for real work waits for `flow-start-model`.
 
 ## Rejected
 

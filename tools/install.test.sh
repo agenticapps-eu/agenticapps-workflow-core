@@ -1728,7 +1728,7 @@ else
 fi
 finish_case
 
-new_case "--check asks the flow binder to check, for claude and codex"
+new_case "--check asks the flow binder to check, for the hosts it binds"
 new_core
 stub_helper reference-implementations/flow/bind-flow.sh FLOWBIND 0
 run_install --check
@@ -1736,8 +1736,8 @@ fb="$(calls | grep '^FLOWBIND')"
 if ! require_ran; then :
 elif ! grep -q -- '--check' <<<"$fb"; then
   bad "$CASE_NAME" "check mode did not call the binder's --check" "calls: $(calls | tr '\n' ';')"
-elif ! grep -q -- '--host claude' <<<"$fb" || ! grep -q -- '--host codex' <<<"$fb"; then
-  bad "$CASE_NAME" "check did not name both hosts" "$fb"
+elif [ "$(sed 's/ *$//' <<<"$fb")" != "FLOWBIND --check --host claude --host codex --host opencode" ]; then
+  bad "$CASE_NAME" "check did not name the three hosts" "$fb"
 elif [ -e "$CASE_HOME/.claude/settings.json" ] || [ -e "$CASE_HOME/.codex/hooks.json" ]; then
   bad "$CASE_NAME" "check mode created a host file"
 else

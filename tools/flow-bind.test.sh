@@ -175,13 +175,38 @@ check "codex SessionEnd key dropped when emptied" test "$(jq '.hooks | has("Sess
 check "codex UserPromptSubmit key dropped when emptied" test "$(jq '.hooks | has("UserPromptSubmit")' "$(CX)")" = false
 
 echo "I. hosts without an adapter"
-for h in pi opencode omp; do
+for h in pi omp vibe; do
   fresh; bind --host "$h"
   check "$h: exit 0" test "$RC" -eq 0
   check "$h: no flow adapter" grep -q "$h: no flow adapter" <<<"$OUT"
   check "$h: scripts still published" test -x "$H/.agenticapps/bin/flow-session-start"
   check "$h: no host config written" grep -q 'no host configuration written' <<<"$OUT"
 done
+
+echo "K. opencode: one plugin file, nothing else"
+OC() { printf '%s/.config/opencode/plugins/agenticapps-flow.js' "$H"; }
+octree() { (cd "$H/.config/opencode" && find . -type f ! -name agenticapps-flow.js -exec shasum {} + | sort); }
+fresh; mkdir -p "$H/.config/opencode/plugins" "$H/.config/opencode/plugin"
+echo '{"model":"x"}' > "$H/.config/opencode/opencode.json"; echo a > "$H/.config/opencode/plugins/other.js"; echo b > "$H/.config/opencode/plugin/old.ts"; t0="$(octree)"
+bind --check --host opencode
+check "check: missing, nothing written" test "$OUT" = "opencode plugin: missing" -a ! -e "$(OC)"
+bind --host opencode
+DETAIL="$OUT"; check "bound: exit 0, the file is there" test "$RC" -eq 0 -a -f "$(OC)"
+check "bound: it is the plugin of this checkout" cmp -s "$ROOT/reference-implementations/flow/opencode-plugin.js" "$(OC)"
+check "bound: the output names the file" grep -q "$(OC)" <<<"$OUT"
+check "bound: every other file unchanged" test "$(octree)" = "$t0"
+check "bound: the plugin is not published to the bin" test ! -e "$H/.agenticapps/bin/opencode-plugin.js"
+bind --host opencode
+DETAIL="$OUT"; check "second run: already bound" grep -q 'already bound' <<<"$OUT"
+bind --check --host opencode; check "check: present" test "$OUT" = "opencode plugin: present"
+echo '// mine' >> "$(OC)"; bind --check --host opencode; check "check: different" test "$OUT" = "opencode plugin: different"
+bind --host opencode; check "a changed one of ours is replaced" cmp -s "$ROOT/reference-implementations/flow/opencode-plugin.js" "$(OC)"
+bind --remove --host opencode
+DETAIL="$OUT"; check "remove: gone, the others unchanged" test "$RC" -eq 0 -a ! -e "$(OC)" -a "$(octree)" = "$t0"
+bind --remove --host opencode; check "remove again: exit 0" test "$RC" -eq 0
+echo 'export const X = 1' > "$(OC)"; bind --host opencode
+DETAIL="$OUT"; check "a foreign file: left, named, exit 1" test "$RC" -eq 1 -a "$(cat "$(OC)")" = 'export const X = 1' -a -n "$(grep -F "$(OC)" <<<"$OUT")"
+bind --remove --host opencode; check "a foreign file: remove leaves it" test -e "$(OC)"
 
 echo "J. tools: bd missing is reported; jq missing writes nothing and exits 0"
 mkbin() {   # a PATH holding everything the binder may use except the named tools

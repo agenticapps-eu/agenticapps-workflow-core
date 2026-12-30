@@ -9,6 +9,9 @@
 #   claude  ~/.claude/settings.json   SessionStart, SessionEnd, UserPromptSubmit and
 #                                     Stop groups (ADR-0034, ADR-0036, ADR-0037)
 #   codex   ~/.codex/hooks.json       the same, tagged "_source":"agenticapps-flow"
+#   opencode  ~/.config/opencode/plugins/agenticapps-flow.js, a copy of
+#             opencode-plugin.js, which calls the same scripts (ADR-0040). Ours when
+#             it carries a flow-version; any other file of that name is left alone.
 #   other   "<host>: no flow adapter" — scripts published, nothing bound
 #
 # Ownership is the exact command string: a group is ours when it has hooks and
@@ -20,7 +23,7 @@
 # that does not parse, or whose hook lists are not lists, is left alone and the
 # run exits 1. Codex trust state (config.toml) is never read or written.
 #
-#   --check   report each hook as present, missing or different; write nothing
+#   --check   report each hook, and the plugin, as present, missing or different; write nothing
 #   --remove  remove our groups (and an event key left empty); publish nothing
 #
 # Without jq it publishes the scripts, binds nothing, says so and exits 0. One
@@ -36,7 +39,7 @@ while [ $# -gt 0 ]; do
     --check) mode=check; shift ;;
     --remove) mode=remove; shift ;;
     --host) [ $# -ge 2 ] || { echo "bind-flow: --host needs a value" >&2; exit 2; }; hosts="$hosts $2"; shift 2 ;;
-    -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "bind-flow: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -144,8 +147,31 @@ bind_file() {
   fi
 }
 
+bind_plugin() {
+  local src="$HERE/opencode-plugin.js" file="$HOME/.config/opencode/plugins/agenticapps-flow.js" state
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then state=missing
+  elif cmp -s "$src" "$file"; then state=present
+  elif grep -q '^# flow-version: ' "$file" 2>/dev/null; then state=different
+  else state="not ours"; fi
+  case "$mode/$state" in
+    check/*) echo "opencode plugin: $state" ;;
+    */"not ours") echo "opencode: $file is not flow's; left unchanged"; [ "$mode" = remove ] || rc=1 ;;
+    bind/present) echo "opencode: $file already bound" ;;
+    bind/*)
+      "$SHARED" "$src" "$file" flow-version >/dev/null 2>&1
+      case $? in
+        0) wrote=1; echo "opencode: installed the flow plugin in $file; OpenCode loads it at its next start" ;;
+        3) echo "opencode: $file is newer; left" ;;
+        *) echo "opencode: could not write $file"; rc=1 ;;
+      esac ;;
+    remove/missing) echo "opencode: $file already clear of flow hooks" ;;
+    remove/*) if rm -f "$file"; then wrote=1; echo "opencode: removed $file"; else echo "opencode: could not remove $file"; rc=1; fi ;;
+  esac
+}
+
 for h in $hosts; do
   case "$h" in
+    opencode) bind_plugin ;;
     claude) bind_file claude "$HOME/.claude/settings.json" ;;
     codex)
       bind_file codex "$HOME/.codex/hooks.json"
@@ -156,6 +182,6 @@ for h in $hosts; do
     *) echo "$h: no flow adapter (scripts published, nothing bound)" ;;
   esac
 done
-[ "$mode" = bind ] && [ "$wrote" = 0 ] && [ "$rc" = 0 ] && ! printf '%s' "$hosts" | grep -qwE 'claude|codex' \
+[ "$mode" = bind ] && [ "$wrote" = 0 ] && [ "$rc" = 0 ] && ! printf '%s' "$hosts" | grep -qwE 'claude|codex|opencode' \
   && echo "no host configuration written"
 exit "$rc"

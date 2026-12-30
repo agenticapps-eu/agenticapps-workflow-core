@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**OpenCode can carry a flow change.** An OpenCode session now sees its change's epic,
+takes and releases the lock, and has `BEADS_DIR` and the change's `DATABASE_URL` in
+every command. `flow-start` recognises it and starts it in Rex and Orca. It works through
+one plugin file that `install.sh` puts into `~/.config/opencode/plugins/`. Claude Code
+and Codex are unchanged. No model is named at the start yet. Conformance impact for
+hosts: none.
+
 **Mistral Vibe is a host of the workflow.** `install.sh --host vibe` binds the
 workflow's skills into `~/.agents/skills`, shared with omp, and the OpenSpec skills
 into `~/.vibe/skills`. `run-plan-review.sh` 1.4.0 and `openspec-change-gate.sh`
