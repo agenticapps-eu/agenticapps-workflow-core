@@ -66,9 +66,9 @@ answers "how did it get that way?". `docs/decisions/` answers "why?". Linear ans
      ▼
  2 · validate     →  openspec validate --all   (STRUCTURAL: every requirement has a scenario)
      ▼
- 2b · plan-review →  ≥2 other-vendor agents adversarially review the change
+ 2b · plan-review →  one other-vendor agent adversarially reviews the change
      │               (proposal + spec delta) → changes/<name>/REVIEWS.md   [keeps ADR-0018]
-     ▼  ══ gate: no code edit until validate GREEN and REVIEWS.md ≥2 — hook + CI backstop ══
+     ▼  ══ gate: no code edit until validate GREEN; review reported — hook + CI backstop ══
  3 · build        →  /opsx:apply + Superpowers: brainstorm? → writing-plans → TDD (RED→GREEN)
      │               conditional gates: security always · db-sentinel if SQL/RLS · design/qa if UI
      ▼
@@ -82,7 +82,7 @@ answers "how did it get that way?". `docs/decisions/` answers "why?". Linear ans
         ↻ next change
 ```
 
-There are **two independent reviews**, and both are kept: **plan-review** (2b, multi-AI)
+There are **two independent reviews**, and both are kept: **plan-review** (2b, another vendor)
 critiques the *plan/spec delta* before code; **code-review** (4, Superpowers Stage 2)
 critiques the *implementation diff* before archive. `openspec validate` is a structural
 lint, not a review — it does not replace either.
@@ -95,8 +95,8 @@ lint, not a review — it does not replace either.
    ADDED/MODIFIED/REMOVED requirements; `tasks.md` is the checklist.
 2. **Validate (structural).** `openspec validate --all` fails if any requirement lacks a
    scenario or the delta is malformed. A lint, not a review.
-2b. **Plan-review (adversarial, kept).** ≥2 other-vendor agents critique the change and
-   write `changes/<name>/REVIEWS.md`. Your existing multi-AI gate, retargeted from
+2b. **Plan-review (adversarial, kept).** One other-vendor agent critiques the change and
+   writes `changes/<name>/REVIEWS.md`. Your existing multi-AI gate, retargeted from
    `PLAN.md` to the change. Dropping it re-opens the ADR-0018 failure mode. Escape hatches
    (a per-change skip marker) carry over.
 3. **Build with Superpowers.** Only brainstorm when the change is genuinely open-ended.
@@ -123,7 +123,7 @@ decision. Same rule as today, now keyed to the change instead of the phase.
 | Old gate | Now |
 |---|---|
 | spec-review (structural) | folds into `openspec validate` |
-| **plan-review (multi-AI adversarial)** | **KEPT** — retargeted to review the change (proposal + spec delta); gate requires `validate` green AND `REVIEWS.md` ≥2. Not covered by OpenSpec. |
+| **plan-review (multi-AI adversarial)** | **KEPT** — retargeted to review the change (proposal + spec delta); one reviewer of another vendor; the gate reports it and requires only `validate` green. Not covered by OpenSpec. |
 | cso (security) | keep — always-on for product repos |
 | database-sentinel | keep — conditional (change touches SQL/RLS) |
 | qa / design-critique / design-shotgun / impeccable | keep — conditional (change touches UI); impeccable + Go skills on a measured trial (`MEASUREMENT.md`) |
@@ -135,8 +135,8 @@ plan-review + security + tests**; everything else is conditional on what the dif
 
 ## Enforcement (hook + CI backstop)
 
-The gate is **one host-agnostic shell script** — `validate` must be green **and** the
-active change must carry `REVIEWS.md` with ≥2 reviewers. Wire it two ways:
+The gate is **one host-agnostic shell script** — `validate` must be green;
+whether the active change carries a review is reported. Wire it two ways:
 
 - **Per-agent `PreToolUse` hook** (claude `settings.json` · codex `.codex/hooks.json` ·
   opencode · pi) → fast feedback that blocks an edit in-session. A PreToolUse hook cannot

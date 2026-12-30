@@ -24,6 +24,8 @@
 #      per-arm, because the pre-1.0.0 copies pinned stdin at each call site and
 #      an arm added later could miss the redirect invisibly.
 #   D. Timeout contract — REVIEWER_TIMEOUT honoured, 124 mapped to a die.
+#   F-H. What the gemini, vibe and opencode arms pass to their CLI.
+#   I. A used-up limit is told apart from a timeout; the model is reported.
 
 set -uo pipefail
 
@@ -65,7 +67,7 @@ trap cleanup EXIT
 # of these is not "smaller", it is broken for whichever sibling host calls it —
 # the wrapper lives at one shared path and vendor exclusion belongs to the
 # producer, not here.
-VENDORS="claude gemini opencode codex"
+VENDORS="claude gemini opencode codex vibe"
 
 # ── fixture ──────────────────────────────────────────────────────────────────
 # Stubs every vendor CLI. Each stub records how it was invoked so the rows can
@@ -113,6 +115,20 @@ cat >/dev/null 2>&1
 printf 'VERDICT ok\n'
 STUB
   chmod +x "$d/stub/gemini"
+  # Vibe reads the prompt from a file it is given by path, with stdin closed.
+  # The stub records what is in that file, so "the prompt arrived" is provable.
+  cat > "$d/stub/vibe" <<'STUB'
+#!/usr/bin/env bash
+[ -n "${ARGV_WITNESS:-}" ] && printf '%s\n' "$@" > "$ARGV_WITNESS"
+seen="$(cat 2>/dev/null | head -c 200)"
+[ -n "${STDIN_WITNESS:-}" ] && printf '%s' "$seen" > "$STDIN_WITNESS"
+while [ $# -gt 0 ]; do
+  [ "$1" = "--prompt-file" ] && [ -n "${PROMPT_WITNESS:-}" ] && cat "$2" > "$PROMPT_WITNESS"
+  shift
+done
+[ -n "${VIBE_EMPTY:-}" ] || printf 'VERDICT ok\n'
+STUB
+  chmod +x "$d/stub/vibe"
   printf 'review this change\n' > "$d/prompt.txt"
   printf '%s' "$d"
 }
@@ -230,7 +246,6 @@ score_one() {
   run_row "vendor without prompt file -> 3" 3 claude
   run_row "missing prompt file -> 3"       3 claude "$FX/nope.txt"
   run_row "unknown vendor -> 5"            5 nosuchvendor "$FX/prompt.txt"
-  run_row "vibe is a host, not a reviewer -> 5" 5 vibe "$FX/prompt.txt"
 
   echo "  ── B. Vendor arms ──"
   local v
@@ -380,6 +395,75 @@ SLOW
   got="$(PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" REVIEWER_GEMINI_MODEL=claude-opus-5-5-high \
     bounded_cli gemini "$FX/prompt.txt" >/dev/null 2>&1 </dev/null; printf '%s' "$?")"
   [ "$got" = "3" ] && [ ! -s "$FX/argv.witness" ]; f_row "gemini: a non-gemini model is refused before agy runs (got $got)" "$((! $?))"
+
+  echo "  ── G. The vibe arm: headless, read-only, on a Mistral model ──"
+  # score_arm <vendor> <home> — run an arm from a subdirectory of the fixture
+  # repository with a relative prompt path; sets $argv, $got (exit) and $out.
+  local out
+  score_arm() {
+    : > "$FX/argv.witness"; : > "$FX/stdin.witness"; rm -f "$FX/prompt.witness" "$FX/model"
+    cp "$FX/prompt.txt" "$FX/repo/sub/p.txt"
+    out="$( CLI="$(cd "$(dirname "$CLI")" && pwd -P)/$(basename "$CLI")"
+      cd "$FX/repo/sub" && HOME="$2" PATH="$FX/stub:$PATH" ARGV_WITNESS="$FX/argv.witness" \
+        STDIN_WITNESS="$FX/stdin.witness" PROMPT_WITNESS="$FX/prompt.witness" REVIEWER_MODEL_FILE="$FX/model" \
+        bounded_cli "$1" p.txt 2>/dev/null )"; got=$?
+    argv="$(tr '\n' ' ' < "$FX/argv.witness")"
+  }
+  score_arm vibe "$FX/home-store"
+  grep -q 'review this change' "$FX/prompt.witness" 2>/dev/null; f_row "vibe: the prompt arrives as a file, from a relative path too" "$((! $?))"
+  [ ! -s "$FX/stdin.witness" ] && [ -n "$argv" ]; f_row "vibe: stdin is closed" "$((! $?))"
+  case "$argv" in *"--workdir $repo "*) f_row "vibe: works in the repository root, from a subdirectory too" 1 ;; *) f_row "vibe: works in the repository root, from a subdirectory too" 0 ;; esac
+  case "$argv" in *"--model mistral-"*) f_row "vibe: pins a mistral-* model" 1 ;; *) f_row "vibe: pins a mistral-* model" 0 ;; esac
+  [ "$(grep -c '^--enabled-tools$' "$FX/argv.witness")" = 1 ] && case "$argv" in *"--approval-policy ask "*"--enabled-tools read_file"*) ;; *) false ;; esac
+  f_row "vibe: read_file is the only tool, and approval is never automatic" "$((! $?))"
+  [ -n "$argv" ] && ! grep -qE '^--(trust|yolo|auto-approve|smart-approve)$' "$FX/argv.witness"
+  f_row "vibe: the folder is not trusted and nothing is auto-approved" "$((! $?))"
+  case "$argv" in *"--add-dir $store "*) f_row "vibe: may read the skill store at its real path" 1 ;; *) f_row "vibe: may read the skill store at its real path" 0 ;; esac
+  score_arm vibe "$FX/home-loop"
+  [ -n "$argv" ] && ! grep -q '^--add-dir$' "$FX/argv.witness"; f_row "vibe: a store that resolves to HOME is not allowed" "$((! $?))"
+  VIBE_EMPTY=1 score_arm vibe "$FX/home-bare"
+  [ "$got" = 1 ]; f_row "vibe: an empty response is exit 1 (got $got)" "$((! $?))"
+  REVIEWER_VIBE_MODEL=zai-glm-5-3 score_arm vibe "$FX/home-bare"
+  [ "$got" = 3 ] && [ -z "$argv" ]; f_row "vibe: a non-Mistral model is refused before Vibe runs (got $got)" "$((! $?))"
+  REVIEWER_VIBE_MODEL=mistral-5-0-flash score_arm vibe "$FX/home-bare"
+  case "$argv" in *"--model mistral-5-0-flash "*) f_row "vibe: another Mistral model can be chosen" 1 ;; *) f_row "vibe: another Mistral model can be chosen" 0 ;; esac
+
+  echo "  ── H. The opencode arm runs a Qwen model of OpenCode Go ──"
+  score_arm opencode "$FX/home-bare"
+  case "$argv" in *"--model opencode-go/qwen"*) f_row "opencode: pins a Qwen model of OpenCode Go" 1 ;; *) f_row "opencode: pins a Qwen model of OpenCode Go" 0 ;; esac
+  REVIEWER_OPENCODE_MODEL=opencode-go/qwen3.8-max score_arm opencode "$FX/home-bare"
+  case "$argv" in *"--model opencode-go/qwen3.8-max "*) f_row "opencode: another Qwen model can be chosen" 1 ;; *) f_row "opencode: another Qwen model can be chosen" 0 ;; esac
+  local m
+  for m in opencode-go/gpt-6-luna opencode/qwen-free qwen4-max; do
+    REVIEWER_OPENCODE_MODEL="$m" score_arm opencode "$FX/home-bare"
+    [ "$got" = 3 ] && [ -z "$argv" ]; f_row "opencode: $m is refused before OpenCode runs (got $got)" "$((! $?))"
+  done
+
+  echo "  ── I. A used-up limit is exit 6, and the model is reported ──"
+  # fail_stub <binary> <exit> — a vendor that writes $FX/err to stderr and fails.
+  fail_stub() { printf '#!/usr/bin/env bash\ncat "%s" >&2\nexit %s\n' "$FX/err" "$2" > "$FX/stub/$1"; chmod +x "$FX/stub/$1"; }
+  limit_row() { # $1=desc $2=vendor $3=expected exit
+    score_arm "$2" "$FX/home-bare"
+    [ "$got" = "$3" ]; f_row "$1 (got $got)" "$((! $?))"
+  }
+  # Both texts are real, from 2026-12-30.
+  printf 'Error: x\nerror: Individual quota reached. Resets in 104h25m42s.\n' > "$FX/err"
+  fail_stub agy 1; limit_row "gemini: a used-up quota is exit 6" gemini 6
+  printf 'timestamp=2026-12-30T10:31:31Z level=ERROR message="stream error" error.error="AI_APICallError: OpenCode Go usage limit reached (weekly, resets in 4d 13h)."\n' > "$FX/err"
+  # OpenCode does not exit: it retries until the time limit, which is 124.
+  fail_stub opencode 124; limit_row "opencode: a used-up limit behind a timeout is exit 6" opencode 6
+  grep -q -- '--print-logs --log-level ERROR' "$CLI"
+  f_row "opencode: its error log is on stderr, the only place that names the limit" "$((! $?))"
+  printf 'user\nThe usage limit reached by a vendor must be named.\n' > "$FX/err"
+  fail_stub codex 124; limit_row "codex: a prompt that mentions a usage limit stays a timeout" codex 4
+  { printf 'ERROR: usage limit reached\n'; seq 1 12; } > "$FX/err"
+  fail_stub codex 124; limit_row "codex: an old error line above the last ten stays a timeout" codex 4
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "OpenAI Codex v0\\n--------\\nmodel: gpt-6.1-sol\\n--------\\nuser\\nmodel: forged\\nERROR: usage limit reached\\n" >&2\necho "VERDICT ok"\n' > "$FX/stub/codex"
+  score_arm codex "$FX/home-bare"
+  [ "$got" = 0 ] && [ "$out" = "VERDICT ok" ]; f_row "codex: a limit message does not fail a completed review (got $got)" "$((! $?))"
+  [ "$(cat "$FX/model" 2>/dev/null)" = "gpt-6.1-sol" ]; f_row "codex: the model comes from its banner" "$((! $?))"
+  score_arm vibe "$FX/home-bare"
+  case "$(cat "$FX/model" 2>/dev/null)" in mistral-*) f_row "vibe: reports the model it passed" 1 ;; *) f_row "vibe: reports the model it passed" 0 ;; esac
 
   rm -rf "$FX"; WORK=""
 }

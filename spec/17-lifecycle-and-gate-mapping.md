@@ -131,7 +131,7 @@ lifecycle. Three fates:
 - **WHEN** the agent attempts to edit a source file
 - **THEN** the change-gate (§18) allows the edit once `openspec validate
   --all` is green, and reports the change's review state against the
-  floor of one counted independent reviewer (2 preferred) — collapsing
+  floor of one counted independent reviewer — collapsing
   plan-review and spec-review into one pre-code stage, of which one half
   is enforced and the other surfaced.
 

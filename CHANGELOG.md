@@ -20,6 +20,17 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**One reviewer of another vendor is enough.** Plan review and code review each need one,
+asked in this order: Codex, Gemini, Vibe on a Mistral model, OpenCode Go on a Qwen
+model. The next is asked only when one is missing, has used up its limit, fails or times
+out; a review that requests changes counts. `run-plan-review.sh` 1.5.0 walks the order
+when no reviewers are named (it used to ask Gemini, Codex and Claude, all of them) and
+records the model and who was not asked. `reviewer-cli.sh` 1.5.0 can run Vibe, read-only,
+holds OpenCode to a Qwen model of OpenCode Go and reports a used-up limit as exit 6.
+`openspec-change-gate.sh` 2.4.0 counts a review by Vibe and prints no note at one
+reviewer. `agentic-apps-workflow` 4.6.0, `openspec-change-review` 2.1.0. Spec 2.1.0 →
+2.2.0, minor: a host that asks two still conforms. ADR-0042.
+
 **`flow-start` can name the model.** `flow-start --new-session --model <id>` starts the
 session with that model, in Orca and in Rex, and the epic's note names it. A new
 OpenCode session now needs one, a DeepSeek, Qwen, Kimi or GLM model of `opencode-go`;
