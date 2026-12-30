@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.4.0
+# flow-version: 1.5.0
 #
-# flow-session-start --host <claude|codex|opencode> — SessionStart hook for flow.
+# flow-session-start --host <claude|codex|opencode|vibe> — SessionStart hook for flow.
 #
 # Reads the hook payload on stdin (cwd, source, session_id). Then:
 #   - marks the pane or Orca session fresh on startup or clear (flow-start --here refuses a
@@ -41,6 +41,8 @@ if [ -n "$FLOW_BLOCK" ]; then
   cmain="$(repo_main "$cwd")" && [ -d "$FLOW_STORES/${cmain##*/}" ] \
     && flow_mutex "${cmain##*/}" && flow_unmutex "${cmain##*/}"
   lock="$(lock_of_block "$FLOW_BLOCK")"
+  # Another host in the pane of a Vibe session is its reviewer.
+  [ -z "$lock" ] || [ "$host" = vibe ] || [ "$(jq -r .host "$lock" 2>/dev/null)" != vibe ] || lock=""
   # A session Orca started for a change: its lock waits for it in this worktree.
   top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)"
   if [ -z "$lock" ] && [ "$FLOW_TERM" = orca ] && [ -n "$cmain" ] && [ -n "$top" ]; then
@@ -71,10 +73,13 @@ fi
 command -v bd >/dev/null 2>&1 || { echo "flow-beads: store $store exists but bd is not on PATH."; exit 0; }
 command -v jq >/dev/null 2>&1 || { echo "flow-beads: store $store exists but jq is not on PATH."; exit 0; }
 
+given="${BEADS_DIR:-}"
 export BEADS_DIR="$store"
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   printf 'export BEADS_DIR=%q\n' "$store" >> "$CLAUDE_ENV_FILE"
   envnote="BEADS_DIR is exported for this session's shell commands."
+elif [ "$host" = vibe ] && [ "$given" = "$store" ]; then
+  envnote="BEADS_DIR is set for this session's shell commands."
 else
   envnote="Your shell does not have BEADS_DIR: write every bd call as BEADS_DIR=$store bd …"
 fi
@@ -92,6 +97,10 @@ fi
 cd "$cwd" 2>/dev/null || exit 0
 echo "## flow-beads — $repo"
 echo "Store: $store. $envnote"
+if [ "$host" = vibe ] && [ -n "${lock:-}" ] && [ -f "$lock" ]; then
+  db="$(jq -r '.database // empty' "$lock")"
+  [ -z "$db" ] || [ "$db" = "${DATABASE_URL:-}" ] || echo "Your shell does not have this change's DATABASE_URL: write every command that needs it as DATABASE_URL=$db ..."
+fi
 echo "Follow the flow-beads skill. Do not ask the user where things stand; continue from this list."
 
 # Guard: nothing Beads-related may reach a git or team remote.
@@ -151,7 +160,7 @@ fi
 
 # Mail: narrowed to the change only off the default branch and for a valid
 # change id. Whatever flow-mail prints that is not a notice is dropped.
-if [ "$host" = claude ] || [ "$host" = codex ] || [ "$host" = opencode ]; then
+if [ "$host" = claude ] || [ "$host" = codex ] || [ "$host" = opencode ] || [ "$host" = vibe ]; then
   margs=(notify); [[ "$sid" =~ ^[A-Za-z0-9_-]{1,80}$ ]] && margs+=(--session "$sid")
   dflt="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"; dflt="${dflt#origin/}"
   if valid_change "$change" && [ -n "$branch" ] && [ "$branch" != "${dflt:-main}" ] && [ "$branch" != main ]; then

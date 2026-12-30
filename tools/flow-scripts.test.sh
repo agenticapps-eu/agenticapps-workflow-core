@@ -23,7 +23,7 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name" "${
 has() { grep -q -- "$2" <<<"$1"; }
 hasnt() { ! grep -q -- "$2" <<<"$1"; }
 
-SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-end flow-store-link flow-lib"
+SCRIPTS="flow-start flow-done flow-next flow-cleanup flow-panes flow-session-start flow-session-prompt flow-session-end flow-vibe-hook flow-store-link flow-lib"
 for s in $SCRIPTS; do
   [ -f "$SRC/$s" ] || { echo "  FAIL  precondition: $SRC/$s does not exist"; echo "        Expected RED while the scripts are not ported."; exit 1; }
 done
@@ -40,7 +40,7 @@ fresh() {
   git -C "$MAIN" remote add origin "$ORIGIN" && git -C "$MAIN" push -q origin main 2>/dev/null
   for s in $SCRIPTS; do cp "$SRC/$s" "$H/.agenticapps/bin/$s"; chmod 755 "$H/.agenticapps/bin/$s"; done
   for s in bd rex wt gh ps; do cp "$STUBS/$s" "$H/stubs/$s"; chmod 755 "$H/stubs/$s"; done
-  cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; cp "$STUBS/fakehost" "$H/stubs/opencode"; chmod 755 "$H/stubs/claude" "$H/stubs/codex" "$H/stubs/opencode"
+  cp "$STUBS/fakehost" "$H/stubs/claude"; cp "$STUBS/fakehost" "$H/stubs/codex"; cp "$STUBS/fakehost" "$H/stubs/opencode"; cp "$STUBS/fakehost" "$H/stubs/vibe"; chmod 755 "$H/stubs/claude" "$H/stubs/codex" "$H/stubs/opencode" "$H/stubs/vibe"
   # shellcheck disable=SC2016  # the stub expands these when it runs
   printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n' > "$H/stubs/docker"; chmod 755 "$H/stubs/docker"
   export HOME="$H" PATH="$H/stubs:$BASEPATH" FAKE_LOG="$H/log" FAKE_BD_DB="$H/bd.json" \
@@ -73,6 +73,8 @@ host_is claude; OUT="$(CODEX_THREAD_ID=x bash -c ". '$H/.agenticapps/bin/flow-li
 check "claude ancestor wins over CODEX_THREAD_ID" test "$OUT" = claude
 host_is /opt/homebrew/bin/opencode; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
 check "opencode ancestor wins over CLAUDECODE=1" test "$OUT" = opencode
+host_is vibe; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
+check "vibe ancestor wins over CLAUDECODE=1" test "$OUT" = vibe
 no_host; OUT="$(CLAUDECODE=1 bash -c ". '$H/.agenticapps/bin/flow-lib'; flow_host")"
 check "no agent ancestor: none" test -z "$OUT"
 host_is "/Applications/Raycast Agents.app/Contents/MacOS/Raycast Agents"
@@ -486,6 +488,57 @@ fresh m7; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C1
 run flow-start --new-session --model nosuch one
 DETAIL="$RC $OUT"; check "Orca refuses the model: its message, exit 1, no lock, worktree kept" test "$RC" -eq 1 -a -n "$(grep 'no agent' <<<"$OUT")" -a ! -f "$STATE/m7/one.json" -a -d "$H/worktrees/m7/one"
 unset FAKE_ORCA_FAIL ORCA_AGENT_SESSION_ID ORCA_PANE_KEY
+
+echo "VB. Vibe: flow-vibe-hook and its lock (flow-host-vibe)"
+# vibe_tree [agent] - the hook's shell below vibe-app-server and vibe, and that below agent.
+vibe_tree() { printf '9000 9001 sh\n9001 9002 /x/vibe-app-server\n9002 9003 /x/vibe\n9003 1 %s\n' "${1:-zsh}" > "$FAKE_PS"; }
+vh() { local e="$1" p="$2"; shift 2; OUT="$(printf '%s' "$p" | env "$@" "$H/.agenticapps/bin/flow-vibe-hook" "$e" 2>&1)"; RC=$?; }
+vlock() { mkdir -p "$STATE/$REPO"; jq -n --arg wt "$MAIN" --arg s "${1-V1}" --arg d "${2:-}" '{block:"block:V", host:"vibe", session:$s, token:"T1", epic:"e1", branch:"vx", worktree:$wt, database:$d}' > "$STATE/$REPO/vx.json"; }
+gone() { local i; for i in $(seq 1 40); do [ -e "$1" ] || return 0; sleep 0.1; done; return 1; }
+ctx() { jq -r '.hook_specific_output.additional_context' <<<"$OUT" 2>/dev/null; }
+fresh v1; epic e1 vx; vibe_tree; mailstub; export REX_BLOCK=block:V FAKE_NOTICE="$NOTICE"
+pl="{\"cwd\":\"$MAIN\",\"session_id\":\"V2\",\"source\":\"clear\"}"
+vlock V1 postgres://u@h/d; vh start "$pl"
+DETAIL="$OUT"; check "start: one JSON object with the epic" test "$RC" -eq 0 -a "$(jq -s length <<<"$OUT")" = 1 -a -n "$(ctx | grep 'Current change: `vx`')"
+check "start: the lock carries the new session" test "$(lock vx | jq -r .session)" = V2
+DETAIL="$(ctx)"; check "start without the variables: prefix rule for both" test -n "$(ctx | grep "BEADS_DIR=$H/.beads-stores/v1")" -a -n "$(ctx | grep 'DATABASE_URL=postgres://u@h/d')"
+check "start: mail of its own profile" test -n "$(grep 'profile=vibe-v1' "$FAKE_LOG")"
+vh start "$pl" BEADS_DIR="$H/.beads-stores/v1" DATABASE_URL=postgres://u@h/d
+DETAIL="$(ctx)"; check "start with them: said to be set, no prefix rule" test -n "$(ctx | grep 'BEADS_DIR is set')" -a -z "$(ctx | grep 'BEADS_DIR=\|DATABASE_URL')"
+vh start "$pl" BEADS_DIR=/other
+check "start with another store's BEADS_DIR: prefix rule" test -n "$(ctx | grep "BEADS_DIR=$H/.beads-stores/v1")"
+vh prompt "$pl"
+DETAIL="$OUT"; check "prompt: the notice as JSON" test "$(ctx)" = "$NOTICE"
+check "prompt: notes the lock's token for the block" test "$(cat "$STATE/.prompted/block:V")" = T1
+FAKE_NOTICE="" vh prompt "$pl"; check "prompt without a notice: nothing" test "$RC" -eq 0 -a -z "$OUT"
+for p in "not json" ""; do vh prompt "$p"; check "prompt: payload '$p': nothing, exit 0" test "$RC" -eq 0 -a -z "$OUT"; done
+for a in claude codex opencode vibe; do
+  vibe_tree "/x/$a"; rm -f "$STATE/.prompted/block:V"; vh start "${pl/V2/N1}"; o="$OUT"; vh prompt "$pl"; o="$o$OUT"; vh end "{\"cwd\":\"$MAIN\",\"session_id\":\"V2\",\"reason\":\"exit\"}"; sleep 0.5
+  DETAIL="$o"; check "below $a: silent, lock and note unchanged" test -z "$o$OUT" -a "$(lock vx | jq -r .session)" = V2 -a ! -e "$STATE/.prompted/block:V"
+done
+vibe_tree
+for w in clear other; do vh end "{\"cwd\":\"$MAIN\",\"session_id\":\"V2\",\"reason\":\"$w\"}"; sleep 0.5
+  check "end with reason $w: the lock stays" test -f "$STATE/v1/vx.json"; done
+printf '{"cwd":"%s","source":"startup","session_id":"C1"}' "$MAIN" | "$H/.agenticapps/bin/flow-session-start" --host codex >/dev/null 2>&1
+check "a reviewer's start leaves Vibe's lock" test "$(lock vx | jq -r .session)" = V2
+for s in V2 ""; do vlock "$s"; for h in codex claude; do
+  printf '{"cwd":"%s","reason":"other","session_id":"V2"}' "$MAIN" | "$H/.agenticapps/bin/flow-session-end" --host "$h"; done; sleep 0.5
+  check "a reviewer's end leaves it (session '$s')" test -f "$STATE/v1/vx.json"; done
+end='{"cwd":"'"$MAIN"'","session_id":"V2","reason":"exit"}'
+vlock V1; vh end "$end"; sleep 0.5; check "end of an older session: the lock stays" test -f "$STATE/v1/vx.json"
+vlock ""; vh end "$end"; check "end after --here (no session in the lock): released" gone "$STATE/v1/vx.json"
+vlock V2
+# As Vibe does: the hook in a process group of its own, killed when it returns.
+perl -e 'my $p = fork; if (!$p) { setpgrp(0, 0); open STDIN, "<", $ARGV[1]; exec $ARGV[0], "end" } waitpid $p, 0; kill "-KILL", $p' "$H/.agenticapps/bin/flow-vibe-hook" <(printf '%s' "$end")
+check "end: released although the hook's group is killed" gone "$STATE/v1/vx.json"
+rm -rf "$H/.beads-stores/v1"; vh start "$pl"; o="$OUT"; vh prompt "$pl"
+DETAIL="$o$OUT"; check "no store: nothing" test -z "$o$OUT"
+unset REX_BLOCK FAKE_NOTICE
+fresh v2; host_is vibe; epic e1 here; export REX_BLOCK=block:A; echo "session:A block:A shell" > "$FAKE_REX_PANES"
+run flow-start here
+DETAIL="$OUT"; check "--here from Vibe: workdir, no EnterWorktree" test -n "$(grep workdir <<<"$OUT")" -a -z "$(grep EnterWorktree <<<"$OUT")"
+check "--here from Vibe: lock with host and no session" test "$(lock here | jq -r '[.block,.host,.session]|join(" ")')" = "block:A vibe "
+unset REX_BLOCK
 
 echo "P. a plan: planned changes that wait on another are not offered"
 fresh p1; host_is claude; epic e1 first planned; epic e2 second planned

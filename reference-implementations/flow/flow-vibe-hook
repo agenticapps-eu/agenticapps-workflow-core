@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR source=flow-lib
+# flow-version: 1.0.0
+#
+# flow-vibe-hook <start|prompt|end> - runs the flow session hooks in Vibe (ADR-0042).
+#
+# Called by the plugin that bind-flow.sh installs in ~/.vibe/plugins. Hands the
+# payload on stdin to flow-session-<start|prompt|end> --host vibe and their text to
+# Vibe as JSON. Does nothing below another agent: the pane's id was inherited, and
+# the pane's lock is that agent's. Always exits 0.
+set -u
+. "$(dirname "$0")/flow-lib"
+case "${1:-}" in start | prompt | end) ;; *) exit 0 ;; esac
+command -v jq >/dev/null 2>&1 || exit 0
+input="$(cat 2>/dev/null || true)"
+
+pid=$$ n=0 agents=0
+while [ "$pid" -gt 1 ] && [ "$n" -lt 40 ]; do
+  read -r ppid comm < <(ps -o ppid=,comm= -p "$pid" 2>/dev/null) || break
+  case "${comm##*/}" in claude | codex | opencode | vibe) agents=$((agents + 1)) ;; esac
+  pid="$ppid" n=$((n + 1))
+done
+[ "$agents" -le 1 ] || exit 0
+
+# Vibe kills what a hook leaves in its process group.
+apart() { printf '%s' "$input" | perl -MPOSIX=setsid -e 'setsid(); exec @ARGV; exit 127' "$FLOW_BIN/flow-session-$1" --host vibe 2>/dev/null; }
+
+if [ "$1" = end ]; then
+  # Any other reason: a new session follows in the same Vibe and takes the lock over.
+  [ "$(jq -r '.reason // empty' <<<"$input" 2>/dev/null)" != exit ] || apart end >/dev/null
+  exit 0
+fi
+if [ "$1" = prompt ]; then
+  # flow-start waits for this note: the session has got a message.
+  lock="$(lock_of_block "$FLOW_BLOCK")"
+  if [ -n "$lock" ] && [ "$(jq -r .host "$lock" 2>/dev/null)" = vibe ]; then
+    mkdir -p "$FLOW_STATE/.prompted" && jq -r .token "$lock" > "$FLOW_STATE/.prompted/$FLOW_BLOCK"
+  fi
+fi
+out="$(apart "$1")"
+[ -z "$out" ] || jq -n --arg t "$out" '{hook_specific_output: {additional_context: $t}}'
+exit 0

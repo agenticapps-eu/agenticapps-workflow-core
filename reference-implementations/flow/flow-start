@@ -48,10 +48,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$arg" ] || { echo "usage: flow-start [--repo R] [--ticket ID] [--here|--new-session] <change-id | ticket-id>" >&2; exit 2; }
-case "$host" in "" | claude | codex | opencode) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
+case "$host" in "" | claude | codex | opencode | vibe) ;; *) echo "flow-start: unknown host $host" >&2; exit 2 ;; esac
 # Any other host found is treated as none.
 caller="$(flow_host)"
-case "$caller" in claude | codex | opencode) ;; *) caller="" ;; esac
+case "$caller" in claude | codex | opencode | vibe) ;; *) caller="" ;; esac
 host="${host:-$caller}"
 # The orchestrator a new session reports to: the agent in Orca that calls.
 orch=""; [ "$FLOW_TERM" = orca ] && [ -n "$caller" ] && orch="$FLOW_BLOCK"
@@ -257,7 +257,7 @@ if [ "$mode" = here ]; then
   echo "flow-start: $change is this session's change now (pane $label)."
   case "$host" in
     claude) echo "Next: EnterWorktree({path: \"$wtpath\"}), then work from epic $epic (flow-beads)." ;;
-    codex | opencode) echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
+    codex | opencode | vibe) echo "Next: run every command with workdir \"$wtpath\" (this session does not move), then work from epic $epic (flow-beads)."
             echo "bd needs BEADS_DIR=$store in front of every call." ;;
   esac
   [ -n "$dburl" ] && echo "DATABASE_URL for this change: $dburl (prefix the commands that need it)."

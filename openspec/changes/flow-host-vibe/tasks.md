@@ -1,6 +1,6 @@
 # Tasks: flow-host-vibe
 
-- [ ] 1.1 `flow-vibe-hook`, the session scripts and `flow_host` know `vibe`. Tests first.
+- [x] 1.1 `flow-vibe-hook`, the session scripts and `flow_host` know `vibe`. Tests first.
 - [ ] 1.2 `bind-flow.sh` installs, checks and removes the plugin; `install.sh --check`
       reports it. Tests first.
 - [ ] 1.3 `flow-start` starts Vibe in Orca and in Rex. Tests first.
