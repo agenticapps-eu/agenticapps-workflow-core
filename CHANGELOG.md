@@ -20,6 +20,12 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**A clean-up keeps a worktree while any session is open in it.** `flow-cleanup` removed
+the worktree of a merged change from under a session opened there without `flow-start`.
+It now asks Orca and Rex where their sessions are and keeps such a worktree until the
+last one has ended. When one of the two does not answer, nothing is removed. It also
+finds Rex when `rex` is not on PATH. Conformance impact for hosts: none.
+
 **Mistral Vibe can carry a flow change.** A Vibe session now sees its change's epic and
 takes and releases the lock. `flow-start --new-session --host vibe --model <id>` starts
 one in Rex and Orca with `BEADS_DIR` and the change's `DATABASE_URL`; `--model` is
