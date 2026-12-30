@@ -42,7 +42,8 @@ The flow hooks are the one exception (ADR-0034). They block nothing; they carry
 the epic, the lock and the database into a session. Claude Code and Codex get
 entries in their hook file. OpenCode has no hook file, so it gets one plugin,
 `~/.config/opencode/plugins/agenticapps-flow.js`, that calls the same scripts
-(ADR-0040). pi, omp and vibe have no flow hooks.
+(ADR-0040). Vibe gets one plugin directory, `~/.vibe/plugins/agenticapps-flow/`
+(ADR-0042). pi and omp have no flow hooks.
 
 ## The three places files live
 

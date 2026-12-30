@@ -4,7 +4,7 @@
 - [x] 1.2 `bind-flow.sh` installs, checks and removes the plugin; `install.sh --check`
       reports it. Tests first.
 - [x] 1.3 `flow-start` starts Vibe in Orca and in Rex. Tests first.
-- [ ] 1.4 ADR-0042, `docs/HOW-IT-FITS-TOGETHER.md`, `CHANGELOG.md`, versions.
+- [x] 1.4 ADR-0042, `docs/HOW-IT-FITS-TOGETHER.md`, `CHANGELOG.md`, versions.
 - [ ] 1.5 Real Vibe in a scratch HOME with the bound plugin and the stand-in model: epic
       in context, variables, lock taken and released, a reviewer below it; a commit refused
       while `openspec validate --all` is red and accepted after.
