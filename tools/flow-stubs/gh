@@ -8,7 +8,9 @@ branch="${3:-}" repo=""
 while [ $# -gt 0 ]; do [ "$1" != -R ] || repo="${2:-}"; shift; done
 up="$(git config remote.upstream.url)"
 [ -n "$repo" ] || [ "$(git config remote.upstream.gh-resolved)" != base ] || repo="$up"
-case "$repo" in "" | */*) ;; *) echo "expected the \"[HOST/]OWNER/REPO\" format, got \"$repo\"" >&2; exit 1 ;; esac
+# Only the two remotes exist; the URL of origin has to come without credentials.
+o="$(git config remote.origin.url | sed 's#//.*@#//#')"
+case "$repo" in "" | "$o" | "$up") ;; *) echo "expected the \"[HOST/]OWNER/REPO\" format, got \"$repo\"" >&2; exit 1 ;; esac
 pr="${FAKE_GH_PR:-}"; [ -z "$up" ] || [ "$repo" != "$up" ] || pr="${FAKE_GH_UPSTREAM_PR:-}"
 [ -n "$pr" ] || { printf '%s\n' "${FAKE_GH_ERR:-no pull requests found for branch \"$branch\"}" >&2; exit 1; }
 printf '%s\n' "$pr"

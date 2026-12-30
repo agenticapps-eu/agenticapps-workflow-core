@@ -23,6 +23,25 @@ I read and applied `the-pragmatic-programmer`’s mini rule set.
 - Missing `origin` fails closed; the documented SSH alias limitation is acceptable within the stated scope.
 - No blocking correctness, security, or PII issues found in the proposed design and spec delta.
 
+## Resolution
+
+The plan review has no finding to resolve.
+
+## Code and security review of the diff
+
+Reviewer: codex (gpt-6.1-sol), the first in the order, so gemini, vibe and opencode were
+not asked. Input: the whole diff without `openspec/`, 7828 bytes; left out were the
+files of this change under `openspec/`. It read both rule sets, `the-pragmatic-programmer` and
+`refactoring`. Verdict: REQUEST-CHANGES. One round; the repairs were not reviewed again.
+
+- MEDIUM, credentials in the URL of `origin` could show up in an error of `gh`: fixed.
+  `flow-done` removes them before it calls `gh`, which also keeps them out of the
+  process list. Test first.
+- LOW, the `gh` stub accepted any repository with a slash: fixed. It accepts only the
+  URLs of the two remotes, that of `origin` without credentials. Not taken over: a GitHub
+  URL as `origin` in the tests, because they push to it. The real `gh` was checked by hand
+  with `https`, `git@` and `ssh` URLs.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:131bad52bf9c559dfc85de00cf71973ea9a00627a8589d86e4352534e1ed0999

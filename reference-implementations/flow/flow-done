@@ -50,7 +50,8 @@ repo="${FLOW_REPO:-$(basename "$main")}"
 export BEADS_DIR="$FLOW_STORES/$repo"
 branch="$(git branch --show-current)"
 # gh would take another remote that is its base; an empty -R would let it, so gh refuses this text instead.
-origin="$(git remote get-url origin 2>/dev/null)"; origin="${origin:-origin has no URL}"
+# Credentials in the URL stay out of the process list and of gh's errors.
+origin="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://).*@#\1#')"; origin="${origin:-origin has no URL}"
 if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
   change="$FLOW_CHANGE" epic="$FLOW_EPIC"
 else

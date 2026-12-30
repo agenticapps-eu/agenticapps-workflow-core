@@ -738,6 +738,8 @@ printf '#!/bin/sh\n' > "$H/stubs/sleep"; chmod 755 "$H/stubs/sleep"
 OUT="$(cd "$d" && FLOW_DONE_DETACHED=1 FLOW_REPO=v1 FLOW_CHANGE=one FLOW_EPIC=e1 FLOW_MAIN="$MAIN" "$H/.agenticapps/bin/flow-done" --max-wait 1 2>&1)"; rm "$H/stubs/sleep"
 DETAIL="$OUT$(grep '^gh ' "$FAKE_LOG")"; check "the background process: both questions name origin" test "$(grep -c '^gh ' "$FAKE_LOG")" = 2 -a "$(grep '^gh ' "$FAKE_LOG" | grep -cF -- "-R $ORIGIN ")" = 2
 DETAIL="$OUT"; check "the background process: closed with origin's PR" test "$(jq -r '.[0].status' "$FAKE_BD_DB")" = closed -a -n "$(grep '#7 merged' <<<"$OUT")"
+git -C "$MAIN" config remote.origin.url "https://u:s/ecret@127.0.0.1:1/o/one.git"; : > "$FAKE_LOG"; CWD="$d" run flow-done
+DETAIL="$OUT"; check "credentials in the URL of origin: the PR is found, gh does not get them" test -n "$(grep '#7 merged' <<<"$OUT")" -a -z "$(grep 'gh .*ecret' "$FAKE_LOG")"
 unset FAKE_GH_PR; FAKE_GH_UPSTREAM_PR="$(pr 9 MERGED)"; echo "$before" > "$L"; rm -f "$R"; git -C "$MAIN" config --unset remote.origin.url
 CWD="$d" run flow-done; DETAIL="$OUT"; check "origin without a URL: GitHub not asked elsewhere, lock kept" test "$(held; echo $?)" = 0 -a -n "$(grep 'could not ask GitHub' <<<"$OUT")"
 unset FAKE_GH_UPSTREAM_PR
