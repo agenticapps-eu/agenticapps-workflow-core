@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**A plan review made by the skill is one the gate can verify.** `openspec-change-review`
+2.2.0 has the agent run `run-plan-review.sh` instead of writing `REVIEWS.md` by hand
+without a trailer, and says that the resolution goes above the trailer.
+`agentic-apps-workflow` 4.7.0 sends designs from `brainstorming` to the change directory
+and is shorter about unprefixed names and the two gates without a skill. No gate changes.
+Conformance impact for hosts: none.
+
 **Mistral Vibe can carry a flow change.** A Vibe session now sees its change's epic and
 takes and releases the lock. `flow-start --new-session --host vibe --model <id>` starts
 one in Rex and Orca with `BEADS_DIR` and the change's `DATABASE_URL`; `--model` is
