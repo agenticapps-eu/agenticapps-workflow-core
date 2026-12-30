@@ -10,8 +10,14 @@ One script, `flow-start`, about fifteen lines, plus tests and text.
 | Orca, from a plain shell | `agent launch --agent <host> --model <id>` |
 | Rex, or the command printed without Rex | `claude`, `codex` or `opencode` with `--model <id>` |
 
-All three hosts call the option `--model`. ADR-0039 measured `worker-start --model` with
-OpenCode; the other calls come from the help text of Orca and the hosts.
+All three hosts call the option `--model`. ADR-0039 saw `worker-start --model` accepted
+with OpenCode, with a free model; the other calls come from the help text of Orca and
+the hosts. No run here proves that a worker in Orca answers with the named model: this
+change starts no workers of its own. The run through the throwaway repository that
+follows `flow-host-vibe` has to show it, per model.
+
+The id stays one literal argument everywhere, also `opus[1m]` next to a file of a
+matching name.
 
 Vibe takes no model from Orca and needs its own `--model` in a terminal. `flow-host-vibe`
 builds that start. It finds the checked id in `$model` and adds its own start; nothing
@@ -43,4 +49,5 @@ Rejected:
 
 ## D4. `--here` with `--model` is refused
 
-The session exists and has its model. Ignoring the option would look like it worked.
+This includes a call without `--new-session` from an agent, which means `--here`. The
+message names `--new-session`. The session exists and has its model. Ignoring the option would look like it worked.

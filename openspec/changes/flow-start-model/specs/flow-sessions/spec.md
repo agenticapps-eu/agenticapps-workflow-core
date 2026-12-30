@@ -8,8 +8,10 @@ host. Without `--model`, `claude` and `codex` SHALL be started exactly as before
 note on the epic SHALL name the model that was given.
 
 The id SHALL begin with a letter or digit and hold only letters, digits and
-`. _ : / @ [ ] -`. Any other value, an empty one included, SHALL be refused with exit 2,
-and so SHALL `--model` when the session that runs `flow-start` takes the change itself.
+`. _ : / @ [ ] -`. Any other value, an empty or a missing one included, SHALL be refused with
+exit 2, and so SHALL `--model` when the session that runs `flow-start` takes the change
+itself, with `--here` or by default; that message SHALL name `--new-session`. The id
+SHALL reach Orca and the host unchanged as one argument.
 
 A new `opencode` session SHALL be started only with a model whose id begins with
 `opencode-go/deepseek`, `opencode-go/qwen`, `opencode-go/kimi` or `opencode-go/glm`.
@@ -46,18 +48,29 @@ refusals SHALL come before a worktree, an epic, a lock or a session is created.
 
 #### Scenario: A value that is no model id
 
-- **WHEN** `--model` is empty, begins with `-` or holds a space
+- **WHEN** the value of `--model` is missing, empty, begins with `-` or holds a space
 - **THEN** `flow-start` SHALL exit 2 and create no worktree
 
 #### Scenario: The session takes the change itself
 
-- **WHEN** `flow-start --here --model <id> <change>` runs
-- **THEN** it SHALL exit 2 and take no lock
+- **WHEN** an agent runs `flow-start --model <id> <change>`, with `--here` or without a mode
+- **THEN** it SHALL exit 2, name `--new-session` and create no worktree and no lock
 
 #### Scenario: Orca does not know the model
 
 - **WHEN** Orca refuses the start because of the model
-- **THEN** `flow-start` SHALL show Orca's message and end as after any failed start
+- **THEN** `flow-start` SHALL show Orca's message, remove its lock, keep the worktree and
+  exit 1
+
+#### Scenario: Without Rex
+
+- **WHEN** `flow-start --new-session --model <id> <change>` runs outside Orca without `rex`
+- **THEN** the printed command SHALL carry `--model <id>` and the note SHALL name it
+
+#### Scenario: A file name matches the id
+
+- **WHEN** `--model opus[1m]` is given in a directory with a file `opus1`
+- **THEN** the session SHALL be started with `opus[1m]`
 
 ## MODIFIED Requirements
 
@@ -108,7 +121,8 @@ inherit the caller's `CLAUDECODE`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`,
 
 #### Scenario: flow-start --new-session with OpenCode
 
-- **WHEN** `flow-start --new-session --host opencode --model <id> <change>` runs
+- **WHEN** `flow-start --new-session --host opencode --model <id> <change>` runs with an
+  allowed `<id>`, such as `opencode-go/qwen4-max`
 - **THEN** in Orca the session SHALL be started with `--agent opencode --model <id>`
 - **AND** in Rex the started command SHALL be `opencode <worktree> --model <id> --prompt <task>`
 
