@@ -14,7 +14,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/reference-implementations/flow"
 STUBS="$ROOT/tools/flow-stubs"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# A clean-up a script left behind may still write there.
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP" 2>/dev/null || { sleep 2; rm -rf "$TMP"; }' EXIT
 pass=0 fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1"; shift; for l in "$@"; do echo "        $l"; done; fail=$((fail + 1)); }
@@ -402,7 +403,7 @@ run flow-start --new-session five
 DETAIL="$OUT"; check "from a plain Orca shell: started without a report" has "$(cat "$FAKE_LOG")" "orca agent launch --agent claude"
 check "and the lock names no orchestrator" test "$(lock five | jq -r '.reports_to // "none"')" = none
 
-fresh o6; orca_env; host_is claude; epic e1 six; export ORCA_AGENT_SESSION_ID=C2
+fresh o6; orca_env; host_is claude; epic e1 six; export ORCA_AGENT_SESSION_ID=C2; echo "chat C2" > "$FAKE_ORCA_AGENTS"
 wt -C "$MAIN" switch --create six >/dev/null; d="$H/worktrees/o6/six"
 git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m w; git -C "$d" push -q origin six 2>/dev/null
 mkdir -p "$STATE/o6"; jq -n --arg wt "$d" '{block:"orca:C2", host:"claude", session:"S", token:"T", epic:"e1", branch:"six", worktree:$wt, reports_to:"orca:C1"}' > "$STATE/o6/six.json"
@@ -557,7 +558,7 @@ note() { jq -r '.[0].notes // ""' "$FAKE_BD_DB"; }
 rec_u() { mkdir -p "$STATE/u1/done"; jq -n --arg wt "$d" --arg r "$1" '{block:"orca:C2", epic:"e1", branch:"one", worktree:$wt, reports_to:$r, merged:false}' > "$R"; }
 detached() { rec_u "${1-orca:C1}"; : > "$FAKE_LOG"; (cd "$d" && FLOW_RETRY_S=0 FLOW_DONE_DETACHED=1 FLOW_REPO=u1 FLOW_CHANGE=one FLOW_EPIC=e1 FLOW_MAIN="$MAIN" \
   "$H/.agenticapps/bin/flow-done" --max-wait 0) >/dev/null 2>&1; RC=$?; SENT="$(grep 'orca agent send' "$FAKE_LOG")"; }
-fresh u1; orca_env; host_is claude; epic e1 one; kid k1 discovered
+fresh u1; orca_env; host_is claude; epic e1 one; kid k1 discovered; echo "chat C2" > "$FAKE_ORCA_AGENTS"
 wt -C "$MAIN" switch --create one >/dev/null; d="$H/worktrees/u1/one"; R="$STATE/u1/done/one.json"; git -C "$d" push -q origin one 2>/dev/null
 unset FAKE_GH_PR; export FAKE_GH_ERR="HTTP 401: Bad credentials"; detached
 DETAIL="$SENT"; check "gh fails at the end: the orchestrator is told" has "$SENT" "C1 flow: one (u1): .*not known.*e1.*done/one.log"
@@ -772,6 +773,193 @@ for i in 1 2 3 4 5 6 7 8; do put_lock w4 "s$i" "" orca:C1; done
 FLOW_MAX_SESSIONS=0008 run flow-start --new-session one; DETAIL="$OUT"; check "FLOW_MAX_SESSIONS=0008 is eight" test "$RC" = 3
 FLOW_MAX_SESSIONS=abc run flow-start --here one; DETAIL="$OUT"; check "--here does not read the limit" test "$RC" = 0
 unset ORCA_AGENT_SESSION_ID
+
+echo "X. the worktree of a merged change goes by itself (flow-cleanup-after-merge)"
+# merged <change> <block> [head] - a pushed worktree with a merged done record; $d is its path.
+merged() {
+  wt -C "$MAIN" switch --create "$1" >/dev/null; d="$H/worktrees/$REPO/$1"; mkdir -p "$STATE/$REPO/done"
+  git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m w; git -C "$d" push -q origin "$1" 2>/dev/null
+  jq -n --arg wt "$d" --arg m "$MAIN" --arg b "$2" --arg c "$1" --arg h "${3:-}" \
+    '{block:$b, epic:"e9", branch:$c, worktree:$wt, main:$m, merged:true} + (if $h == "" then {} else {head:$h} end)' > "$STATE/$REPO/done/$1.json"
+}
+there() { [ -d "$H/worktrees/$REPO/$1" ] && [ -f "$STATE/$REPO/done/$1.json" ]; }
+gone() { [ ! -e "$H/worktrees/$REPO/$1" ] && [ ! -e "$STATE/$REPO/done/$1.json" ]; }
+soon_gone() { local i; for i in $(seq 100); do ! gone "$1" || return 0; sleep 0.1; done; return 1; }
+commit() { git -C "$d" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$1"; }
+export FLOW_SWEEP_S=1
+
+fresh x1; orca_env; host_is claude; epic e1 one; epic e2 two; export ORCA_AGENT_SESSION_ID=C1
+printf 'chat C1\nchat C2\n' > "$FAKE_ORCA_AGENTS"
+merged open orca:C2; merged own orca:C1; merged dirty orca:C8; : > "$d/new"; merged ahead orca:C8; commit more; merged old orca:C9
+run flow-start --new-session one
+DETAIL="$OUT"; check "a new session in Orca: exit 0" test "$RC" = 0
+check "a new session in Orca: the worktree of a session that is gone goes" soon_gone old
+check "the worktree of an open session stays" there open
+check "the caller's own stays while its session is open" there own
+check "uncommitted work stays" there dirty
+check "unpushed work stays" there ahead
+check "the new session's worktree stays" test -d "$H/worktrees/x1/one"
+unset ORCA_AGENT_SESSION_ID; : > "$FAKE_ORCA_AGENTS"; FAKE_ORCA_DOWN=1 run flow-cleanup --gone
+DETAIL="$OUT"; check "Orca does not answer: the worktree stays" there open
+merged old2 orca:C9; no_host; rm "$STATE/x1/one.json"; run flow-start --new-session two
+DETAIL="$OUT"; check "a new session in Rex: the same" soon_gone old2
+
+fresh x2; orca_env; host_is claude; epic e1 one; export ORCA_AGENT_SESSION_ID=C2; printf 'chat C1\nchat C2\n' > "$FAKE_ORCA_AGENTS"
+export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+merged one orca:C2; mv "$STATE/x2/done/one.json" "$STATE/x2/one.json"
+CWD="$d" run flow-done; sleep 2.5
+DETAIL="$OUT"; check "flow-done after the merge: the worktree stays while the session is open" there one
+check "the record has the pushed commit" test "$(jq -r .head "$STATE/x2/done/one.json")" = "$(git -C "$d" rev-parse HEAD)"
+echo "chat C1" > "$FAKE_ORCA_AGENTS"
+check "the session is closed: the worktree goes, without a flow-start" soon_gone one
+check "the clean-up is in the log of the change" grep -q "removing" "$STATE/x2/done/one.log"
+printf 'chat C1\nchat C2\n' > "$FAKE_ORCA_AGENTS"; epic e2 two; merged two orca:C2
+jq '. + {merged:false, epic:"e2", reports_to:"orca:C1"}' "$STATE/x2/done/two.json" > "$H/t" && mv "$H/t" "$STATE/x2/done/two.json"
+(cd "$d" && FLOW_RETRY_S=0 FLOW_DONE_DETACHED=1 FLOW_REPO=x2 FLOW_CHANGE=two FLOW_EPIC=e2 FLOW_MAIN="$MAIN" "$H/.agenticapps/bin/flow-done" --max-wait 0) >/dev/null 2>&1
+check "the merge comes in the background: the orchestrator is told" has "$(cat "$FAKE_LOG")" "orca agent send orca_session_id:C1 flow: two"
+sleep 1.5; check "the merge comes in the background: the worktree stays while the session is open" there two
+echo "chat C1" > "$FAKE_ORCA_AGENTS"; check "and goes once it is closed" soon_gone two
+FAKE_GH_PR='{"number":7,"state":"CLOSED","mergeCommit":null,"autoMergeRequest":null,"url":"u"}'
+epic e3 three; merged three orca:C9; jq '.epic = "e3"' "$STATE/x2/done/three.json" > "$STATE/x2/three.json"; rm "$STATE/x2/done/three.json"
+CWD="$d" run flow-done; sleep 1.5; check "not merged: the worktree stays" there three
+unset FAKE_GH_PR ORCA_AGENT_SESSION_ID
+
+fresh x3; orca_env; echo "chat C2" > "$FAKE_ORCA_AGENTS"
+xse() { printf '{"cwd":"%s","reason":"%s","session_id":"S2"}' "$MAIN" "$1" | ORCA_AGENT_SESSION_ID=C2 "$H/.agenticapps/bin/flow-session-end" --host claude; }
+merged own orca:C2; merged old orca:C9; put_lock x3 held orca:C2
+xse clear; sleep 1; check "SessionEnd with reason clear in an Orca chat: nothing goes" there old
+t0=$(date +%s); xse other; t1=$(date +%s)
+check "SessionEnd in an Orca chat returns at once" test $((t1 - t0)) -le 2
+check "SessionEnd in an Orca chat: the worktree of another session that is gone goes" soon_gone old
+sleep 1; check "its own stays while Orca lists the chat" there own
+check "and its lock too" test -f "$STATE/x3/held.json"
+: > "$FAKE_ORCA_AGENTS"; check "the chat was being closed: its own goes too" soon_gone own
+
+fresh x4; orca_env; host_is claude; epic e1 one; epic e2 two; export ORCA_AGENT_SESSION_ID=C1; echo "chat C1" > "$FAKE_ORCA_AGENTS"
+export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+for how in 'echo broken; echo broken >&2; exit 1' 'exec sleep 20'; do
+  printf '#!/bin/sh\necho called >> "$HOME/called"\n%s\n' "$how" > "$H/.agenticapps/bin/flow-cleanup"; rm -f "$H/called"
+  t0=$(date +%s); run flow-start --new-session one; t1=$(date +%s)
+  DETAIL="$OUT"; check "clean-up: $how: flow-start goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 15 -a -z "$(grep broken <<<"$OUT")"
+  for _ in $(seq 50); do [ ! -e "$H/called" ] || break; sleep 0.1; done
+  check "and had started it" test -s "$H/called"; rm -f "$STATE/x4/one.json" "$H/called"
+  rm -rf "$STATE/.finished"; t0=$(date +%s); run flow-start --here one; t1=$(date +%s)
+  DETAIL="$OUT"; check "clean-up: $how: flow-start --here goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 15 -a -n "$(grep 'Next:' <<<"$OUT")"
+  for _ in $(seq 50); do [ ! -e "$H/called" ] || break; sleep 0.1; done; rm -f "$STATE/x4/one.json" "$H/called"
+  [ -d "$H/worktrees/x4/two" ] || merged two orca:C1
+  t0=$(date +%s); CWD="$H/worktrees/x4/two" run flow-done; t1=$(date +%s)
+  DETAIL="$OUT"; check "clean-up: $how: flow-done goes on" test "$RC" = 0 -a $((t1 - t0)) -lt 15 -a -z "$(grep broken <<<"$OUT")"
+  for _ in $(seq 50); do [ ! -e "$H/called" ] || break; sleep 0.1; done
+  check "and had started it too" test -s "$H/called"
+done
+unset FAKE_GH_PR ORCA_AGENT_SESSION_ID
+
+fresh x5; orca_env; echo "chat C1" > "$FAKE_ORCA_AGENTS"; host_is claude
+merged none ""; run flow-cleanup --gone; check "--gone: a record without a session stays" there none
+rm "$STATE/x5/done/none.json"
+merged pruned orca:C9; h="$(git -C "$d" rev-parse HEAD)"; merged pruned2 orca:C9
+for b in pruned pruned2; do git -C "$MAIN" update-ref -d "refs/remotes/origin/$b"; done
+run flow-cleanup --gone; DETAIL="$OUT"; check "no remote branch and no recorded commit: it stays" there pruned2
+jq --arg h "$h" '.head = $h' "$STATE/x5/done/pruned.json" > "$H/t" && mv "$H/t" "$STATE/x5/done/pruned.json"
+d="$H/worktrees/x5/pruned"; commit more; run flow-cleanup --gone
+DETAIL="$OUT"; check "no remote branch, a commit after the recorded one: it stays" there pruned
+git -C "$d" reset -q --hard "$h"; run flow-cleanup --gone
+DETAIL="$OUT"; check "no remote branch, the recorded commit: it goes" gone pruned
+merged broken orca:C9; mv "$d/.git" "$H/dotgit"; run flow-cleanup --gone
+DETAIL="$OUT"; check "the state cannot be read: it stays" there broken
+mv "$H/dotgit" "$d/.git"; jq -n --arg wt "$d" '{block:"orca:C1", branch:"broken", worktree:$wt}' > "$STATE/x5/again.json"; run flow-cleanup
+DETAIL="$OUT"; check "a lock names the worktree: it stays" there broken
+rm "$STATE/x5/again.json"; mv "$H/stubs/wt" "$H/wt.ok"; printf '#!/bin/sh\nexit 1\n' > "$H/stubs/wt"; chmod 755 "$H/stubs/wt"; run flow-cleanup --gone
+DETAIL="$OUT"; check "wt fails: worktree and record stay, said so" test -d "$d" -a -f "$STATE/x5/done/broken.json" -a -n "$(grep 'could not remove' <<<"$OUT")"
+mv "$H/wt.ok" "$H/stubs/wt"; run flow-cleanup --gone; DETAIL="$OUT"; check "the next pass removes it" gone broken
+merged busy orca:C9; epic e1 busy; cp "$H/stubs/docker" "$H/docker.ok"
+printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\n"%s" --new-session busy > "%s" 2>&1; echo "rc $?" >> "%s"\n' "$H/.agenticapps/bin/flow-start" "$H/taken" "$H/taken" > "$H/stubs/docker"
+(cd "$MAIN" && "$H/.agenticapps/bin/flow-cleanup" --gone) >/dev/null 2>&1; DETAIL="$(cat "$H/taken")"
+check "taken up while it is removed: refused, said so, no lock" test -n "$(grep 'rc 1' "$H/taken")" -a -n "$(grep 'run flow-start again' "$H/taken")" -a ! -e "$STATE/x5/busy.json"
+check "and the removal is finished" gone busy; check "the mutex is free again" test ! -e "$STATE/x5/.mutex"
+printf '#!/bin/sh\nexec sleep 30\n' > "$H/stubs/docker"; merged hang orca:C9; t0=$(date +%s); FLOW_CLEAN_S=1 run flow-cleanup --gone; t1=$(date +%s)
+DETAIL="$((t1 - t0)) s $OUT"; check "docker hangs: given up in time, the worktree goes" test ! -d "$d" -a $((t1 - t0)) -lt 15
+cp "$H/docker.ok" "$H/stubs/docker"
+merged marked orca:C9; jq --argjson n "$(date +%s)" '.removing = $n' "$STATE/x5/done/marked.json" > "$H/t"; cp "$H/t" "$STATE/x5/done/marked.json"; run flow-cleanup --gone
+check "another clean-up is at it: left to it" there marked
+jq '.removing = 1' "$H/t" > "$STATE/x5/done/marked.json"; run flow-cleanup --gone; DETAIL="$OUT"; check "a mark of ten minutes ago counts no more" gone marked
+merged busy orca:C9
+# flow-panes is asked a second time under the mutex: the worktree goes there
+printf '#!/bin/sh\n[ -e "$HOME/asked" ] && git -C "%s" worktree remove --force "%s"\n: > "$HOME/asked"\n' "$MAIN" "$d" > "$H/.agenticapps/bin/flow-panes"; run flow-start --new-session busy
+DETAIL="$OUT"; check "flow-start finds the worktree gone under the mutex: exit 1, no lock, said so" test "$RC" = 1 -a ! -e "$STATE/x5/busy.json" -a -n "$(grep 'run flow-start again' <<<"$OUT")"
+cp "$SRC/flow-panes" "$H/.agenticapps/bin/flow-panes"
+rm "$STATE/x5/done/busy.json"
+merged late orca:C1; t0=$(date +%s); run flow-cleanup --wait 0; t1=$(date +%s)
+DETAIL="$OUT"; check "--wait ends when the time is over" test "$RC" = 0 -a $((t1 - t0)) -lt 5 -a -d "$d"
+run flow-cleanup --wait x; check "--wait needs minutes" test "$RC" = 2
+rm "$H/stubs/rex"; printf '#!/bin/sh\necho "{\\"sessions\\":[]}"\n[ -e "%s" ] || cp "%s" "%s"\n' "$STATE/x5/done/new.json" "$H/new.json" "$STATE/x5/done/new.json" > "$H/stubs/rex"; chmod 755 "$H/stubs/rex"
+merged new block:N; mv "$STATE/x5/done/new.json" "$H/new.json"; merged other block:O; run flow-cleanup --gone
+DETAIL="$OUT"; check "a record written while the terminals are asked stays" there new
+rm "$STATE/x5/done/new.json"; merged two block:O; jq '.block = "block:N"' "$STATE/x5/done/two.json" > "$H/new.json"
+printf '#!/bin/sh\necho "{\\"sessions\\":[]}"\ncp "%s" "%s"\n' "$H/new.json" "$STATE/x5/done/two.json" > "$H/stubs/rex"; run flow-cleanup --gone
+DETAIL="$OUT"; check "a record replaced while the terminals are asked stays" there two
+rm "$STATE/x5/done/two.json"; merged held block:O; jq -n --arg wt "$d" '{block:"block:N", worktree:$wt}' > "$H/new.json"; : > "$FAKE_LOG"
+printf '#!/bin/sh\necho "{\\"sessions\\":[]}"\ncp "%s" "%s"\n' "$H/new.json" "$STATE/x5/held.json" > "$H/stubs/rex"; run flow-cleanup --gone
+DETAIL="$OUT"; check "taken up while the terminals are asked: it stays, its containers run on" test -d "$d" -a -z "$(grep 'compose down' "$FAKE_LOG")"
+fresh x6; orca_env; echo "chat C1" > "$FAKE_ORCA_AGENTS"; host_is claude; D="$STATE/x6/done"
+with() { local f="$1"; shift; jq "$@" "$f" > "$H/t" && cp "$H/t" "$f"; }
+merged fg orca:C9; run flow-cleanup --gone
+DETAIL="$OUT"; check "the worktree is gone when wt returns: nothing removes it later" test ! -e "$d" -a -z "$(grep 'could not' <<<"$OUT")"
+merged slow orca:C9; epic e1 slow; with "$D/slow.json" --argjson p "$$" --argjson n "$(($(date +%s) - 700))" '. + {removing:$n, remover:$p}'; run flow-cleanup --gone
+DETAIL="$OUT"; check "an old mark of a clean-up that still runs counts: left to it" there slow
+run flow-start --new-session slow; DETAIL="$OUT"; check "and flow-start is refused" test "$RC" = 1 -a ! -e "$STATE/x6/slow.json"
+with "$D/slow.json" '.remover = 99999999'; run flow-cleanup --gone; DETAIL="$OUT"; check "an old mark of a dead one does not" gone slow
+merged moved orca:C9; git -C "$d" switch -q -c elsewhere; git -C "$MAIN" worktree add -q "$H/worktrees/x6/v" moved; run flow-cleanup --gone
+DETAIL="$OUT"; check "another branch is checked out in it: it stays, and so does the worktree that has the branch now" test -d "$d" -a -d "$H/worktrees/x6/v"
+git -C "$d" switch -q --detach; run flow-cleanup --gone; DETAIL="$OUT"; check "detached HEAD: it stays" there moved
+rm "$D/moved.json"
+
+printf 'x6:\n  db_service: db\n' | repos_yaml; url=postgres://postgres@127.0.0.1:5432/x6_a_b
+merged a-b orca:C9; with "$D/a-b.json" --arg u "$url" '.database = $u'; put_lock x6 a_b orca:C1; with "$STATE/x6/a_b.json" --arg u "$url" '.database = $u'
+: > "$FAKE_LOG"; run flow-cleanup --gone
+DETAIL="$OUT"; check "another change has the same database: the worktree goes, the database stays" test ! -e "$d" -a ! -e "$D/a-b.json" -a -z "$(grep dropdb "$FAKE_LOG")"
+rm "$STATE/x6/a_b.json"; merged a-c orca:C9; with "$D/a-c.json" --arg u "$url" '.database = $u'
+cp "$H/stubs/docker" "$H/docker.ok"; printf '#!/bin/sh\necho "docker $*" >> "$FAKE_LOG"\ncase "$*" in *dropdb*) exit 1 ;; esac\n' > "$H/stubs/docker"; run flow-cleanup --gone
+DETAIL="$OUT"; check "the database cannot be dropped: the record stays for the next time" test ! -e "$d" -a -f "$D/a-c.json" -a "$(jq .removing "$D/a-c.json")" = null
+cp "$H/docker.ok" "$H/stubs/docker"; : > "$FAKE_LOG"; run flow-cleanup --gone
+DETAIL="$OUT"; check "and then it goes" test ! -e "$D/a-c.json" -a -n "$(grep 'dropdb -U postgres --if-exists x6_a_b' "$FAKE_LOG")"
+merged a-b2 orca:C9; with "$D/a-b2.json" --arg u "$url" --argjson n "$(date +%s)" '. + {database:$u, removing:$n}'; epic e2 a_b; : > "$FAKE_LOG"; run flow-start --new-session a_b
+DETAIL="$OUT"; check "flow-start: its database is being dropped for another change: refused before anything is created in it" test "$RC" = 1 -a ! -e "$STATE/x6/a_b.json" -a -z "$(grep 'createdb' "$FAKE_LOG")"
+rm "$D/a-b2.json"
+
+M="$STATE/x6/.mutex"; mutex_of() { rm -f "$M/pid"; mkdir -p "$M"; echo "$1" > "$M/pid"; touch -t "$(date -v-"${2:-0}"M +%Y%m%d%H%M.%S 2>/dev/null || date -d "-${2:-0} min" +%Y%m%d%H%M.%S)" "$M"; }
+export FLOW_MUTEX_TRIES=3; merged mx orca:C9
+mutex_of $$ 3; run flow-cleanup --gone; DETAIL="$OUT"; check "the mutex of a process that lives is not taken over after a minute" test -d "$d" -a "$(cat "$M/pid")" = $$
+mutex_of $$ 11; run flow-cleanup --gone; DETAIL="$OUT"; check "but after ten" gone mx
+merged mx orca:C9; mutex_of 99999999 3; run flow-cleanup --gone; DETAIL="$OUT"; check "that of a dead one after a minute" gone mx
+check "and it is free again" test ! -e "$M"
+epic e3 lost; printf '#!/bin/sh\ncase "$1" in ps) echo 1 > "%s/pid" ;; esac\n' "$M" > "$H/stubs/docker"; run flow-start --new-session lost
+DETAIL="$OUT"; check "flow-start lost its mutex on the way: exit 1, no lock, the other's mutex stays" test "$RC" = 1 -a ! -e "$STATE/x6/lost.json" -a -d "$M"
+rm -f "$M/pid"; rmdir "$M"; cp "$H/docker.ok" "$H/stubs/docker"
+real="$(command -v git)"; git_is() { printf '#!/bin/sh\ncase "$*" in *"status --porcelain"*) %s ;; esac\nexec "%s" "$@"\n' "$1" "$real" > "$H/stubs/git"; chmod 755 "$H/stubs/git"; }
+merged mx orca:C9; git_is "echo 1 > '$M/pid'"; run flow-cleanup --gone; rm -f "$M/pid"; rmdir "$M"
+DETAIL="$OUT"; check "flow-cleanup lost its mutex on the way: nothing goes" there mx
+git_is 'exec sleep 30'; t0=$(date +%s); FLOW_GIT_S=1 run flow-cleanup --gone; t1=$(date +%s)
+DETAIL="$((t1 - t0)) s $OUT"; check "git hangs: given up in time, it stays, the mutex is free" test -d "$d" -a $((t1 - t0)) -lt 15 -a ! -e "$M"
+rm "$H/stubs/git"
+: > "$STATE/x6/bad.json"; run flow-cleanup --gone; DETAIL="$OUT"; check "a lock that cannot be read: it stays" there mx
+rm "$STATE/x6/bad.json"; for bad in '{"kind":"chat"}' '{"kind":"chat","orcaSessionId":""}'; do
+  printf '#!/bin/sh\ncase "$1" in agent) echo %s ;; *) echo %s ;; esac\n' "'{\"ok\":true,\"result\":{\"agents\":[$bad]}}'" "'{\"ok\":true,\"result\":{\"terminals\":[]}}'" > "$H/stubs/orca"
+  run flow-cleanup --gone; DETAIL="$OUT"; check "Orca names a chat without its id ($bad): it stays" there mx
+done
+printf '#!/bin/sh\ncase "$1" in agent) echo %s ;; *) echo %s ;; esac\n' "'{\"ok\":true,\"result\":{\"agents\":[],\"truncated\":true}}'" "'{\"ok\":true,\"result\":{\"terminals\":[]}}'" > "$H/stubs/orca"
+run flow-cleanup --gone; DETAIL="$OUT"; check "Orca's list is cut short: it stays" there mx
+cp "$STUBS/orca" "$H/stubs/orca"; cp "$H/stubs/wt" "$H/wt.ok"
+printf '#!/bin/sh\njq ".note = 1" "%s" > "$HOME/t2" && cp "$HOME/t2" "%s"; exit 1\n' "$D/mx.json" "$D/mx.json" > "$H/stubs/wt"; run flow-cleanup --gone
+DETAIL="$OUT $(cat "$D/mx.json")"; check "wt fails: only the mark goes from the record, not what was written since" test "$(jq -c '[.note, .removing, .remover]' "$D/mx.json")" = '[1,null,null]'
+cp "$H/wt.ok" "$H/stubs/wt"; epic e4 mx; cp "$D/mx.json" "$H/mx"; echo '{' > "$D/mx.json"; run flow-start --new-session mx
+DETAIL="$OUT"; check "flow-start cannot read the record: refused, names it" test "$RC" = 1 -a ! -e "$STATE/x6/mx.json" -a -n "$(grep "$D/mx.json" <<<"$OUT")"
+jq '. + {merged:false, epic:"e4"}' "$H/mx" > "$STATE/x6/mx.json"; rm "$D/mx.json"; mutex_of $$
+export FAKE_GH_PR='{"number":7,"state":"MERGED","mergeCommit":{"oid":"abcdef1234"},"autoMergeRequest":null,"url":"u"}'
+CWD="$d" run flow-done; DETAIL="$OUT"; check "flow-done without the mutex: exit 1, nothing released or recorded" test "$RC" = 1 -a -f "$STATE/x6/mx.json" -a ! -e "$D/mx.json"
+rm -f "$M/pid"; rmdir "$M"; CWD="$d" run flow-done; DETAIL="$OUT"; check "and then it records the merge" test "$RC" = 0 -a ! -e "$STATE/x6/mx.json" -a "$(jq .merged "$D/mx.json" 2>/dev/null || echo true)" = true -a ! -e "$M"
+unset FAKE_GH_PR FLOW_MUTEX_TRIES
+unset FLOW_SWEEP_S
 
 echo
 echo "flow-scripts: $pass passed, $fail failed"

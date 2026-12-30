@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.0
+# flow-version: 1.2.0
 #
 # flow-session-end --host <claude|codex> — SessionEnd hook for flow.
 #
@@ -15,7 +15,9 @@
 #
 # An Orca chat outlives its process: Orca stops an idle one and resumes it on the
 # next message. Its end releases nothing; the lock goes when Orca no longer lists
-# the chat (flow-next) or with flow-done.
+# the chat (flow-next) or with flow-done. It only starts flow-cleanup for the
+# merged changes of sessions that are gone, for five minutes: a chat being closed
+# may still be listed now.
 #
 # The worker takes the repo's mutex and releases the lock only if its token is
 # still the one this hook saw, so a change taken up again since is left alone.
@@ -73,7 +75,10 @@ reason="$(printf '%s' "$input" | jq -r '.reason // empty' 2>/dev/null)"
 sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)"
 
 token=""
-case "$FLOW_BLOCK" in orca:pane:*) ;; orca:*) exit 0 ;; esac
+case "$FLOW_BLOCK" in
+  orca:pane:*) ;;
+  orca:*) (cd / && detach "$FLOW_BIN/flow-cleanup" --wait 5 >/dev/null 2>&1); exit 0 ;;
+esac
 lock="$(lock_of_block "$FLOW_BLOCK")"
 if [ -n "$lock" ]; then
   lsession="$(jq -r '.session // empty' "$lock" 2>/dev/null)"
