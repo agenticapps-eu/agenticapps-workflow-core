@@ -20,6 +20,15 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Mistral Vibe can carry a flow change.** A Vibe session now sees its change's epic and
+takes and releases the lock. `flow-start --new-session --host vibe --model <id>` starts
+one in Rex and Orca with `BEADS_DIR` and the change's `DATABASE_URL`; `--model` is
+required. In Orca it gives the task only once Vibe's session is open and fails when Vibe
+does not take it up, for example without a sign-in. Only an orchestrator can start it
+there, not a worker. It works through one plugin directory that `install.sh` puts into
+`~/.vibe/plugins/`. Claude Code, Codex and OpenCode are unchanged. Conformance impact
+for hosts: none.
+
 **Core carries no copies of the OpenSpec commands and skills.** `/opsx:*` and the
 `openspec-*` skills resolve from the machine, as `project-onboarding` already
 requires of every repository. Conformance impact for hosts: none.

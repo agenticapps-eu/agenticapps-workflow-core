@@ -24,6 +24,22 @@ Read `the-pragmatic-programmer`’s mini rule set.
 - **Worker refusal is broader than its rationale.** The normative requirement rejects any worker starting Vibe, including in Rex, although the stated limitation concerns Orca’s `--terminal`. Scope the refusal to Orca and add a Rex-worker scenario.
 - **The central worker behavior remains unverified.** The design records that later messages were not executed as tasks, then relies on task wording to fix orchestrator replies. Require a signed-in end-to-end acceptance scenario proving task execution, reply handling, commit approval, and lock release before declaring the integration complete.
 
+## Handling
+
+One reviewer of another vendor, Codex, as the rule of 2026-12-30 asks. It reviewed three
+versions of the plan; the section above is the last. Gemini did not run: "Individual quota
+reached". OpenCode did not run: it timed out, its weekly OpenCode Go limit is used up.
+
+- Taken over: the lock's token is checked before the task is given and before the start
+  counts as done; the block has to be the terminal's; the refusal of a worker is limited
+  to Orca; symlinks inside the plugin directory; the wait for a task on the command line;
+  the screen of the terminal is not printed.
+- Not taken over: a note tied to the delivery itself. Vibe's hook does not say which
+  message it runs for, and the terminal is new, so only somebody typing there within
+  milliseconds could mislead it.
+- Not taken over: a signed-in run before the installation. The plan puts it after the
+  installation, and the PR says that it is open.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:58801253aeacd784367672ca91d6b42c4dc8427b7b91817e5cbc6e5b1da74278
