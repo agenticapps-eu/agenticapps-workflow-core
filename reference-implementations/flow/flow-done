@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.3
+# flow-version: 1.2.0
 #
 # flow-done — the last step of a change in a flow session.
 #
@@ -18,7 +18,9 @@
 #   3. merged PR: closes the epic with the PR and its squash commit, or says why
 #      it stays open. Open PR: a background process waits for the merge (default
 #      up to 180 minutes; --no-wait skips it) and then does the same;
-#      A session with an orchestrator (Orca) has the merge sent there too;
+#      A session with an orchestrator (Orca) has the merge sent there too. After the
+#      merge flow-cleanup waits up to 180 minutes for this session to end and then
+#      removes the worktree;
 #   4. prints the ready epics and tells the session to offer /clear (next change)
 #      or /compact (stay on this one).
 # The change is the branch's: the lock with this branch, then the done record,
@@ -35,7 +37,7 @@ while [ $# -gt 0 ]; do
     --blocked) blocked=1; shift ;;
     --max-wait) wait_min="$2"; shift 2 ;;
     --change) want="${2:-}"; shift 2 ;;
-    -h | --help) sed -n '4,28p' "$0"; exit 0 ;;
+    -h | --help) sed -n '4,30p' "$0"; exit 0 ;;
     *) echo "flow-done: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -110,9 +112,10 @@ if [ "${FLOW_DONE_DETACHED:-0}" = 1 ]; then
 fi
 
 # 1. Nothing may be left behind.
+head="$(git rev-parse HEAD)"
 dirty="$(git status --porcelain)"
 git fetch -q origin "$branch" 2>/dev/null || true
-unpushed="$(git log --oneline "origin/$branch..HEAD" 2>/dev/null || git log --oneline -5)"
+unpushed="$(git log --oneline "origin/$branch..$head" 2>/dev/null || git log --oneline -5)"
 if [ -n "$dirty" ] || [ -n "$unpushed" ]; then
   bd note "$epic" "flow-done refused $(date -u +%FT%TZ): uncommitted ($(printf '%s' "$dirty" | grep -c .) files) or unpushed ($(printf '%s' "$unpushed" | grep -c .) commits) work in $wtpath. Commit and push, then run flow-done again." >/dev/null
   [ "${FLOW_DONE_DETACHED:-0}" != 1 ] || tell_orchestrator "flow: $change ($repo) could not be closed: $wtpath has work that is not pushed. Its epic $epic stays open; ask the user."
@@ -148,15 +151,17 @@ fi
 # Release the lock, record the change as done (merged once GitHub merged it).
 if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
   mkdir -p "$(dirname "$record")"
+  flow_mutex "$repo" || { echo "flow-done: could not take the $repo flow mutex; run flow-done again. Nothing was released." >&2; exit 1; }
   # The lock, else the record of an earlier run on this branch, else a new one.
   from="$lock"; [ -f "$lock" ] || from="$record"
   if [ -f "$lock" ] || { was="$(jq -r '.branch // empty' "$record" 2>/dev/null)" && [ "$was" = "$branch" ]; }; then
-    jq --arg main "$main" '. + {main:$main, merged:false}' "$from" > "$record.tmp"
-  else jq -n --arg wt "$wtpath" --arg branch "$branch" --arg main "$main" --arg block "$FLOW_BLOCK" --arg epic "$epic" \
-    '{worktree:$wt, branch:$branch, main:$main, block:$block, epic:$epic, database:"", merged:false}' > "$record.tmp"; fi
+    jq --arg main "$main" --arg head "$head" '. + {main:$main, head:$head, merged:false}' "$from" > "$record.$$"
+  else jq -n --arg wt "$wtpath" --arg branch "$branch" --arg main "$main" --arg block "$FLOW_BLOCK" --arg epic "$epic" --arg head "$head" \
+    '{worktree:$wt, branch:$branch, main:$main, block:$block, epic:$epic, head:$head, database:"", merged:false}' > "$record.$$"; fi
   # shellcheck disable=SC2181  # the exit code of whichever jq ran
-  if [ $? != 0 ] || ! mv "$record.tmp" "$record"; then rm -f "$record.tmp"; echo "flow-done: could not write $record; run flow-done again. Nothing was released." >&2; exit 1; fi
+  if [ $? != 0 ] || ! flow_held "$repo" || ! mv "$record.$$" "$record"; then rm -f "$record.$$"; flow_unmutex "$repo"; echo "flow-done: could not write $record; run flow-done again. Nothing was released." >&2; exit 1; fi
   rm -f "$lock"
+  flow_unmutex "$repo"
 fi
 
 # 3. The merge.
@@ -171,7 +176,7 @@ if [ "$state" = OPEN ] && [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then
   auto="$(printf '%s' "$pr" | jq -r '.autoMergeRequest != null')"
   bd note "$epic" "flow-done $(date -u +%FT%TZ): lock released; a background process waits for #$number to merge (auto-merge: $auto, up to $wait_min min) and closes the epic then." >/dev/null
   FLOW_DONE_DETACHED=1 FLOW_REPO="$repo" FLOW_CHANGE="$change" FLOW_EPIC="$epic" FLOW_MAIN="$main" \
-    nohup "$0" --max-wait "$wait_min" > "$FLOW_STATE/$repo/done/$change.log" 2>&1 </dev/null &
+    detach "$0" --max-wait "$wait_min" > "$FLOW_STATE/$repo/done/$change.log" 2>&1
   echo "flow-done: #$number merges on GitHub; the epic closes in the background after the merge (log $FLOW_STATE/$repo/done/$change.log)."
   offer "that #$number is not merged yet and a background process waits up to $wait_min minutes for the merge to close the epic,"; exit 0
 fi
@@ -193,10 +198,19 @@ elif ! said="$(bd close "$epic" -r "Merged as #$number ($sha)" 2>&1)"; then
 fi
 end="epic $epic closed"; [ -z "$kept" ] || end="epic $epic stays open: $kept"
 bd note "$epic" "Merged as #$number ($sha) $(date -u +%FT%TZ); $end. The session stays open." >/dev/null
-[ -f "$record" ] && { jq '.merged = true' "$record" > "$record.tmp" && mv "$record.tmp" "$record"; }
-echo "flow-done: #$number merged as $sha; $end. The worktree goes once this session has left it (flow-cleanup)."
+cd "$main" || cd /   # the worktree may go from here on
+if [ -f "$record" ]; then
+  if flow_mutex "$repo" || flow_mutex "$repo" || flow_mutex "$repo"; then
+    { jq '.merged = true' "$record" > "$record.$$" && flow_held "$repo" && mv "$record.$$" "$record"; } || rm -f "$record.$$"
+    flow_unmutex "$repo"
+  fi
+  [ "$(jq -r .merged "$record" 2>/dev/null)" = true ] || echo "flow-done: could not record the merge in $record, so the worktree stays; run flow-done again" >&2
+fi
+echo "flow-done: #$number merged as $sha; $end. The worktree goes by itself once this session has ended."
 if [ "${FLOW_DONE_DETACHED:-0}" != 1 ]; then offer "${kept:+that #$number is merged but $end,}"
 elif [ -z "$kept" ]; then tell_orchestrator "flow: $change ($repo) merged as #$number, $end. Run $FLOW_BIN/flow-next --repo $repo and start what is ready."
 else tell_orchestrator "flow: $change ($repo) merged as #$number, but $end. What waits on it is not ready."
 fi
+# Last: it takes the worktree as soon as the session is gone.
+[ ! -f "$record" ] || (cd / && detach "$FLOW_BIN/flow-cleanup" --wait 180 >> "$FLOW_STATE/$repo/done/$change.log" 2>&1)
 exit 0

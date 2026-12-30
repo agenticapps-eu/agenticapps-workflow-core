@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.3.0
+# flow-version: 1.4.0
 #
 # flow-start — take up one change in a flow session.
 #
@@ -185,6 +185,11 @@ trap 'flow_unmutex "$repo"' EXIT
 panes="$("$FLOW_BIN/flow-panes")" || true
 hblock="$(held_elsewhere)"; [ -z "$hblock" ] || refuse_held "$hblock"
 
+# flow-cleanup marks a merged change under this mutex before it removes its worktree.
+if removing "$FLOW_STATE/$repo/done/$change.json" || [ ! -d "$wtpath" ]; then
+  echo "flow-start: flow-cleanup is removing the earlier worktree $wtpath, or its record $FLOW_STATE/$repo/done/$change.json cannot be read; run flow-start again in a minute" >&2; exit 1
+fi
+
 # A database of its own on the repo's shared database service, when repos.yaml names one.
 dburl=""
 if [ -n "$svc" ]; then
@@ -195,13 +200,20 @@ if [ -n "$svc" ]; then
   fi
   if [ "$holder" = "$main" ]; then
     db="$prefix$(printf '%s' "$change" | tr -c 'a-z0-9\n' '_' | cut -c1-50)"
+    dburl="postgres://$user@127.0.0.1:$port/$db"
+    for f in "$FLOW_STATE/$repo"/done/*.json; do
+      [ -f "$f" ] && removing "$f" && [ "$(jq -r '.database // empty' "$f" 2>/dev/null)" = "$dburl" ] || continue
+      echo "flow-start: flow-cleanup is dropping the database $db of $(basename "$f" .json); run flow-start again in a minute" >&2; exit 1
+    done
     (cd "$main" && { docker compose exec -T "$svc" psql -U "$user" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" | grep -q 1 \
       || docker compose exec -T "$svc" createdb -U "$user" "$db"; }) >/dev/null 2>&1 || true
-    dburl="postgres://$user@127.0.0.1:$port/$db"
   else
     echo "flow-start: port $port is held by $holder; the session gets no DATABASE_URL" >&2
   fi
 fi
+
+# Docker may have taken longer than the mutex lasts.
+flow_held "$repo" || { echo "flow-start: this took too long and another flow script went on; run flow-start again" >&2; exit 1; }
 
 session=""
 if [ "$mode" = here ]; then
@@ -229,7 +241,7 @@ if [ "$mode" = here ]; then
   write_lock "$FLOW_BLOCK" "${REX_SESSION:-}" "$host"
   flow_unmutex "$repo"; trap - EXIT
   mark_epic "$host session in $FLOW_TERM, $label ($FLOW_BLOCK)"
-  "$FLOW_BIN/flow-cleanup" >/dev/null 2>&1 || true
+  detach "$FLOW_BIN/flow-cleanup" >/dev/null 2>&1
   echo "flow-start: $change is this session's change now (pane $label)."
   case "$host" in
     claude) echo "Next: EnterWorktree({path: \"$wtpath\"}), then work from epic $epic (flow-beads)." ;;
@@ -240,6 +252,10 @@ if [ "$mode" = here ]; then
   echo "flow-done reads the change and epic from the lock of branch $branch."
   exit 0
 fi
+
+# The worktrees of merged changes, once the new session is started. Neither its
+# result nor its duration is this script's.
+sweep() { (cd / && detach "$FLOW_BIN/flow-cleanup" --gone >/dev/null 2>&1) || true; }
 
 # A new session: the calling host, else claude.
 start="${host:-claude}"
@@ -280,6 +296,7 @@ if [ "$FLOW_TERM" = orca ]; then
     exit 1
   fi
   mark_epic "new $start session in Orca${reports:+, reporting to $reports}"
+  sweep
   echo "flow-start: $start session for $change started in Orca ($wtpath)"
   [ -z "$reports" ] || echo "It reports to this session ($(printf '%s' "$out" | jq -r '.result.dispatchId // "no dispatch id"')). Start the other ready changes, then end your turn; Orca wakes you."
   case "$reports" in orca:pane:*) echo "This is a terminal: Orca tells you when the session reports, but not of the merge. Before you start a change that waits on this one, the user has to say that it merged." ;; esac
@@ -307,4 +324,5 @@ block="$(rexc block ls -s "$sid" --json 2>/dev/null | jq -r '.blocks[0].block_id
 write_lock "$block" "$sid" "$start"
 flow_unmutex "$repo"; trap - EXIT
 mark_epic "new $start session in Rex pane $label ($block)"
+sweep
 echo "flow-start: $start session for $change in pane $label ($block)"

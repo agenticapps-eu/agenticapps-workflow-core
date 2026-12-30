@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# flow-version: 1.4.0
+# flow-version: 1.5.0
 #
 # flow-lib — sourced by every flow script. Paths, the host, repos.yaml fields,
 # validation and the per-repository mutex live here once.
@@ -91,18 +91,33 @@ valid_ticket() { if [ -n "$2" ]; then printf '%s' "$1" | grep -Eqx -- "$2"; else
 # so a linked worktree resolves to its main checkout's store.
 repo_main() { local c; c="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1; dirname "$c"; }
 
-# flow_mutex <repo> / flow_unmutex <repo> — mkdir is atomic; a holder older than
-# 60 s is taken to be dead. Waits up to 10 s, then fails.
+# flow_mutex <repo> — mkdir is atomic, and the holder's pid is in it. Taken over a
+# minute after a holder that is dead, ten after one that lives. Waits up to 10 s, then
+# fails. flow_held: whether it is still ours, and then for as long again: ask it before
+# writing what the mutex protects. flow_unmutex leaves a successor's alone.
+mutex_stale() {
+  local p m=1
+  p="$(cat "$1/pid" 2>/dev/null)" && [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null && m=10
+  [ -n "$(find "$1" -maxdepth 0 -mmin "+$m" 2>/dev/null)" ]
+}
+mutex_drop() { rm -f "$1/pid"; rmdir "$1" 2>/dev/null; }
 flow_mutex() {
   local d="$FLOW_STATE/$1/.mutex" i=0
   mkdir -p "$FLOW_STATE/$1"
   until mkdir "$d" 2>/dev/null; do
-    if [ -n "$(find "$d" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$d"; continue; fi
-    i=$((i + 1)); [ "$i" -ge 50 ] && return 1
+    # One at a time, and asked again: another may have taken it over by now.
+    if mutex_stale "$d" && mkdir "$d.take" 2>/dev/null; then
+      ! mutex_stale "$d" || mutex_drop "$d"
+      rmdir "$d.take"
+    else find "$d.take" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null
+    fi
+    i=$((i + 1)); [ "$i" -ge "${FLOW_MUTEX_TRIES:-50}" ] && return 1
     sleep 0.2
   done
+  echo "$$" 2>/dev/null > "$d/pid" || { mutex_drop "$d"; return 1; }
 }
-flow_unmutex() { rmdir "$FLOW_STATE/$1/.mutex" 2>/dev/null || true; }
+flow_held() { local d="$FLOW_STATE/$1/.mutex"; [ "$(cat "$d/pid" 2>/dev/null)" = "$$" ] && touch "$d"; }
+flow_unmutex() { ! flow_held "$1" || mutex_drop "$FLOW_STATE/$1/.mutex"; }
 
 # Where this session runs: FLOW_TERM is rex, orca or nothing, FLOW_BLOCK the id
 # locks and records carry for it. Orca gives a chat a session id that survives
@@ -125,14 +140,16 @@ orcac() {
 }
 
 # orca_blocks — the block of every chat and every connected terminal; fails when
-# Orca does not answer. Terminals come from the terminal list: after a restart
+# Orca does not answer, or not with all of them. Terminals come from the terminal list: after a restart
 # the agent list leaves a terminal agent out until its next turn.
 orca_blocks() {
   local a t ask_until; ask_until=$(($(date +%s) + ${FLOW_ASK_S:-10}))
   a="$(orcac agent list --json 2>/dev/null)" && t="$(orcac terminal list --limit 1000 --json 2>/dev/null)" || return 1
-  printf '%s\n%s\n' "$a" "$t" | jq -rs 'if all(.[]; .ok) and length == 2 then . else error("no answer") end
-    | (.[0].result.agents[] | select(.kind == "chat") | "orca:" + .orcaSessionId),
-      (.[1].result.terminals[] | select(.connected) | "orca:pane:" + .tabId + ":" + .leafId)' 2>/dev/null
+  t="$(printf '%s\n%s\n' "$a" "$t" | jq -rs 'def id: if type == "string" and test("^\\S+$") then . else error("no id") end;
+    if all(.[]; .ok and (.result.truncated | not)) and length == 2 then . else error("no answer") end
+    | (.[0].result.agents[] | select(.kind == "chat") | "orca:" + (.orcaSessionId | id)),
+      (.[1].result.terminals[] | select(.connected) | "orca:pane:" + (.tabId | id) + ":" + (.leafId | id))' 2>/dev/null)" || return 1
+  printf '%s\n' "$t"
 }
 
 # named_blocks <orca|rex> — the blocks of that terminal in locks and done records.
@@ -192,6 +209,22 @@ is_live() { [[ $'\n'"$2"$'\n' == *$'\n'"$1"$'\n'* ]]; }
 starting() {
   local t; t="$(jq -r '.starting // 0' "$1" 2>/dev/null)"
   [[ "$t" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - t)) -lt 180 ]
+}
+
+# detach <cmd…> — run it in the background, in a process session of its own, with
+# the caller's directory and output: Orca ends the processes of a worker it releases.
+detach() { nohup perl -MPOSIX=setsid -e 'setsid(); exec @ARGV; exit 127' "$@" </dev/null & }
+
+# removing <record> — flow-cleanup is removing its worktree and database: it began
+# less than ten minutes ago, or less than a day ago and still runs (the Mac may have
+# slept). A record that cannot be read counts too.
+removing() {
+  local t p age
+  [ -f "$1" ] || return 1
+  t="$(jq -er '"\(.removing // 0) \(.remover // 0)"' "$1" 2>/dev/null)" || return 0
+  [[ "$t" =~ ^([0-9]+)\ ([0-9]+)$ ]] || return 0
+  p="${BASH_REMATCH[2]}" age=$(($(date +%s) - BASH_REMATCH[1]))
+  [ "$age" -lt 600 ] || { [ "$age" -lt 86400 ] && [ "$p" -gt 0 ] && kill -0 "$p" 2>/dev/null; }
 }
 
 # new_token — random enough to tell two acquisitions apart.
