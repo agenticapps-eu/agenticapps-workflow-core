@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# reviewer-cli-version: 1.5.0
+# reviewer-cli-version: 1.6.0
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. That path is written by claude / codex /
@@ -37,6 +37,8 @@
 #           read-only and held to a Qwen model of OpenCode Go. Exit 6 says that the vendor's
 #           usage limit is used up. REVIEWER_MODEL_FILE reports the model
 #           (single-reviewer-fallback, ADR-0042).
+#   1.6.0 — the `codex` and `claude` arms are read-only, whatever the user's own
+#           settings allow (read-only-reviewers, ADR-0045).
 #
 # reviewer-cli.sh — defensive wrapper for an external-vendor reviewer CLI (§18).
 #
@@ -204,7 +206,15 @@ case "$vendor" in
   claude)
     command -v claude >/dev/null 2>&1 || die "claude CLI not found on PATH"
     # `-p/--print` selects non-interactive; the prompt itself arrives on stdin.
-    run_bounded claude -p < "$prompt_file"
+    # READ-ONLY, for the reason given in the gemini arm, probed on Claude Code
+    # 2.1.358. --restricted drops the settings and holds the file tools to the
+    # working directory and --add-dir, links included. --safe-mode turns off
+    # hooks, plugins and CLAUDE.md, --strict-mcp-config the MCP servers.
+    set -- -p --restricted --safe-mode --strict-mcp-config --tools Read,Glob \
+      --permission-prompts none --no-session-persistence
+    skill_store="$(skill_store_path)"
+    [ -z "$skill_store" ] || set -- "$@" --add-dir "$skill_store"
+    ( cd "$repo_root" && run_bounded claude "$@" ) < "$prompt_file"
     ;;
   gemini)
     # The vendor is `gemini`; the binary is `agy`. The Gemini CLI no longer
@@ -328,7 +338,40 @@ case "$vendor" in
     # `codex exec` with no PROMPT argument reads instructions from stdin —
     # documented in `codex exec --help`. Friction #3 was an empty TTY, not an
     # inability to read stdin: a regular file EOFs and the hang does not recur.
-    run_bounded codex exec < "$prompt_file"
+    #
+    # READ-ONLY, for the reason given in the gemini arm, probed on Codex 0.180.0.
+    # The profile closes writes, the network and the home directory, except the
+    # repository and the skill store. Never add --sandbox: it outranks the
+    # profile, and its read-only mode lets Codex read ~/.ssh. git does not work
+    # in here, because it checks every directory above the repository.
+    # Without the user's config the repository is not trusted, so its config,
+    # hooks and MCP servers stay off. The user's hooks.json, connectors and
+    # plugins are not part of that config and are turned off one by one.
+    home_real="$(CDPATH='' cd -- "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" || die "HOME is not a directory (the codex arm closes it to the reviewer)"
+    codex_home="${CODEX_HOME:-$home_real/.codex}"
+    codex_home="$(CDPATH='' cd -- "$codex_home" 2>/dev/null && pwd -P)" || codex_home="$home_real/.codex"
+    case "$home_real/" in "${repo_root%/}"/*) die "the repository contains the home directory" ;; esac
+    skill_store="$(skill_store_path)"
+    case "$home_real$codex_home$repo_root$skill_store" in *[\"\\]*) die "a path contains a quote or a backslash" ;; esac
+    codex_fs="\":root\"=\"read\",\"$home_real\"=\"none\""
+    case "$codex_home/" in "$home_real"/*) ;; *) codex_fs="$codex_fs,\"$codex_home\"=\"none\"" ;; esac
+    codex_fs="$codex_fs,\"$repo_root\"=\"read\""
+    [ -z "$skill_store" ] || codex_fs="$codex_fs,\"$skill_store\"=\"read\""
+    # Prints a top-level string of the user's config; the model would be lost.
+    codex_setting() {
+      sed -n "/^[[:space:]]*\\[/q; s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*[\"']\\([^\"']*\\)[\"'].*/\\1/p" \
+        "$codex_home/config.toml" 2>/dev/null | head -n 1
+    }
+    codex_model="$(codex_setting model)"
+    codex_effort="$(codex_setting model_reasoning_effort)"
+    set -- exec --ignore-user-config --ignore-rules --ephemeral --no-subagents --web-search disabled \
+      --disable apps --disable plugins --disable hooks \
+      --disable browser_use --disable computer_use --disable image_generation \
+      -c 'approval_policy="never"' -c project_doc_max_bytes=0 \
+      -c 'default_permissions="reviewer"' -c "permissions.reviewer.filesystem={$codex_fs}"
+    [ -z "$codex_model" ] || set -- "$@" "--model=$codex_model"
+    [ -z "$codex_effort" ] || set -- "$@" "--effort=$codex_effort"
+    run_bounded codex "$@" < "$prompt_file"
     codex_rc=$?
     # The banner comes first; `model:` further down would be the prompt's.
     report_model "$(head -n 10 "$errlog" | sed -n 's/^model: //p' | head -n 1)"
