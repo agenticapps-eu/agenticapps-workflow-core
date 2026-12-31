@@ -20,6 +20,14 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Codex and Claude review read-only.** `reviewer-cli.sh` 1.6.0 no longer runs them on the
+user's own settings. Codex cannot write, reach the network or use connectors, and in the
+home directory it reads only the repository and the skill store. Claude has only `Read`
+and `Glob`. `git` no longer works for Codex during a review; the review input holds the
+diff. The notice of `run-plan-review.sh` 1.5.1 says that what reviewers read beyond the
+change is sent to their vendor (ADR-0045). Conformance impact for hosts: none; a copy of
+the wrapper needs the new version to pass the harness.
+
 **`install.sh` binds the skills of OpenSpec 2.** `bind-openspec-tools.sh` 2.0.0 generates
 one set for all hosts, again on every run, and links it into each host's own directory
 (ADR-0044). It removes what earlier versions left for a host it binds: `/opsx` commands,
