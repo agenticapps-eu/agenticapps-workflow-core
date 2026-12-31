@@ -34,6 +34,18 @@ Read and applied `the-pragmatic-programmer`’s mini rule set.
 - Scope of the search: accepted, `design.md` has the command and the allowed matches.
 - "Provides them": accepted, the scenario says that the skills replace the commands.
 
+## Code review
+
+Reviewer: Codex, gpt-6.1-sol, on aa725c3, changes requested. Gemini, Vibe and OpenCode were
+not asked. Input: the whole diff without `openspec/`, 22681 bytes; left out were the six
+files of this change. It found no security concern.
+
+- MEDIUM, the current spec still names `/opsx`: expected, the archive step folds the delta
+  into it. The search runs again after that.
+- LOW, "Custom adds workflows": fixed, it selects them.
+- LOW, host names in the reviewer section of the workflow skill: older than this change and
+  not touched. They name reviewers, not the host that runs the skill.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:26d312c2ed8e26d25c95bf7765453d5c517b3a49e7cc99e69578081073680fba

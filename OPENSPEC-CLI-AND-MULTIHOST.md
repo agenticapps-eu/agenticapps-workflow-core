@@ -40,8 +40,8 @@ you can create them individually or update mid-implementation. It ships two **pr
 - **Core** (default): the skills `openspec-explore`, `openspec-propose`,
   `openspec-apply-change`, `openspec-update-change`, `openspec-sync-specs` and
   `openspec-archive-change`.
-- **Custom**: adds workflows you pick: `new`, `continue`, `ff`, `verify`, `bulk-archive`,
-  `onboard`.
+- **Custom**: the workflows you select, from core and from `new`, `continue`, `ff`,
+  `verify`, `bulk-archive` and `onboard`.
 
 OpenSpec 2 has skills only; the slash commands of OpenSpec 1 are gone. Your host's prefix
 differs (`/openspec-propose`, `$openspec-propose`, …).
