@@ -75,7 +75,7 @@ repository's own OpenCode config, `AGENTS.md` and plugins are not loaded.
 
 Codex runs in a sandbox the wrapper sets, not in the one from `~/.codex/config.toml`: no
 writes, no network, and in the home directory only the repository and the skill store can
-be read. Its MCP servers, connectors, plugins, hooks and web search are off. A config or hook in the
+be read. Of the environment it sees only basic variables, no tokens. Its MCP servers, connectors, plugins, hooks and web search are off. A config or hook in the
 repository has no effect, even if you trust it, and its `AGENTS.md` is not loaded, though
 Codex may open it like any other file. The model and
 the reasoning effort still come from your config. `git` does not work in there. Files

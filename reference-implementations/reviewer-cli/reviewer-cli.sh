@@ -202,6 +202,12 @@ skill_store_path() {
   printf '%s' "$store"
 }
 
+# Sets home_real, or refuses: a repository at or above HOME would open all of it.
+refuse_repo_above_home() {
+  home_real="$(CDPATH='' cd -- "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" || die "HOME is not a directory"
+  case "$home_real/" in "${repo_root%/}"/*) die "the repository contains the home directory" ;; esac
+}
+
 case "$vendor" in
   claude)
     command -v claude >/dev/null 2>&1 || die "claude CLI not found on PATH"
@@ -210,6 +216,7 @@ case "$vendor" in
     # 2.1.358. --restricted drops the settings and holds the file tools to the
     # working directory and --add-dir, links included. --safe-mode turns off
     # hooks, plugins and CLAUDE.md, --strict-mcp-config the MCP servers.
+    refuse_repo_above_home
     set -- -p --restricted --safe-mode --strict-mcp-config --tools Read,Glob \
       --permission-prompts none --no-session-persistence
     skill_store="$(skill_store_path)"
@@ -347,14 +354,13 @@ case "$vendor" in
     # Without the user's config the repository is not trusted, so its config,
     # hooks and MCP servers stay off. The user's hooks.json, connectors and
     # plugins are not part of that config and are turned off one by one.
-    home_real="$(CDPATH='' cd -- "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" || die "HOME is not a directory (the codex arm closes it to the reviewer)"
+    # The shell gets the core variables only: the caller's hold tokens.
+    refuse_repo_above_home
     codex_home="${CODEX_HOME:-$home_real/.codex}"
     codex_home="$(CDPATH='' cd -- "$codex_home" 2>/dev/null && pwd -P)" || codex_home="$home_real/.codex"
-    case "$home_real/" in "${repo_root%/}"/*) die "the repository contains the home directory" ;; esac
     skill_store="$(skill_store_path)"
-    case "$home_real$codex_home$repo_root$skill_store" in *[\"\\]*) die "a path contains a quote or a backslash" ;; esac
-    codex_fs="\":root\"=\"read\",\"$home_real\"=\"none\""
-    case "$codex_home/" in "$home_real"/*) ;; *) codex_fs="$codex_fs,\"$codex_home\"=\"none\"" ;; esac
+    case "$home_real$codex_home$repo_root$skill_store" in *[\"\\[:cntrl:]]*) die "a path contains a quote, a backslash or a control character" ;; esac
+    codex_fs="\":root\"=\"read\",\"$home_real\"=\"none\",\"$codex_home\"=\"none\""
     codex_fs="$codex_fs,\"$repo_root\"=\"read\""
     [ -z "$skill_store" ] || codex_fs="$codex_fs,\"$skill_store\"=\"read\""
     # Prints a top-level string of the user's config; the model would be lost.
@@ -368,6 +374,7 @@ case "$vendor" in
       --disable apps --disable plugins --disable hooks \
       --disable browser_use --disable computer_use --disable image_generation \
       -c 'approval_policy="never"' -c project_doc_max_bytes=0 \
+      -c 'shell_environment_policy.inherit="core"' \
       -c 'default_permissions="reviewer"' -c "permissions.reviewer.filesystem={$codex_fs}"
     [ -z "$codex_model" ] || set -- "$@" "--model=$codex_model"
     [ -z "$codex_effort" ] || set -- "$@" "--effort=$codex_effort"

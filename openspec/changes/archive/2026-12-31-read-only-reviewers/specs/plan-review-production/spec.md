@@ -6,7 +6,8 @@ The reviewer wrapper SHALL run Codex in a sandbox it sets itself, whatever the u
 Codex config allows. In it, commands SHALL NOT be able to write any file or reach the
 network, and SHALL NOT be able to read the user's home directory except the repository the
 wrapper runs in and the shared skill store, under the conditions the `gemini` arm sets for
-that store. Web search, connectors, plugins, MCP servers and hooks SHALL be off, those of
+that store. The environment of the caller SHALL NOT reach them beyond the basic variables,
+because it holds tokens. Web search, connectors, plugins, MCP servers and hooks SHALL be off, those of
 the user and those of the repository, even when the user has trusted the repository. The
 repository's instruction files SHALL NOT be loaded. The wrapper SHALL pass on the model
 and the reasoning effort the user's Codex config names, and SHALL NOT change that config.

@@ -17,6 +17,7 @@ it could list `~/.ssh`. So:
 | `--disable hooks` | hooks in `~/.codex/hooks.json`, which the flag above leaves on | the user's hook ran without it, not with it |
 | `--disable apps`, `--disable plugins`, `--web-search disabled` | connectors, plugin tools, web | no such tool left in the list |
 | `--disable browser_use`, `computer_use`, `image_generation`, `--no-subagents` | tools a review does not need | gone from the list |
+| `shell_environment_policy.inherit="core"` | the caller's environment | without it `env` listed API keys and tokens, with it none |
 | `--ignore-rules` | `.rules` files that allow commands | not probed |
 | `project_doc_max_bytes=0` | the repository's `AGENTS.md` | not in the prompt; with the default it is |
 
@@ -38,6 +39,9 @@ Rejected: *`--sandbox read-only`*, which keeps `git` and lets a hidden instructi
 private key into `REVIEWS.md`, a file that gets pushed. *A profile on `:minimal`*, which
 closes more on paper, but it could write to `/tmp`. *A list of closed directories*, which
 misses the next one.
+
+`CODEX_HOME` gets a closed rule of its own, because the repository could contain it. A
+repository at or above the home directory is refused, for Claude too.
 
 ## D2. Claude
 
