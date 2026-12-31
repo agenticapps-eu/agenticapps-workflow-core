@@ -25,6 +25,13 @@ Each entry below names the conformance impact for host implementers.
 from a branch of the same name there could close the epic. Conformance impact for hosts:
 none.
 
+**The full run at the end also counts at branch close.** This changes a gate.
+`agentic-apps-workflow` 4.8.0 no longer repeats the suite at branch close when the session
+names the command, result and commit of the earlier run and nothing it depends on has
+changed since. If something changed or it is unclear, the suite runs again. The skill also
+says that a plan from `writing-plans` is the change's `tasks.md`. Conformance impact for
+hosts: none.
+
 **A clean-up keeps a worktree while any session is open in it.** `flow-cleanup` removed
 the worktree of a merged change from under a session opened there without `flow-start`.
 It now asks Orca and Rex where their sessions are and keeps such a worktree until the
