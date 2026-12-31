@@ -98,9 +98,10 @@ jobs:
 
       - name: Install OpenSpec (pinned)
         # Pinned, not floating. An unpinned global install lets an upstream
-        # release change this job's verdict for an unchanged revision. 1.6.0 is
-        # the version core validated against.
-        run: npm i -g @fission-ai/openspec@1.6.0
+        # release change this job's verdict for an unchanged revision. 2.5.0 is
+        # the version core validated against. The published workflow names the
+        # same one; tools/openspec-cli.test.sh compares them.
+        run: npm i -g @fission-ai/openspec@2.5.0
 
       - name: Fail closed if the gate or the harness is missing
         # CI is the deliberate INVERSE of the local hooks. The PreToolUse hook
@@ -152,6 +153,11 @@ jobs:
             echo "::error::that does not take the harness's word for it. Lower it only with a recorded decision."
             exit 1
           fi
+
+      - name: Test the gate against the installed OpenSpec
+        # The harness stubs the CLI, so it stays green when a release changes
+        # what an exit code means.
+        run: bash tools/openspec-cli.test.sh
 
       - name: Test the PreToolUse wrapper and its registration
         # The wrapper runs on every edit, and both of its defects were SILENT
