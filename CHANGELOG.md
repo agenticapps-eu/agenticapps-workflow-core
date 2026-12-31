@@ -25,6 +25,14 @@ Each entry below names the conformance impact for host implementers.
 from a branch of the same name there could close the epic. Conformance impact for hosts:
 none.
 
+**CI checks with OpenSpec 2.5.0.** Core's workflow moves from 1.6.0, and the published
+`openspec-gate.ci.yml` now installs exactly 2.5.0 instead of the newest version. The gate
+is unchanged and works with both. 2.5.0 fails changes that 1.6.0 passed: a MODIFIED
+requirement that drops a scenario of the current spec, a scenario without a body, a
+requirement under an unknown section, and an `openspec/config.yaml` that is not valid
+YAML. A new test runs the gate against the installed CLI. Conformance impact for hosts:
+none; a repository that copies the new workflow gets the stricter checks.
+
 **The full run at the end also counts at branch close.** This changes a gate.
 `agentic-apps-workflow` 4.8.0 no longer repeats the suite at branch close when the session
 names the command, result and commit of the earlier run and nothing it depends on has
