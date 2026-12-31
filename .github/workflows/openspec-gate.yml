@@ -159,6 +159,9 @@ jobs:
         # what an exit code means.
         run: bash tools/openspec-cli.test.sh
 
+      - name: Test the skill binder against the installed OpenSpec
+        run: bash tools/bind-openspec-tools.test.sh
+
       - name: Test the PreToolUse wrapper and its registration
         # The wrapper runs on every edit, and both of its defects were SILENT
         # UNGATING — the one failure a gate may not have. Neither the harness

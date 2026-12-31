@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
 # bind-openspec-tools.test.sh — the machine-level openspec binding, test-first.
 #
-# Covers fresh-clone-needs-nothing tasks 9.1-9.6. Written and observed RED before
-# reference-implementations/openspec-tools/bind-openspec-tools.sh existed.
-#
-# The REAL `openspec` CLI does the generating here, deliberately. The per-host
-# shapes are the whole difficulty of this task — claude nests its commands,
-# opencode flattens them, codex emits none — so a doubled generator would be a
-# test of my assumptions rather than of the hosts. Everything it writes lands in
-# a scratch store and a scratch HOME; nothing touches the real machine.
+# The REAL `openspec` CLI does the generating here, deliberately: what it writes
+# and where is what changed between 1.6.0 and 2.x. HOME is a scratch directory
+# throughout, because the CLI writes into it when it is not kept from doing so.
 #
 # Usage: tools/bind-openspec-tools.test.sh
 # Exit 0 = all pass, 1 = at least one failure.
@@ -40,6 +35,12 @@ command -v openspec >/dev/null 2>&1 || {
   echo "  FAIL  precondition: openspec is not installed, and it is the generator"
   exit 1
 }
+case "$(OPENSPEC_TELEMETRY=0 openspec --version 2>/dev/null)" in
+  0.*|1.*) echo "  FAIL  precondition: needs OpenSpec 2 on PATH, found $(openspec --version)"; exit 1 ;;
+esac
+
+export HOME="$TMP/user"; mkdir -p "$HOME"
+unset CODEX_HOME XDG_CONFIG_HOME XDG_DATA_HOME
 
 CASE_N=0
 HOME_DIR=""; STORE=""; OUT=""; RC=0
@@ -61,224 +62,184 @@ rerun() {
   RC=$?
 }
 
-# ---------------------------------------------------------------------------
-echo "A. claude — nested command directory (task 9.1)"
-# ---------------------------------------------------------------------------
-fresh claude
-[ "$RC" -eq 0 ] && ok "exits zero" || bad "exits zero" "got $RC" "$(printf '%s' "$OUT" | head -3)"
-
-[ -L "$HOME_DIR/.claude/skills/openspec-propose" ] \
-  && ok "a skill is bound by symlink (task 9.4)" \
-  || bad "a skill is bound by symlink (task 9.4)" "missing, or copied rather than linked"
-
-case "$(readlink "$HOME_DIR/.claude/skills/openspec-propose" 2>/dev/null)" in
-  "$STORE"/*) ok "the skill link points into the store" ;;
-  *) bad "the skill link points into the store" \
-         "target: $(readlink "$HOME_DIR/.claude/skills/openspec-propose" 2>/dev/null)" ;;
-esac
-
-[ -e "$HOME_DIR/.claude/commands/opsx/propose.md" ] \
-  && ok "claude's nested opsx commands resolve" \
-  || bad "claude's nested opsx commands resolve" \
-         "expected .claude/commands/opsx/propose.md"
-
-# ---------------------------------------------------------------------------
-echo
-echo "B. opencode — flat, hyphenated commands (task 9.1)"
-# ---------------------------------------------------------------------------
-fresh opencode
-[ "$RC" -eq 0 ] && ok "exits zero" || bad "exits zero" "got $RC" "$(printf '%s' "$OUT" | head -3)"
-[ -L "$HOME_DIR/.config/opencode/skills/openspec-propose" ] \
-  && ok "skills bind into ~/.config/opencode/skills" \
-  || bad "skills bind into ~/.config/opencode/skills" "missing"
-[ -e "$HOME_DIR/.config/opencode/commands/opsx-propose.md" ] \
-  && ok "commands bind flat as opsx-propose.md, not into a directory" \
-  || bad "commands bind flat as opsx-propose.md, not into a directory" \
-         "opencode's shape is flat and hyphenated; claude's is nested"
-[ ! -e "$HOME_DIR/.config/opencode/commands/opsx/propose.md" ] \
-  && ok "claude's nested shape is NOT applied to opencode" \
-  || bad "claude's nested shape is NOT applied to opencode" \
-         "one pattern was applied to two hosts that do not share it"
+SEVEN="openspec openspec-apply-change openspec-archive-change openspec-explore openspec-propose openspec-sync-specs openspec-update-change"
+ALL="claude codex opencode pi omp vibe"
+dir_of() {
+  case "$1" in
+    claude) echo .claude/skills ;; codex) echo .codex/skills ;; opencode) echo .config/opencode/skills ;;
+    pi) echo .pi/agent/skills ;; omp) echo .omp/agent/skills ;; vibe) echo .vibe/skills ;;
+  esac
+}
+# missing <host> — the skills that are not a link into the shared set.
+missing() {
+  local s p
+  for s in $SEVEN; do
+    p="$HOME_DIR/$(dir_of "$1")/$s"
+    [ "$(readlink "$p")" = "$STORE/skills/$s" ] && [ -f "$p/SKILL.md" ] || printf ' %s' "$s"
+  done
+}
+dangling() { find "$HOME_DIR" -type l ! -exec test -e {} \; -print; }
+scratch() { CASE_N=$((CASE_N + 1)); HOME_DIR="$TMP/home-$CASE_N"; STORE="$TMP/store-$CASE_N"; mkdir -p "$HOME_DIR"; }
+is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected: $2" "got: $3" "$(printf '%s' "$OUT" | head -4)"; fi; }
 
 # ---------------------------------------------------------------------------
-echo
-echo "C. codex — a real prompt directory with nothing to put in it (task 9.5)"
+echo "A. Every host gets the seven skills in its own directory, and nothing else"
 # ---------------------------------------------------------------------------
-fresh codex
-[ "$RC" -eq 0 ] \
-  && ok "an empty command surface is not a failed install" \
-  || bad "an empty command surface is not a failed install" "got $RC" "$(printf '%s' "$OUT" | head -3)"
-[ -L "$HOME_DIR/.codex/skills/openspec-propose" ] \
-  && ok "codex skills are bound" || bad "codex skills are bound" "missing"
-[ -z "$(ls -A "$HOME_DIR/.codex/prompts" 2>/dev/null)" ] \
-  && ok "nothing is invented for codex's prompt directory" \
-  || bad "nothing is invented for codex's prompt directory" \
-         "the CLI generates no codex commands, so there is nothing to bind"
-printf '%s' "$OUT" | grep -qi 'codex' \
-  && ok "the empty command surface is reported" \
-  || bad "the empty command surface is reported" "silence makes it indistinguishable from success"
+fresh $ALL
+is "exits zero" 0 "$RC"
+for h in $ALL; do is "$h: seven links into one shared set, in ~/$(dir_of "$h")" "" "$(missing "$h")"; done
+is "nothing but the 42 links is written into the home" 42 "$(find "$HOME_DIR" ! -type d | wc -l | tr -d ' ')"
+is "no link dangles" "" "$(dangling)"
+[ ! -e "$HOME_DIR/.agents" ] && ok "~/.agents stays untouched" || bad "~/.agents stays untouched" "$(find "$HOME_DIR/.agents" | head -3)"
+is "the store holds the skills and nothing else" skills "$(ls -A "$STORE")"
+is "the CLI wrote nothing into the user's real home" "" "$(find "$HOME" ! -type d)"
+[ -d "$HOME_DIR/.claude/skills/openspec-propose/references" ] \
+  && ok "a skill's reference files come with it" || bad "a skill's reference files come with it" "missing"
+
+rerun $ALL
+is "a second run exits zero" 0 "$RC"
+is "and leaves the same 42 links" 42 "$(find "$HOME_DIR" ! -type d | wc -l | tr -d ' ')"
 
 # ---------------------------------------------------------------------------
 echo
-echo "D. pi — no bindable command directory anywhere (tasks 9.2, 9.2a)"
+echo "B. Each run refreshes the set"
 # ---------------------------------------------------------------------------
-fresh pi
-[ "$RC" -eq 0 ] && ok "exits zero" || bad "exits zero" "got $RC" "$(printf '%s' "$OUT" | head -3)"
-[ -L "$HOME_DIR/.pi/agent/skills/openspec-propose" ] \
-  && ok "pi skills bind into ~/.pi/agent/skills" \
-  || bad "pi skills bind into ~/.pi/agent/skills" "missing — note this is the corrected path, not .agents/skills"
-
-# The measurement: pi has no global prompt directory and names none in its
-# settings. It installs extensions as packages. Creating one here would be the
-# same inference that left pi bound to a directory it never read.
-[ ! -e "$HOME_DIR/.pi/agent/prompts" ] && [ ! -e "$HOME_DIR/.pi/prompts" ] \
-  && ok "no prompt directory is invented for pi" \
-  || bad "no prompt directory is invented for pi" \
-         "pi writes .pi/prompts INSIDE a repo; that is not evidence about ~/"
-printf '%s' "$OUT" | grep -qi 'unverified\|unconfirmed' \
-  && ok "pi's command surface is recorded unverified" \
-  || bad "pi's command surface is recorded unverified" "$(printf '%s' "$OUT" | head -3)"
-
-# ---------------------------------------------------------------------------
-echo
-echo "E. omp — established from its own source, no longer unverified"
-# ---------------------------------------------------------------------------
-# omp is @oh-my-pi/pi-coding-agent. Its own dist names the directories it reads:
-#   "NEVER edit user-authored skills under ~/.omp/agent/skills or .omp/skills"
-#   "Load commands from .agent/commands and .agents/commands (project walk-up
-#    + user home)"
-# That is source evidence about what the host loads, which is what this change's
-# requirement asks for — not a directory's existence, and not symmetry with pi.
-fresh omp
-[ "$RC" -eq 0 ] && ok "exits zero" || bad "exits zero" "got $RC" "$(printf '%s' "$OUT" | head -3)"
-
-[ -L "$HOME_DIR/.omp/agent/skills/openspec-propose" ] \
-  && ok "omp skills bind into ~/.omp/agent/skills" \
-  || bad "omp skills bind into ~/.omp/agent/skills" "missing"
-
-# omp also reads ~/.claude/commands and ~/.config/opencode/commands, so it would
-# inherit opsx from those if they happen to be bound. It gets its own anyway:
-# otherwise omp works only on machines where another host was also requested.
-[ -e "$HOME_DIR/.agents/commands/opsx-propose.md" ] \
-  && ok "omp commands bind into ~/.agents/commands, so omp stands alone" \
-  || bad "omp commands bind into ~/.agents/commands, so omp stands alone" \
-         "omp would then depend on claude or opencode also being installed"
-
-printf '%s' "$OUT" | grep -qi 'unverified\|unconfirmed' \
-  && bad "omp is no longer reported unverified" \
-         "its source establishes both directories: $(printf '%s' "$OUT" | head -3)" \
-  || ok "omp is no longer reported unverified"
-
-# ---------------------------------------------------------------------------
-echo
-echo "F. Binding is idempotent and never copies (tasks 9.4, and the install-twice rule)"
-# ---------------------------------------------------------------------------
-fresh claude opencode
-first=$(cd "$HOME_DIR" && find . -type l | sort | md5 -q 2>/dev/null || cd "$HOME_DIR" && find . -type l | sort | md5sum)
-rerun claude opencode
-second=$(cd "$HOME_DIR" && find . -type l | sort | md5 -q 2>/dev/null || cd "$HOME_DIR" && find . -type l | sort | md5sum)
-[ "$RC" -eq 0 ] && ok "second run exits zero" || bad "second run exits zero" "got $RC"
-# The count guard is not decoration: comparing two EMPTY link sets is equal, so
-# without it this assertion passes for a binder that binds nothing at all.
-links_now=$(cd "$HOME_DIR" && find . -type l | wc -l | tr -d ' ')
-[ "$first" = "$second" ] && [ "$links_now" -gt 0 ] \
-  && ok "second run binds the same set" \
-  || bad "second run binds the same set" "changed, or nothing was bound at all ($links_now links)"
-
-copied=$(cd "$HOME_DIR" && find . -name 'openspec-*' -type d -not -type l 2>/dev/null | head -3)
-[ -z "$copied" ] && ok "no skill is copied — every one is a link" \
-  || bad "no skill is copied — every one is a link" "copied: $copied"
-
-# ---------------------------------------------------------------------------
-echo
-echo "G. It leaves another tool's entries alone (co-tenancy)"
-# ---------------------------------------------------------------------------
-fresh claude
-mkdir -p "$HOME_DIR/.claude/skills/somebody-elses"
-printf 'not ours\n' > "$HOME_DIR/.claude/skills/somebody-elses/SKILL.md"
+echo stale > "$STORE/skills/openspec-propose/SKILL.md"
+mkdir "$STORE/skills/openspec-gone"; echo x > "$STORE/skills/openspec-gone/SKILL.md"
+for h in claude vibe; do ln -s "$STORE/skills/openspec-gone" "$HOME_DIR/$(dir_of "$h")/openspec-gone"; done
 rerun claude
-[ -f "$HOME_DIR/.claude/skills/somebody-elses/SKILL.md" ] \
-  && ok "an unrelated skill is untouched" || bad "an unrelated skill is untouched" "it was removed"
-
-# A name collision with a foreign entry is reported, never silently replaced —
-# pi's skill directory is populated by another tool, so this is not theoretical.
-rm -rf "$HOME_DIR/.claude/skills/openspec-propose"
-mkdir -p "$HOME_DIR/.claude/skills/openspec-propose"
-printf 'foreign\n' > "$HOME_DIR/.claude/skills/openspec-propose/SKILL.md"
-rerun claude
-[ -f "$HOME_DIR/.claude/skills/openspec-propose/SKILL.md" ] \
-  && grep -q foreign "$HOME_DIR/.claude/skills/openspec-propose/SKILL.md" 2>/dev/null \
-  && ok "a foreign entry under our own name is not overwritten" \
-  || bad "a foreign entry under our own name is not overwritten" \
-         "another tool's file was replaced by our link"
-printf '%s' "$OUT" | grep -qi 'collision\|exists\|refus\|skip' \
-  && ok "the collision is reported" || bad "the collision is reported" "$(printf '%s' "$OUT" | head -3)"
+grep -q '^name: openspec-propose' "$HOME_DIR/.claude/skills/openspec-propose/SKILL.md" \
+  && ok "old content is replaced" || bad "old content is replaced" "still stale"
+is "a skill that is no longer generated leaves no link, on hosts not requested either" "" "$(dangling)"
+is "the host that was not requested keeps its seven" "" "$(missing vibe)"
 
 # ---------------------------------------------------------------------------
 echo
-echo "H. The generator is a prerequisite, and its absence is named (task 9.3)"
+echo "C. What OpenSpec 1 left is removed, for the hosts that are bound"
 # ---------------------------------------------------------------------------
-CASE_N=$((CASE_N + 1))
-HOME_DIR="$TMP/home-$CASE_N"; STORE="$TMP/store-$CASE_N"; mkdir -p "$HOME_DIR"
+# old_host <host> <dir in store> — the layout binder 1.1.0 left for a host.
+old_host() {
+  local h="$1" src="$2" s
+  mkdir -p "$STORE/$h/openspec" "$STORE/$h/$src/commands/opsx" "$HOME_DIR/$(dir_of "$h")"
+  echo 'schema: spec-driven' > "$STORE/$h/openspec/config.yaml"
+  for s in openspec-propose openspec-explore openspec-retired; do
+    mkdir -p "$STORE/$h/$src/skills/$s"; echo old > "$STORE/$h/$src/skills/$s/SKILL.md"
+    ln -s "$STORE/$h/$src/skills/$s" "$HOME_DIR/$(dir_of "$h")/$s"
+  done
+  echo old > "$STORE/$h/$src/commands/opsx/apply.md"; echo old > "$STORE/$h/$src/commands/opsx-apply.md"
+}
+old_machine() {
+  scratch
+  old_host claude .claude; old_host opencode .opencode; old_host omp .omp; old_host vibe .vibe
+  mkdir -p "$HOME_DIR/.claude/commands" "$HOME_DIR/.config/opencode/commands" "$HOME_DIR/.agents/commands"
+  ln -s "$STORE/claude/.claude/commands/opsx" "$HOME_DIR/.claude/commands/opsx"
+  ln -s "$STORE/opencode/.opencode/commands/opsx-apply.md" "$HOME_DIR/.config/opencode/commands/opsx-apply.md"
+  ln -s "$STORE/omp/.omp/commands/opsx-apply.md" "$HOME_DIR/.agents/commands/opsx-apply.md"
+}
+old_machine
+echo mine > "$HOME_DIR/.config/opencode/commands/opsx-mine.md"
+ln -s "$HOME_DIR/.config/opencode/commands/opsx-mine.md" "$HOME_DIR/.config/opencode/commands/opsx-link.md"
+echo mine > "$STORE/opencode/note.txt"
+mkdir -p "$STORE/opencode/.opencode/skills/my-own" "$TMP/foreign"; echo mine > "$STORE/opencode/.opencode/skills/my-own/SKILL.md"
+ln -s "$STORE/../foreign" "$HOME_DIR/.config/opencode/skills/openspec-user"
+rerun claude opencode omp
+is "exits zero" 0 "$RC"
+for h in claude opencode omp; do is "$h: moved to the shared set" "" "$(missing "$h")"; done
+is "no opsx command link of ours is left" "" "$(find "$HOME_DIR" -type l -lname "$STORE/*opsx*")"
+is "a command file and a link that are not ours stay" "mine mine" \
+  "$(cat "$HOME_DIR/.config/opencode/commands/opsx-mine.md" "$HOME_DIR/.config/opencode/commands/opsx-link.md" | xargs)"
+[ ! -e "$STORE/claude" ] && [ ! -e "$STORE/omp" ] && ok "the old store directories are gone" || bad "the old store directories are gone" "$(ls "$STORE")"
+is "somebody's own files in an old store directory stay, alone" "./.opencode/skills/my-own/SKILL.md ./note.txt" \
+  "$(cd "$STORE/opencode" && find . -type f | sort | xargs)"
+[ -L "$HOME_DIR/.config/opencode/skills/openspec-user" ] && ok "a link that leaves the store through .. is not ours" \
+  || bad "a link that leaves the store through .. is not ours" "removed"
+is "vibe, not requested, still resolves to its old skills" old "$(cat "$HOME_DIR/.vibe/skills/openspec-propose/SKILL.md")"
+is "nothing dangles" "" "$(dangling)"
+
+scratch; mkdir -p "$STORE" "$TMP/away/.claude/skills/openspec-x" "$TMP/away2/openspec-mine"
+echo mine > "$TMP/away/.claude/skills/openspec-x/SKILL.md"; echo mine > "$TMP/away2/openspec-mine/SKILL.md"
+ln -s "$TMP/away" "$STORE/claude"; rerun claude
+ln -s "$TMP/away/.claude" "$STORE/.tmp" && rm "$STORE/claude" && mkdir "$STORE/claude" && mv "$STORE/.tmp" "$STORE/claude/.claude"; rerun claude
+rm -rf "$STORE/skills"; ln -s "$TMP/away2" "$STORE/skills"; rerun claude
+[ "$RC" -ne 0 ] && [ "$(cat "$TMP/away/.claude/skills/openspec-x/SKILL.md" "$TMP/away2/openspec-mine/SKILL.md" 2>/dev/null | xargs)" = "mine mine" ] \
+  && ok "a symlink inside the store does not lead the clean-up out of it" || bad "a symlink inside the store does not lead the clean-up out of it" "exit $RC" "$OUT"
+
+# ---------------------------------------------------------------------------
+echo
+echo "D. Codex prompts: the CLI removes its own, after the new skills are linked"
+# ---------------------------------------------------------------------------
+# The wrapper records what the binder lets the CLI see, then runs it.
+REAL_OPENSPEC=$(command -v openspec); mkdir "$TMP/wrap"
+cat > "$TMP/wrap/openspec" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "\$HOME" "\$CODEX_HOME" "\$(ls "\$WATCH" 2>/dev/null | wc -l | tr -d ' ')" >> "$TMP/calls"
+exec "$REAL_OPENSPEC" "\$@"
+EOF
+chmod +x "$TMP/wrap/openspec"
+scratch; mkdir -p "$HOME_DIR/.codex/prompts"
+echo edited > "$HOME_DIR/.codex/prompts/opsx-apply.md"; echo mine > "$HOME_DIR/.codex/prompts/review.md"
+export WATCH="$HOME_DIR/.codex/skills"
+PATH="$TMP/wrap:$PATH" rerun codex
+is "exits zero" 0 "$RC"
+is "two calls: generate, then clean up" 2 "$(wc -l < "$TMP/calls" | tr -d ' ')"
+grep -qv "^$STORE/" "$TMP/calls" && bad "both run in a home inside the store" "$(cat "$TMP/calls")" || ok "both run in a home inside the store"
+case "$(sed -n 1p "$TMP/calls" | cut -d'|' -f2)" in "$STORE"/*) ok "generation does not see the Codex home" ;; *) bad "generation does not see the Codex home" "$(cat "$TMP/calls")" ;; esac
+is "the clean-up sees it, with seven skills linked" "$HOME_DIR/.codex|7" "$(sed -n 2p "$TMP/calls" | cut -d'|' -f2,3)"
+is "an edited prompt and a foreign one stay" "edited mine" "$(cat "$HOME_DIR/.codex/prompts/opsx-apply.md" "$HOME_DIR/.codex/prompts/review.md" | xargs)"
+printf '%s' "$OUT" | grep -q 'opsx-apply.md' && ok "the prompt that stays is named" || bad "the prompt that stays is named" "$OUT"
+sed -i.bak "s#^exec#case \"\$CODEX_HOME\" in \"$HOME_DIR\"/*) exit 1 ;; esac; exec#" "$TMP/wrap/openspec"
+PATH="$TMP/wrap:$PATH" rerun codex
+[ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'could not clean up' && [ -z "$(missing codex)" ] \
+  && ok "a clean-up that fails is reported, the skills stay bound" || bad "a clean-up that fails is reported, the skills stay bound" "exit $RC" "$OUT"
+
+# ---------------------------------------------------------------------------
+echo
+echo "E. When the CLI cannot generate, nothing changes"
+# ---------------------------------------------------------------------------
+# fails_clean <what> <openspec script body>
+fails_clean() {
+  old_machine; mkdir -p "$HOME_DIR/.codex/prompts"; echo old > "$HOME_DIR/.codex/prompts/opsx-apply.md"
+  mkdir -p "$TMP/stub"; printf '#!/usr/bin/env bash\n[ "$1" = --version ] && { echo 1.6.0; exit; }\n%s\n' "$2" > "$TMP/stub/openspec"; chmod +x "$TMP/stub/openspec"
+  before=$(cd "$TMP" && find "home-$CASE_N" "store-$CASE_N" -exec ls -ld {} \; | sort)
+  PATH="$TMP/stub:$PATH" rerun claude opencode codex
+  [ "$RC" -ne 0 ] && ok "$1: exits non-zero" || bad "$1: exits non-zero" "$OUT"
+  after=$(cd "$TMP" && find "home-$CASE_N" "store-$CASE_N" -exec ls -ld {} \; | sort)
+  [ "$(printf '%s' "$before" | awk '{print $1,$5,$9,$10,$11}')" = "$(printf '%s' "$after" | awk '{print $1,$5,$9,$10,$11}')" ] \
+    && ok "$1: home and store are as they were" || bad "$1: home and store are as they were" "$(diff <(echo "$before") <(echo "$after") | head -5)"
+  printf '%s' "$OUT" | grep -q '1\.6\.0' && ok "$1: names the installed version" || bad "$1: names the installed version" "$OUT"
+}
+fails_clean "a CLI without --scope" "echo \"error: unknown option '--scope'\" >&2; exit 1"
+printf '%s' "$OUT" | grep -q "unknown option" && ok "and passes on what the CLI said" || bad "and passes on what the CLI said" "$OUT"
+fails_clean "a CLI that leaves half a set" 'mkdir -p .agents/skills/openspec-propose; echo x > .agents/skills/openspec-propose/SKILL.md'
+
+scratch
 OUT=$( PATH="/usr/bin:/bin" "$BINDER" --home "$HOME_DIR" --store "$STORE" --host claude 2>&1 ); RC=$?
-[ "$RC" -ne 0 ] && ok "refuses when openspec is unavailable" \
-  || bad "refuses when openspec is unavailable" "exited 0 with no generator"
-printf '%s' "$OUT" | grep -qi 'openspec' \
-  && ok "names openspec as the missing generator" || bad "names openspec as the missing generator" "$(printf '%s' "$OUT" | head -2)"
-[ ! -e "$HOME_DIR/.claude/skills/openspec-propose" ] \
-  && ok "binds nothing when it cannot generate" || bad "binds nothing when it cannot generate" "a link was made"
+[ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'openspec is not installed' && [ -z "$(ls -A "$HOME_DIR")" ] \
+  && ok "without openspec it says so and binds nothing" || bad "without openspec it says so and binds nothing" "exit $RC" "$OUT"
 
 # ---------------------------------------------------------------------------
 echo
-echo "I. The reported count is what was bound, not what was attempted (code review I1)"
+echo "F. Entries that are not ours stay, and the count is what was bound"
 # ---------------------------------------------------------------------------
-# Section G proved a collision is REPORTED. It never read the count on the next
-# line, and the count was wrong: link() returned 0 on both collision paths, so
-# the caller's `&& n=$((n + 1))` scored every refusal as a success. Measured
-# before this was written — three colliding destinations printed three
-# `collision: ... left alone` lines and then `skills: 3 bound`, having created
-# no symlinks at all. A binder that reports binding what it declined to bind is
-# worse than one that fails, because the operator has no reason to look.
-fresh claude
-foreign_n=0
-for s in "$HOME_DIR"/.claude/skills/openspec-*; do
-  [ -e "$s" ] || continue
-  rm -rf "$s"; mkdir -p "$s"; printf 'foreign\n' > "$s/SKILL.md"
-  foreign_n=$((foreign_n + 1))
-done
-[ "$foreign_n" -gt 0 ] \
-  && ok "precondition: $foreign_n destinations made to collide" \
-  || bad "precondition: destinations made to collide" "the first run bound nothing to collide with"
+scratch; D="$HOME_DIR/.claude/skills"; mkdir -p "$D/openspec-propose" "$D/somebody-elses" "$TMP/other"
+echo foreign > "$D/openspec-propose/SKILL.md"; echo foreign > "$TMP/other/SKILL.md"
+ln -s "$TMP/other" "$D/openspec-explore"
 rerun claude
-printf '%s' "$OUT" | grep -q 'skills: 0 bound' \
-  && ok "a run that bound nothing reports zero, not the number it attempted" \
-  || bad "a run that bound nothing reports zero, not the number it attempted" \
-         "$(printf '%s' "$OUT" | grep 'skills:')"
-[ -z "$(find "$HOME_DIR/.claude/skills" -maxdepth 1 -type l 2>/dev/null)" ] \
-  && ok "and no symlink was in fact created" \
-  || bad "and no symlink was in fact created" "a link exists despite every destination colliding"
+[ "$RC" -ne 0 ] && ok "a collision exits non-zero" || bad "a collision exits non-zero" "$OUT"
+is "a foreign directory and link under our names stay" "foreign foreign" "$(cat "$D/openspec-propose/SKILL.md" "$D/openspec-explore/SKILL.md" | xargs)"
+is "both collisions are named" 2 "$(printf '%s\n' "$OUT" | grep -c 'collision: .*openspec-')"
+printf '%s' "$OUT" | grep -q 'skills: 5 bound' && ok "five are reported bound, not seven" || bad "five are reported bound, not seven" "$OUT"
+[ -d "$D/somebody-elses" ] && ok "an unrelated skill is untouched" || bad "an unrelated skill is untouched" "gone"
 
-# A link that cannot be created is a different failure from one that collided,
-# and it was silent: `mkdir -p ... && ln -s ...` returned non-zero, the caller
-# declined to count it, and nothing said why.
-#
-# The links must be ABSENT and the directory unwritable. Leaving the first run's
-# links in place tested nothing: link() found them already pointing where they
-# should and returned 0 on its own merits, so the run reported "6 bound" and was
-# right to. Caught by this assertion failing for the wrong reason.
-fresh claude
-rm -rf "$HOME_DIR"/.claude/skills/openspec-*
-chmod a-w "$HOME_DIR/.claude/skills" 2>/dev/null
+scratch; mkdir -p "$HOME_DIR/.claude/skills"; chmod a-w "$HOME_DIR/.claude/skills"
 rerun claude
-chmod u+w "$HOME_DIR/.claude/skills" 2>/dev/null
-printf '%s' "$OUT" | grep -qi 'could not link\|failed' \
-  && ok "a link that cannot be created is named, not passed over in silence" \
-  || bad "a link that cannot be created is named, not passed over in silence" \
-         "$(printf '%s' "$OUT" | head -4)"
+chmod u+w "$HOME_DIR/.claude/skills"
+printf '%s' "$OUT" | grep -q 'could not link' && [ "$RC" -ne 0 ] \
+  && ok "a link that cannot be created is named" || bad "a link that cannot be created is named" "exit $RC" "$OUT"
 
 # ---------------------------------------------------------------------------
 echo
-echo "J. A flag with no value is a usage error, not a shell error (code review I2)"
+echo "G. A flag with no value is a usage error, not a shell error (code review I2)"
 # ---------------------------------------------------------------------------
 # install.sh:328 fixes exactly this and carries a regression test for it — "a
 # bare --host is a usage error, not a shell error". The sibling install.sh CALLS
@@ -299,69 +260,46 @@ for flag in --host --store --home; do
     || bad "a bare $flag names the flag that was incomplete" "$(printf '%s' "$OUT" | head -1)"
 done
 
-# ---------------------------------------------------------------------------
-echo
-echo "K. vibe - its own skill directory, no commands"
-# ---------------------------------------------------------------------------
-SIX="apply-change archive-change explore propose sync-specs update-change"
-fresh vibe
-[ "$RC" -eq 0 ] && ok "exits zero" || bad "exits zero" "got $RC" "$(printf '%s' "$OUT" | head -3)"
-miss=""; for s in $SIX; do [ -e "$HOME_DIR/.vibe/skills/openspec-$s/SKILL.md" ] || miss="$miss $s"; done
-[ -z "$miss" ] && ok "all six skills resolve in ~/.vibe/skills" || bad "all six skills resolve in ~/.vibe/skills" "missing:$miss"
-[ "$(ls -A "$HOME_DIR")" = .vibe ] && [ "$(ls -A "$HOME_DIR/.vibe")" = skills ] \
-  && ok "nothing else is written, ~/.agents/skills included" \
-  || bad "nothing else is written, ~/.agents/skills included" "$(cd "$HOME_DIR" && find . -maxdepth 2 | head -5)"
-printf '%s' "$OUT" | grep -q 'none generated for vibe' \
-  && ok "the empty command surface is reported for vibe" \
-  || bad "the empty command surface is reported for vibe" "$OUT"
-
-fresh vibe omp
-[ -L "$HOME_DIR/.omp/agent/skills/openspec-propose" ] && [ -L "$HOME_DIR/.vibe/skills/openspec-propose" ] \
-  && [ ! -e "$HOME_DIR/.agents/skills" ] \
-  && ok "with omp, each host has its own set and the shared directory none" \
-  || bad "with omp, each host has its own set and the shared directory none" "$OUT"
-
-mkdir -p "$HOME_DIR/.vibe/skills/mine"; printf 'x\n' > "$HOME_DIR/.vibe/AGENTS.md"; printf 'y\n' > "$HOME_DIR/.vibe/skills/mine/SKILL.md"
-rerun vibe
-[ "$RC" -eq 0 ] && [ "$(cat "$HOME_DIR/.vibe/AGENTS.md" "$HOME_DIR/.vibe/skills/mine/SKILL.md")" = "$(printf 'x\ny')" ] \
-  && ok "the user's own files under ~/.vibe stay as they are" || bad "the user's own files under ~/.vibe stay as they are" "$OUT"
+OUT=$( "$BINDER" --home "$TMP" --store "" --host claude 2>&1 ); RC=$?
+[ "$RC" -eq 2 ] && ok "an empty --store is refused: the store is removed and rewritten" || bad "an empty --store is refused" "exit $RC" "$OUT"
 
 # ---------------------------------------------------------------------------
 echo
-echo "L. --check counts what is bound and writes nothing"
+echo "H. --check counts what is bound and writes nothing"
 # ---------------------------------------------------------------------------
 check_mode() { OUT=$( PATH="${CHECK_PATH:-$PATH}" "$BINDER" --check --home "$HOME_DIR" --store "$STORE" "$@" 2>&1 ); RC=$?; }
-says() { printf '%s\n' "$OUT" | grep -qE "^ *$1: $2 of 6 openspec skills bound"; }
-for h in claude codex opencode pi omp vibe; do
-  fresh "$h"; check_mode --host "$h"
-  [ "$RC" -eq 0 ] && says "$h" 6 && ok "$h: 6 of 6 after a bind" || bad "$h: 6 of 6 after a bind" "exit $RC" "$OUT"
-done
+says() { printf '%s\n' "$OUT" | grep -qE "^ *$1: $2 of 7 openspec skills bound"; }
+fresh $ALL; check_mode
+n=0; for h in $ALL; do says "$h" 7 && n=$((n + 1)); done
+is "all six hosts have 7 of 7 after a bind" "0 6" "$RC $n"
 
-fresh vibe
 D="$HOME_DIR/.vibe/skills"
-mkdir -p "$TMP/other"; printf 'x\n' > "$TMP/other/SKILL.md"
 ln -s "$TMP/other" "$D/openspec-change-review"
 check_mode --host vibe
-says vibe 6 && ok "openspec-change-review is not counted" || bad "openspec-change-review is not counted" "$OUT"
+says vibe 7 && ok "openspec-change-review is not counted" || bad "openspec-change-review is not counted" "$OUT"
 rm "$D/openspec-propose"; ln -s "$TMP/other" "$D/openspec-propose"
-rm "$D/openspec-explore"; mkdir "$D/openspec-explore"; printf 'x\n' > "$D/openspec-explore/SKILL.md"
+rm "$D/openspec-explore"; mkdir "$D/openspec-explore"; echo x > "$D/openspec-explore/SKILL.md"
 check_mode --host vibe
-says vibe 4 && ok "a foreign link and a copy are not counted" || bad "a foreign link and a copy are not counted" "$OUT"
-rm -rf "$STORE/vibe/.vibe/skills/openspec-sync-specs"
+says vibe 5 && ok "a foreign link and a copy are not counted" || bad "a foreign link and a copy are not counted" "$OUT"
+rm -rf "$STORE/skills/openspec-sync-specs"
+mkdir "$STORE/skills/openspec-extra"; echo x > "$STORE/skills/openspec-extra/SKILL.md"; ln -s "$STORE/skills/openspec-extra" "$D/openspec-extra"
 check_mode --host vibe
-says vibe 3 && ok "a dangling link is not counted" || bad "a dangling link is not counted" "$OUT"
+says vibe 4 && ok "a dangling link is not counted, and an extra skill does not hide it" || bad "a dangling link is not counted, and an extra skill does not hide it" "$OUT"
 
-mkdir -p "$STORE/vibe/.vibe/skills/openspec-extra"; printf 'x\n' > "$STORE/vibe/.vibe/skills/openspec-extra/SKILL.md"
-ln -s "$STORE/vibe/.vibe/skills/openspec-extra" "$D/openspec-extra"
-check_mode --host vibe
-says vibe 3 && ok "a seventh skill does not hide a missing one" || bad "a seventh skill does not hide a missing one" "$OUT"
+old_machine; check_mode --host claude
+says claude 0 && ok "links from OpenSpec 1 do not count" || bad "links from OpenSpec 1 do not count" "$OUT"
 
-CASE_N=$((CASE_N + 1)); HOME_DIR="$TMP/home-$CASE_N"; STORE="$TMP/store-$CASE_N"; mkdir -p "$HOME_DIR"
-CHECK_PATH="/usr/bin:/bin" check_mode
-n=0; for h in claude codex opencode pi omp vibe; do says "$h" 0 && n=$((n + 1)); done
-[ "$RC" -eq 0 ] && [ "$n" = 6 ] && ok "without a host it reports all six, needs no openspec and exits 0" \
-  || bad "without a host it reports all six, needs no openspec and exits 0" "exit $RC, $n hosts" "$OUT"
+scratch; CHECK_PATH="/usr/bin:/bin" check_mode
+n=0; for h in $ALL; do says "$h" 0 && n=$((n + 1)); done
+is "on an empty home it reports all six, without openspec, and exits 0" "0 6" "$RC $n"
 [ -z "$(ls -A "$HOME_DIR")" ] && [ ! -e "$STORE" ] && ok "the check writes nothing" || bad "the check writes nothing" "$(ls -A "$HOME_DIR")"
+
+mkdir -p "$HOME_DIR/.agents/skills/openspec-propose"; echo global > "$HOME_DIR/.agents/skills/openspec-propose/SKILL.md"
+check_mode
+printf '%s' "$OUT" | grep -q 'second set.*\.agents/skills' && ok "a set of the CLI's global scope is reported" || bad "a set of the CLI's global scope is reported" "$OUT"
+rerun vibe
+printf '%s' "$OUT" | grep -q 'second set.*\.agents/skills' && [ "$RC" -eq 0 ] && [ "$(cat "$HOME_DIR/.agents/skills/openspec-propose/SKILL.md")" = global ] \
+  && ok "by a run too, which leaves it alone" || bad "by a run too, which leaves it alone" "exit $RC" "$OUT"
 
 echo
 echo "  passed: $pass   failed: $fail"
