@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`flow-done` looks for the PR in the repository of `origin`.** With a second remote that
+`gh` takes as its base, it asked in that repository: a merged PR was not found, and a PR
+from a branch of the same name there could close the epic. Conformance impact for hosts:
+none.
+
 **The full run at the end also counts at branch close.** This changes a gate.
 `agentic-apps-workflow` 4.8.0 no longer repeats the suite at branch close when the session
 names the command, result and commit of the earlier run and nothing it depends on has
