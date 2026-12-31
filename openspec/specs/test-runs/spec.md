@@ -16,7 +16,19 @@ The workflow skill SHALL tell a session how much to test and how often:
   can notice needs no run.
 - A passing run SHALL NOT be repeated unless something it depends on has changed
   since: code, tests, test data, configuration, dependencies or environment.
-  A gate whose skill asks for a run of its own SHALL still get it.
+  A gate whose skill asks for a run of its own SHALL still get it, except branch
+  close, as the next point says.
+- The full run from the end SHALL also count at branch close, in place of the run
+  that the skill of that gate asks for, when both hold:
+  - The session can name the command, its result and the commit it ran on, and
+    nothing was uncommitted during the run. It names all three at branch close, and in
+    the PR body when there is a PR.
+  - Nothing the run depends on has changed since that commit. The session compares
+    the commit with the present state, and accounts for what git does not show, such
+    as installed dependencies and the environment.
+
+  When one of them fails or the session cannot tell, branch close SHALL run the full
+  suite. A run on the merged result of a local merge SHALL stay due.
 - Benchmarks only for performance work, before and after the change.
 
 For migrations, security changes and hard-to-reproduce bugs the skill SHALL set no
@@ -61,8 +73,31 @@ canonical block of spec section 11.
 
 #### Scenario: Branch close asks for the suite
 
-- **WHEN** the skill of the branch-close gate asks for a full run
-- **THEN** the session runs it, also when the run at verification passed
+- **WHEN** the full suite passed at verification on a commit with nothing uncommitted,
+  and only text that no test reads has changed since
+- **THEN** branch close does not run the suite again
+- **AND** the session names the command, the result and the commit of that run, in the
+  PR body when there is a PR
+
+#### Scenario: Something changed before branch close
+
+- **WHEN** code, tests, test data, configuration, dependencies or environment that the
+  suite depends on changed after the full run, for example because `main` was merged in
+- **THEN** branch close runs the full suite
+
+#### Scenario: The earlier run cannot be proven
+
+- **WHEN** the session cannot name the command, the result or the commit of the full
+  run, files were uncommitted during it, or it is unclear whether something it depends
+  on has changed
+- **THEN** branch close runs the full suite
+
+#### Scenario: The branch is merged locally
+
+- **WHEN** the earlier full run counts and branch close merges the branch locally
+- **THEN** the suite does not run again before the merge, and the session names the
+  command, the result and the commit of the earlier run in its report
+- **AND** the tests run on the merged result
 
 #### Scenario: Performance work
 
