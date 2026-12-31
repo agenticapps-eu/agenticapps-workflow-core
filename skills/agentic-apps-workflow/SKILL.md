@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.7.0
+version: 4.8.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -147,7 +147,15 @@ Test enough to know, not more:
   in a README, needs no run.
 - **Passing runs:** do not repeat one unless something it depends on has changed
   since: code, tests, test data, configuration, dependencies or environment.
-  A gate whose skill asks for a run of its own still gets it.
+  A gate whose skill asks for a run of its own still gets it, except branch close.
+- **Branch close:** the full run from the end counts here too, in place of the one
+  `finishing-a-development-branch` asks for, if you can prove it. Name its command,
+  its result and the commit it ran on with nothing uncommitted, in the PR body when
+  there is a PR. Compare that commit with now (`git diff --name-only <commit>` and
+  `git status --short`), and account for what git does not show, such as installed
+  dependencies and the environment. If something the run depends on has changed, or
+  you cannot tell, run the full suite. After a local merge, the run on the merged
+  result stays due.
 - **Benchmarks:** only for performance work, before and after the change.
 - **Migrations, security changes and hard-to-reproduce bugs:** check as much as
   you need, on top of the runs above.
@@ -184,7 +192,8 @@ one rejected alternative. Code-review reports a record without one as incomplete
 
 **Designs belong to their change.** A design that a bound skill writes goes into
 `openspec/changes/<id>/`, as its `design.md`. `brainstorming` defaults to
-`docs/superpowers/specs/`; do not create that directory.
+`docs/superpowers/specs/`; do not create that directory. A plan from `writing-plans`
+is the change's `tasks.md`, not a file under `docs/superpowers/plans/`.
 
 **Glossary.** `CONTEXT.md` at the repository root is the domain glossary: terms
 and meanings, never implementation. Use its words in names, specs, tasks and
