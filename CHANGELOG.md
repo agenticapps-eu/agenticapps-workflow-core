@@ -30,8 +30,10 @@ none.
 is unchanged and works with both. 2.5.0 fails changes that 1.6.0 passed: a MODIFIED
 requirement that drops a scenario of the current spec, a scenario without a body, a
 requirement under an unknown section, and an `openspec/config.yaml` that is not valid
-YAML. A new test runs the gate against the installed CLI. Conformance impact for hosts:
-none; a repository that copies the new workflow gets the stricter checks.
+YAML. It accepts two things that 1.6.0 refused: a requirement without SHALL or MUST, and
+a change without a spec delta that declares `skip_specs: true`. A new test runs the gate
+against the installed CLI. Conformance impact for hosts: none; a repository that copies
+the new workflow gets these other checks.
 
 **The full run at the end also counts at branch close.** This changes a gate.
 `agentic-apps-workflow` 4.8.0 no longer repeats the suite at branch close when the session

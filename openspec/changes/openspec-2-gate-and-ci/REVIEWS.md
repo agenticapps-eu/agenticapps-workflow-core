@@ -33,6 +33,22 @@ Read and applied `the-pragmatic-programmer` mini rule set.
 - 1.6.0 in the delta: not changed. The support is temporary and ends with this series.
   Task 2.2 requires the full suite, with the new test, on both versions.
 
+## Code review
+
+Codex (gpt-6.1-sol) read the diff against `origin/main` at 7124b40: 7057 bytes, the whole
+input. Left out: the five files of this change directory. Gemini, Vibe and OpenCode were
+not needed. It asked for changes.
+
+- Important, the pin check missed an unpinned install beside a pinned one on the same
+  line: fixed. It now reads every occurrence, and the test has that case.
+- Minor, the changelog named only what 2.5.0 newly refuses: fixed. It also names the two
+  things it newly accepts.
+
+Security check of the diff (`cso --diff --infra`): no finding. The workflow keeps
+`pull_request`, read-only permissions and no stored credentials. The 2.5.0 package and its
+dependencies have no install scripts and no known advisory, and all 60 registry signatures
+verify.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:6c8ef1de0a09ad203ce5141428074c1853a31b9556ec839ab8dd65b2a1e84a49

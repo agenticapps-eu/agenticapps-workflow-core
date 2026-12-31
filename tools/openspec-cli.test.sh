@@ -23,10 +23,16 @@ expect() { # <what> <wanted exit> <actual exit>
 # Prints the exact version a workflow installs; nothing if any install has none.
 pin() {
   local installs
-  installs=$(grep -E '^[^#]*npm (i|install) .*@fission-ai/openspec' "$1" |
-    sed -E 's/.*@fission-ai\/openspec//; s/[[:space:]].*//' | sort -u)
-  [[ $installs =~ ^@[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "${installs#@}"
+  installs=$(grep -vE '^[[:space:]]*#' "$1" | grep -oE '@fission-ai/openspec[^[:space:];&|]*' | sort -u)
+  [[ $installs =~ ^@fission-ai/openspec@([0-9]+\.[0-9]+\.[0-9]+)$ ]] && printf '%s' "${BASH_REMATCH[1]}"
 }
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+echo 'run: npm i -g @fission-ai/openspec && npm i -g @fission-ai/openspec@2.5.0' > "$TMP/two.yml"
+if [ -z "$(pin "$TMP/two.yml")" ]; then ok "an unpinned install beside a pinned one is found"
+else fail "an unpinned install beside a pinned one is not found"; fi
 
 core=$(pin "$CORE"); published=$(pin "$PUBLISHED")
 [ -n "$core" ] || fail "no single exact openspec version in $CORE"
@@ -41,9 +47,6 @@ if ! command -v "$OPENSPEC_BIN" >/dev/null 2>&1; then
   exit 1
 fi
 echo "  openspec $("$OPENSPEC_BIN" --version)"
-
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
 
 scratch() { # <name> ; stdin = the spec delta
   local change=$TMP/$1/openspec/changes/demo
