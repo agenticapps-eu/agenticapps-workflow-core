@@ -18,15 +18,15 @@ It SHALL NOT carry **any artifact this workflow publishes** — skills, hooks, h
 shims, host settings written by this workflow, workflow configuration files, or
 command definitions. Those are machine-level and are established by `install.sh`.
 
-**This includes the `openspec` CLI's own per-project files.** `openspec init
---tools <host>` writes six skills, and for most hosts a set of commands, into the
-repository — it is a per-project agent installer, and it is the last thing still
-putting behaviour in a repository. `workflow-installation` binds those files
+**This includes the `openspec` CLI's own per-project files.** `openspec init` can
+write its skills into the repository, and OpenSpec 1 wrote a set of commands beside
+them for most hosts — it is a per-project agent installer, and it is the last thing
+still putting behaviour in a repository. `workflow-installation` binds the skills
 machine-level instead, and the initializer passes `--tools none`, so a repository
-receives none of them and `/opsx:*` resolves from the machine.
+receives none of them and the `openspec-*` skills resolve from the machine.
 
 An earlier revision of this requirement kept them, on the grounds that another
-tool owns them and deleting them breaks `/opsx:*`. Ownership was the right test
+tool owns them and deleting them breaks its commands. Ownership was the right test
 and the wrong conclusion: it left new repositories, which never receive them, and
 swept repositories, which kept them, in two different shapes — the drift this
 capability exists to end.
@@ -35,8 +35,8 @@ capability exists to end.
 
 - **WHEN** a repository carries `openspec-*` skills or `opsx` command files
 - **THEN** they are removed with everything else, because the machine-level
-  binding provides them
-- **AND** `/opsx:*` SHALL still resolve in that repository afterwards
+  binding provides the skills, which replace the commands
+- **AND** the `openspec-*` skills SHALL still resolve in that repository afterwards
 
 The division is what makes a fresh clone work: the repository carries what is
 true *about this repository*, which no other machine can supply, and the machine

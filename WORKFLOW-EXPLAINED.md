@@ -28,8 +28,10 @@ OpenSpec is a standalone CLI, run from a terminal — not something that lives "
 agent. Current shape (always confirm with `openspec --help`): `openspec init --tools
 claude,codex,opencode,pi`, `openspec new change <name>`, `openspec validate --all`,
 `openspec show`, `openspec archive <name> -y`, `openspec update`. Project context lives in
-`openspec/config.yaml` under `context:`. Adopt the **OPSX Core profile** (`/opsx:explore ·
-propose · apply · archive`) — it maps 1:1 to the loop below; skip the Expanded profile.
+`openspec/config.yaml` under `context:`. Use the **core profile**, the default. Its skills
+`openspec-explore`, `openspec-propose`, `openspec-apply-change` and `openspec-archive-change`
+map 1:1 to the loop below. Your host's prefix differs (`/openspec-propose`,
+`$openspec-propose`, …).
 Details in `OPENSPEC-CLI-AND-MULTIHOST.md`.
 
 ## The directory shape
@@ -61,7 +63,7 @@ answers "how did it get that way?". `docs/decisions/` answers "why?". Linear ans
    Linear issue (roadmap)
         │  change references its Linear ID — no sync
         ▼
- 1 · propose      →  openspec new change <name>  (/opsx:propose)
+ 1 · propose      →  openspec new change <name>  (skill openspec-propose)
      │               writes proposal.md + design.md + SPEC DELTA + tasks.md
      ▼
  2 · validate     →  openspec validate --all   (STRUCTURAL: every requirement has a scenario)
@@ -69,14 +71,15 @@ answers "how did it get that way?". `docs/decisions/` answers "why?". Linear ans
  2b · plan-review →  one other-vendor agent adversarially reviews the change
      │               (proposal + spec delta) → changes/<name>/REVIEWS.md   [keeps ADR-0018]
      ▼  ══ gate: no code edit until validate GREEN; review reported — hook + CI backstop ══
- 3 · build        →  /opsx:apply + Superpowers: brainstorm? → writing-plans → TDD (RED→GREEN)
+ 3 · build        →  openspec-apply-change + Superpowers: brainstorm? → writing-plans → TDD (RED→GREEN)
      │               conditional gates: security always · db-sentinel if SQL/RLS · design/qa if UI
      ▼
  4 · code-review  →  Superpowers independent reviewer of the DIFF (Stage 2)
      ▼
  5 · verification →  verification-before-completion: diff satisfies tasks + spec delta
      ▼
- 6 · archive      →  openspec archive <name> -y  (/opsx:archive) — folds delta into specs/
+ 6 · archive      →  openspec archive <name> -y  (skill openspec-archive-change)
+     │               folds delta into specs/
      ▼
  7 · ship         →  commit · PR · changelog · version · close Linear   (OpenSpec does NOT do this)
         ↻ next change
@@ -191,7 +194,7 @@ CLI runs *outside* the agent, so no agent is privileged.
 - **Repo-specific:** `openspec/` (specs, changes, `config.yaml`) · the generated per-tool
   commands · the hook + CI wiring.
 - **An unsupported agent still works** via the CLI + `AGENTS.md` + the spec files — it just
-  loses the `/opsx:*` slash sugar. *(Open item: opencode + pi hook surfaces are unconfirmed
+  loses the `openspec-*` skills. *(Open item: opencode + pi hook surfaces are unconfirmed
   — verify during their host rollout.)*
 
 ## Also kept (cross-cutting — see GATE-INVENTORY.md)

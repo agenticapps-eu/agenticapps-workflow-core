@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**The texts name the skills of OpenSpec 2.** The workflow skill (4.8.1), the diagram, the
+cheatsheet, the guides and the prompts named `/opsx` commands, which 2.5.0 no longer has.
+They now name the `openspec-*` skills, and as steps only those that 1.6.0 has too.
+Conformance impact for hosts: none.
+
 **`install.sh` binds the skills of OpenSpec 2.** `bind-openspec-tools.sh` 2.0.0 generates
 one set for all hosts, again on every run, and links it into each host's own directory
 (ADR-0044). It removes what earlier versions left for a host it binds: `/opsx` commands,

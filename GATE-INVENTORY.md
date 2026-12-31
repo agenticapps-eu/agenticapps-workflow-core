@@ -38,7 +38,7 @@ Linear owns *what's next*. That's the "complementary, not conflicting" you descr
 |---|---|---|
 | **security (cso)** | codex-cso | **KEEP — always-on for product repos.** OpenSpec has zero security capability. cParx has real surface (JWT/RLS/IDOR — it's literally in the analysis-pipeline spec's auth requirement). Fires when a change touches executable/auth/data-exposure code. **Answer to your question: yes, absolutely keep cso.** |
 | **plan-review (multi-AI adversarial)** | codex-plan-review | **KEEP — adversarial review of the *plan*** (≥2 other-vendor CLIs → REVIEWS.md). Retargeted to the change (proposal + delta). Not covered by OpenSpec (validate is a lint). Closes ADR-0018. |
-| spec-review (Stage 1) | codex-spec-review | **RETIRE as a separate gate** — its structural half is `/opsx:validate`; its "does the spec make sense" half is now the plan-review adversarial pass over the delta. Fully absorbed. |
+| spec-review (Stage 1) | codex-spec-review | **RETIRE as a separate gate** — its structural half is `openspec validate`; its "does the spec make sense" half is now the plan-review adversarial pass over the delta. Fully absorbed. |
 | database-sentinel | codex-database-sentinel-audit | KEEP — conditional (change touches SQL/schema/RLS). |
 | qa / ui-preview | codex-qa | KEEP — conditional (change touches UI / dev server). |
 | design-shotgun | codex-design-shotgun | KEEP — conditional (UI). |
@@ -69,9 +69,9 @@ Linear owns *what's next*. That's the "complementary, not conflicting" you descr
 
 ## E. What actually retires (net) — and nothing is lost
 
-- GSD **front-end engine** (discuss/plan/verify as the *driver*) → `/opsx:propose` +
-  `/opsx:validate` + Superpowers. The *capabilities* move; the driver goes.
-- `gsd-plan-phase` → `/opsx:propose`. `gsd-ship` → `/opsx:archive` **+ kept ship
+- GSD **front-end engine** (discuss/plan/verify as the *driver*) → `openspec-propose` +
+  `openspec validate` + Superpowers. The *capabilities* move; the driver goes.
+- `gsd-plan-phase` → `openspec-propose`. `gsd-ship` → `openspec-archive-change` **+ kept ship
   mechanics** (commit/PR/changelog/version). `gsd-verify-work` →
   superpowers:verification. `gsd-audit-milestone` → `openspec validate` + `openspec
   list` + Linear coverage.

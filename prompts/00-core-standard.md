@@ -47,7 +47,7 @@ migrations). It must encode the two tiers explicitly:
 ### 3. ADR
 Write `docs/decisions/NNNN-openspec-superpowers-standard.md`: Accepted; supersedes
 ADR-0007 (bind-upstream-gsd, now bind-upstream-openspec), ADR-0009 plan-review-gate
-(retargeted), ADR-0003 (gsd-entry-points → opsx commands). Record: gitnexus removed;
+(retargeted), ADR-0003 (gsd-entry-points → `openspec-*` skills). Record: gitnexus removed;
 Linear loose-coupled; gate collapse; go-skills on measured trial (link MEASUREMENT.md).
 Mark `docs/standards/gsd-binding-and-planning.md` SUPERSEDED with a pointer.
 

@@ -17,7 +17,7 @@ OpenSpec natively supports all four hosts — generate every present host's comm
 in one shot: `openspec update --tools claude,codex,opencode,pi` (or just `{{HOST}}` in a
 single-host repo). Adopt the OPSX **Core** profile. Do not copy OpenSpec's internals —
 the CLI is a standalone binary (agent-agnostic); agents just call it. Update `install.sh`
-so the trigger skill, gates, the generated `opsx` commands, and the gate wiring install
+so the trigger skill, gates, the generated `openspec-*` skills, and the gate wiring install
 into this host's skills dir (`~/.claude/skills` | `~/.codex/skills` | opencode | pi equivalent).
 
 ### 2. Remove gitnexus
@@ -45,7 +45,7 @@ feedback and can't gate its own installing session). Add a reviewer wrapper that
 hook surfaces are unconfirmed — verify them in this step.
 
 ### 4. Collapse the gates
-Retire only `spec-review`'s *structural* role into `/opsx:validate`. **Keep
+Retire only `spec-review`'s *structural* role into `openspec validate`. **Keep
 `plan-review`** (multi-AI, retargeted per step 3). Keep `cso` (always-on, product repos).
 Make `database-sentinel`, `qa`,
 `design-critique`, `design-shotgun`, `impeccable` **conditional** — fire only when the
