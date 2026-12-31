@@ -323,20 +323,19 @@ install_hosts() {
     bind_dir "$HOME/$dir" "$readers"
   done
 
-  # The openspec CLI's own skills and commands, bound once per machine so no
-  # repository has to carry them. ONE call naming every host: the per-host
-  # shapes differ wildly — claude nests its commands, opencode flattens them,
-  # codex has none and pi has no machine directory at all — and that knowledge
-  # belongs in the binder, not in a per-host branch here. A binder failure is
-  # reported and does not fail the install: it means openspec is missing or a
-  # name collided, neither of which is the workflow failing to install.
+  # The openspec CLI's own skills, bound once per machine so no repository has to
+  # carry them. ONE call naming every host: which directory each host reads is
+  # the binder's knowledge, not a per-host branch here. A binder failure is
+  # reported and does not fail the install: it means openspec is missing or
+  # older than 2, or a name collided, none of which is the workflow failing to
+  # install.
   local hostargs="" n
   for n in $REQUESTED; do hostargs="$hostargs --host $n"; done
   # It reports itself; capturing its output here would only be this file
   # reprinting another file's words, and the budget is spent better elsewhere.
   # shellcheck disable=SC2086
-  "$OPSXBIND" $hostargs || say "  opsx tooling: not fully bound"
-  # Unlike the opsx binder, a failure here is a skipped step: the hooks are the
+  "$OPSXBIND" $hostargs || say "  openspec tooling: not fully bound"
+  # Unlike the openspec binder, a failure here is a skipped step: the hooks are the
   # one host configuration this install writes, and a half-bound file is state.
   # shellcheck disable=SC2086
   "$FLOWBIND" $hostargs || skip "the flow hooks were not bound"
