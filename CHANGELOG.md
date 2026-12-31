@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**`install.sh` binds the skills of OpenSpec 2.** `bind-openspec-tools.sh` 2.0.0 generates
+one set for all hosts, again on every run, and links it into each host's own directory
+(ADR-0044). It removes what earlier versions left for a host it binds: `/opsx` commands,
+old links, the old store directory and unedited Codex prompts. It needs OpenSpec 2; with
+1.6.0 it says so and changes nothing. After an update of the CLI run `install.sh` once.
+Conformance impact for hosts: none.
+
 **`flow-done` looks for the PR in the repository of `origin`.** With a second remote that
 `gh` takes as its base, it asked in that repository: a merged PR was not found, and a PR
 from a branch of the same name there could close the epic. Conformance impact for hosts:
