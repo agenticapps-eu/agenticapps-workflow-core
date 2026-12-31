@@ -24,6 +24,18 @@ Read and applied the `the-pragmatic-programmer` mini rule set.
 - Scenarios cover killed runs, concurrent runs, and tests requiring no external cleanup.
 - No concrete correctness, security, or PII issues found in the supplied change.
 
+## Resolution
+
+No findings to resolve. Gemini, Vibe and OpenCode were not needed.
+
+## Code and security review of the diff
+
+codex (gpt-6.1-sol) approved it without findings, on 2241 bytes: the diff against
+`origin/main` without `openspec/` (left out: this change's directory, no generated
+files). It received all of it and read both rule sets. It noted that the lock must be
+held for as long as the run uses what it created. "Released when its connection ends"
+covers that for a general description, so the text stays.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:829b62a1d0fc7807179f2ee2a02df136dd062318e4592f501b03effe83b75027
