@@ -7,5 +7,5 @@
 - [x] 1.3 `CHANGELOG.md`, with what 2.5.0 newly refuses.
 - [x] 1.4 Validate the other repositories with 2.5.0, read-only, and report failures.
 - [x] 2.1 Code review by another vendor and security check of the diff.
-- [ ] 2.2 Full suite with 1.6.0 and 2.5.0.
-- [ ] 2.3 Archive, open the PR, get checks green. No merge.
+- [x] 2.2 Full suite with 1.6.0 and 2.5.0.
+- [x] 2.3 Archive, open the PR, get checks green. No merge.
