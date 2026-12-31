@@ -1,14 +1,14 @@
 %%{init: {"look":"handDrawn","theme":"base","themeVariables":{"fontFamily":"Comic Sans MS, Segoe Print, cursive","fontSize":"16px","lineColor":"#555"}}}%%
 flowchart TB
     L["Linear issue&nbsp;&nbsp;·&nbsp;&nbsp;roadmap / priority"]:::linear
-    P["1 · propose&nbsp;&nbsp;—&nbsp;&nbsp;openspec new change (/opsx:propose)<br/>proposal + design + SPEC DELTA + tasks"]:::spec
+    P["1 · propose&nbsp;&nbsp;—&nbsp;&nbsp;openspec new change (openspec-propose)<br/>proposal + design + SPEC DELTA + tasks"]:::spec
     V["2 · validate&nbsp;&nbsp;—&nbsp;&nbsp;openspec validate --all<br/>(every requirement has a scenario)"]:::spec
     PR["2b · plan-review&nbsp;&nbsp;—&nbsp;&nbsp;one AI of another vendor adversarially reviews the delta → REVIEWS.md"]:::gate
     H{{"hook + CI — no code edits until openspec validate --all is GREEN"}}:::hook
-    B["3 · build&nbsp;&nbsp;—&nbsp;&nbsp;/opsx:apply + Superpowers: writing-plans → TDD (RED → GREEN)"]:::exec
+    B["3 · build&nbsp;&nbsp;—&nbsp;&nbsp;openspec-apply-change + Superpowers: writing-plans → TDD (RED → GREEN)"]:::exec
     CR["4 · code-review&nbsp;&nbsp;—&nbsp;&nbsp;one reviewer of another vendor reads the DIFF"]:::exec
     VER["5 · verification&nbsp;&nbsp;—&nbsp;&nbsp;diff satisfies tasks + spec delta"]:::exec
-    AR["6 · archive&nbsp;&nbsp;—&nbsp;&nbsp;openspec archive -y (/opsx:archive)<br/>fold delta into specs/ (now current truth)"]:::spec
+    AR["6 · archive&nbsp;&nbsp;—&nbsp;&nbsp;openspec archive -y (openspec-archive-change)<br/>fold delta into specs/ (now current truth)"]:::spec
     SH["7 · ship&nbsp;&nbsp;—&nbsp;&nbsp;commit · PR · changelog · version · close Linear&nbsp;&nbsp;↻"]:::ship
     COND(["conditional gates by what the change touches:&nbsp; security always · qa if UI"]):::cond
 

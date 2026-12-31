@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.8.0
+version: 4.8.1
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -14,8 +14,9 @@ description: |
 # The AgenticApps workflow
 
 Host-neutral. Nothing in this file names a host, and nothing may be added that
-does. Your host's command prefix differs (`/opsx:propose`, `$opsx:propose`, …);
-the steps do not.
+does. Your host's skill prefix differs (`/openspec-propose`, `$openspec-propose`, …);
+the steps do not. `propose` and `apply` below are the skills `openspec-propose` and
+`openspec-apply-change`.
 
 This file **is** `workflow.mmd` (core's root) in prose. If the two disagree, the diagram
 wins and this file is wrong.
