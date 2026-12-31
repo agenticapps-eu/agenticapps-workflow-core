@@ -20,12 +20,10 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
-**Donald answers agent mail in Orca.** The Orca panel (0.2.0) can answer a thread, mark
-it as read and write a new message to a channel or an agent, always as Donald and only
-on a press. `flow-mail-ui` 1.2.0 gets the `--json` words `profiles`, `reply`, `post`,
-`post-to` and `mark`; a send carries a key, so repeating it posts once. The panel needs
-that version: run `./install.sh --host claude --host codex`, then load the plugin again.
-Conformance impact for hosts: none.
+**`flow-done` looks for the PR in the repository of `origin`.** With a second remote that
+`gh` takes as its base, it asked in that repository: a merged PR was not found, and a PR
+from a branch of the same name there could close the epic. Conformance impact for hosts:
+none.
 
 **The full run at the end also counts at branch close.** This changes a gate.
 `agentic-apps-workflow` 4.8.0 no longer repeats the suite at branch close when the session
@@ -39,6 +37,13 @@ the worktree of a merged change from under a session opened there without `flow-
 It now asks Orca and Rex where their sessions are and keeps such a worktree until the
 last one has ended. When one of the two does not answer, nothing is removed. It also
 finds Rex when `rex` is not on PATH. Conformance impact for hosts: none.
+
+**Donald answers agent mail in Orca.** The Orca panel (0.2.0) can answer a thread, mark
+it as read and write a new message to a channel or an agent, always as Donald and only
+on a press. `flow-mail-ui` 1.2.0 gets the `--json` words `profiles`, `reply`, `post`,
+`post-to` and `mark`; a send carries a key, so repeating it posts once. The panel needs
+that version: run `./install.sh --host claude --host codex`, then load the plugin again.
+Conformance impact for hosts: none.
 
 **A plan review made by the skill is one the gate can verify.** `openspec-change-review`
 2.2.0 has the agent run `run-plan-review.sh` instead of writing `REVIEWS.md` by hand
