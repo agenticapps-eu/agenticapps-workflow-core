@@ -43,6 +43,41 @@ test('passes each request on as arguments, without a shell', async () => {
   await worker.deactivate()
 })
 
+test('writes with the text on stdin, each request on its own', async () => {
+  const log = script(`cat >> "$FLOW_BIN/text"; echo '{"id":"42","channel":"core"}'`)
+  const worker = await mountWorker(main)
+  const text = '--as x; $(touch y)\n"two" \u{1F600}'
+  assert.deepEqual(await worker.request('mail.reply', { id: '7', text, key: 'key-12345' }), { id: '42', channel: 'core' })
+  await worker.request('mail.post', { to: { channel: 'core' }, text: 'a', key: 'key-12346' })
+  await worker.request('mail.post', { to: { profile: 'codex-app' }, text: 'b', key: 'key-12347' })
+  await worker.request('mail.mark', { id: '9' })
+  assert.deepEqual(log(), [
+    '4', '--json', 'reply', '7', 'key-12345',
+    '4', '--json', 'post', 'core', 'key-12346',
+    '4', '--json', 'post-to', 'codex-app', 'key-12347',
+    '3', '--json', 'mark', '9'
+  ])
+  assert.equal(readFileSync(join(process.env.FLOW_BIN!, 'text'), 'utf8'), `${text}ab`)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('says when a message may have been sent, and survives a script that reads nothing', async () => {
+  const worker = await mountWorker(main)
+  script('echo "flow-mail-ui: the board did not confirm the message; it may have been sent" >&2; exit 4')
+  await rejects(worker.request('mail.reply', { id: '7', text: 'x'.repeat(9500), key: 'key-12345' }), /may have been sent/)
+  script('echo "flow-mail-ui: bad arguments for --json: reply 7 k" >&2; exit 2')
+  await rejects(worker.request('mail.reply', { id: '7', text: 'x'.repeat(9500), key: 'key-12345' }), /bad arguments/)
+  await worker.deactivate()
+})
+
+test('lists channels and profiles as targets', async () => {
+  script(`case "$2" in channels) echo '{"channels":[{"name":"core","threads":1}],"more":false}' ;; *) echo '{"profiles":[{"name":"codex-app"}],"more":true}' ;; esac`)
+  const worker = await mountWorker(main)
+  assert.deepEqual(await worker.request('mail.targets'), { channels: ['core'], profiles: ['codex-app'], more: true })
+  await worker.deactivate()
+})
+
 test('tells an unreachable board from other failures', async () => {
   const worker = await mountWorker(main)
   script('echo "flow-mail-ui: the board does not answer" >&2; exit 3')

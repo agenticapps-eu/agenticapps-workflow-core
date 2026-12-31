@@ -43,7 +43,7 @@ fresh() {
          FLOW_MAIL_VB="$H/stubs/vb" TMPDIR="$H/tmp"
   : > "$FAKE_LOG"; echo '[]' > "$FAKE_BD_DB"
   unset FLOW_CHANGE FLOW_MAIL_PROFILE FLOW_MAIL_YAML FLOW_STATE_DIR BEADS_DIR FAKE_VB_FAIL FAKE_VB_PRINCIPAL CLAUDECODE CODEX_THREAD_ID \
-        FAKE_VB_JSON FAKE_VB_THREAD FAKE_VB_THREAD_FILE FAKE_VB_CHANNEL FAKE_VB_CHANNELS FAKE_VB_HANG FAKE_CURL_FAIL FAKE_CURL_HANG FAKE_EDIT FAKE_EDIT_FAIL EDITOR PAGER
+        FAKE_VB_JSON FAKE_VB_THREAD FAKE_VB_THREAD_FILE FAKE_VB_CHANNEL FAKE_VB_CHANNELS FAKE_VB_ACTORS FAKE_VB_SENT FAKE_VB_HANG FAKE_CURL_FAIL FAKE_CURL_HANG FAKE_EDIT FAKE_EDIT_FAIL EDITOR PAGER
   host_is claude; CWD="$WT"
 }
 host_is() { printf '9000 9001 bash\n9001 9002 %s\n9002 1 launchd\n' "$1" > "$FAKE_PS"; }
@@ -551,6 +551,58 @@ printf 'url: ftp://x y\n' > "$H/.config/flow/mail.yaml"; JS inbox; check "json: 
 for t in jq curl perl; do fresh; [ $t != curl ] || rm "$H/stubs/curl"; P="$(nopath $t)"
   OUT="$( (cd "$CWD" && PATH="$P" FLOW_MAIL_UI_PATH='' "$H/.agenticapps/bin/flow-mail-ui" --json inbox) 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; DETAIL="rc=$RC $ERR"
   check "json: without $t: exit 1 naming it" bash -c '[ "$1" -eq 1 ] && [ -z "$2" ] && grep -q "$3" <<<"$4"' _ "$RC" "$OUT" "$t" "$ERR"; done
+
+# ── flow-mail-ui --json, writing (flow-mail-orca-panel-write 1.1) ───────────
+echo "O3. flow-mail-ui --json writes"
+# JW <text> <args…> - JS with the text on stdin
+JW() { local t="$1"; shift; OUT="$( (cd "$CWD" && printf '%s' "$t" | FLOW_MAIL_UI_PATH='' "$H/.agenticapps/bin/flow-mail-ui" --json "$@") 2>"$H/err" )"; RC=$?; ERR="$(cat "$H/err")"; LOG="$(cat "$FAKE_LOG")"; : > "$FAKE_LOG"; DETAIL="rc=$RC out=${OUT:0:300} err=$ERR log=$LOG"; }
+refused() { [ "$RC" -eq 2 ] && [ -z "$OUT$LOG" ] && [ -n "$ERR" ]; }
+file_gone() { local p; p="$(sed -n 's/^vb-file [0-9]* //p' <<<"$LOG")"; [ -n "$p" ] && [ ! -e "$p" ]; }
+KEY=abc123-def456
+fresh
+JW $'--as x; $(touch y)\n"two"' reply 7 $KEY
+check "json reply: names the new message" jj '. == {id:"42"}'
+check "json reply: into thread 7, from a file, with the key" bash -c 'grep -Eq "^vb reply 7 --file [^ ]+ --idempotency-key $2 --json --url [^ ]+$" <<<"$1"' _ "$LOG" "$KEY"
+check "json reply: exactly that text" has "$LOG" 'vb-stdin --as x; $(touch y)\n"two"'
+check "json reply: the file had mode 600" has "$LOG" "vb-file 600 "
+check "json reply: the file is gone" file_gone
+check "json reply: marks nothing" hasnt "$LOG" "inbox"
+JW hello post core $KEY
+check "json post: names message and channel" jj '. == {id:"42",channel:"core"}'
+check "json post: to core" bash -c 'grep -Eq "^vb post core --file [^ ]+ --idempotency-key $2 " <<<"$1" && grep -qx "vb-stdin hello" <<<"$1"' _ "$LOG" "$KEY"
+ME=tailscale:user:don@example.com
+export FAKE_VB_ACTORS="$(jq -cn --arg me "$ME" '{actors:[{id:$me,kind:"user",name:"don"},{id:($me+"+codex-app"),kind:"agent",name:"codex-app"},{id:($me+"+claude-core"),kind:"agent",name:"claude-core"},
+  {id:($me+"+two"),kind:"agent",name:"two"},{id:"tailscale:user:x+two",kind:"agent",name:"two"},{id:($me+"+a b"),kind:"agent",name:"a b"},{id:"x]y+odd",kind:"agent",name:"odd"},{id:"other",kind:"agent",name:"other"}],next:null}')"
+JS profiles; check "json profiles: agents only, each once" jj '. == {profiles:[{name:"codex-app"},{name:"claude-core"},{name:"two"}],more:false}'
+check "json profiles: no address" hasnt "$OUT" example.com
+JW hello post-to codex-app $KEY
+check "json post-to: names message and channel" jj '. == {id:"42",channel:"donald"}'
+check "json post-to: to donald, naming the profile first" bash -c 'grep -Eq "^vb post donald --file [^ ]+ --idempotency-key $2 " <<<"$1" && grep -qxF "vb-stdin @[$3+codex-app] hello" <<<"$1"' _ "$LOG" "$KEY" "$ME"
+check "json post-to: the file is gone" file_gone
+for p in nobody two odd other; do JW hello post-to $p $KEY; check "json post-to $p: not exactly one: exit 1, nothing posted" bash -c '[ "$1" -eq 1 ] && ! grep -q "^vb post" <<<"$2"' _ "$RC" "$LOG"; done
+export FAKE_VB_ACTORS='{"actors":{}}'; JS profiles; check "json profiles: rubbish is a failure" failed 1; unset FAKE_VB_ACTORS
+JS mark 9; check "json mark: names the message" jj '. == {id:"9"}'
+check "json mark: that call and nothing else" bash -c '[ "$(grep "^vb " <<<"$1")" = "vb inbox mark 9 --json --url $2" ]' _ "$LOG" "$URL"
+long="$(printf 'x%.0s' $(seq 1 65537))"
+for t in '' $' \n\t' "$long"; do for a in "reply 7" "post core" "post-to codex-app"; do read -ra w <<<"$a"
+  JW "$t" "${w[@]}" $KEY; check "json $a: ${#t} characters without content or too many: exit 2, nothing called" refused; done; done
+JW "${long:1}" reply 7 $KEY; check "json reply: 65,536 bytes are passed on" jj '.id == "42"'
+for a in '7; x' -1 ''; do JW hi reply "$a" $KEY; check "json reply '$a': exit 2, nothing called" refused; JS mark "$a"; check "json mark '$a': exit 2, nothing called" refused; done
+for a in --help 18 a/../b; do JW hi post "$a" $KEY; check "json post '$a': exit 2, nothing called" refused; done
+for a in --as A 'a b' ''; do JW hi post-to "$a" $KEY; check "json post-to '$a': exit 2, nothing called" refused; done
+for k in '' short --attach-x 'abcdefgh i' "$(printf 'k%.0s' $(seq 1 65))" $'abcdefgh\ni'; do JW hi reply 7 "$k"; check "json reply, key '${k:0:12}': exit 2, nothing called" refused; done
+JW hi reply 7; check "json reply without a key: exit 2" refused
+JW hi reply 7 $KEY x; check "json reply, one argument too many: exit 2" refused
+export FAKE_CURL_FAIL=1; JW hi reply 7 $KEY; unset FAKE_CURL_FAIL
+check "json reply, board down: exit 3" failed 3; check "json reply, board down: no CLI" hasnt "$LOG" "vb "
+export FAKE_VB_HANG=reply FAKE_PIDS="$H/pids" FLOW_ASK_S=2; JW hi reply 7 $KEY; unset FAKE_VB_HANG FLOW_ASK_S
+check "json reply, no answer: exit 4" failed 4; check "json reply, no answer: may have been sent" has "$ERR" "may have been sent"
+check "json reply, no answer: no file left" bash -c '[ -z "$(ls "$1")" ]' _ "$H/tmp"
+for v in 'not json' '{}' '{"message":{"id":"x"}}'; do export FAKE_VB_SENT="$v"; JW hi reply 7 $KEY; check "json reply, answer '$v': exit 4" failed 4; done; unset FAKE_VB_SENT
+export FAKE_VB_FAIL=reply FAKE_VB_FAIL_TEXT='{"message":"No such thread."}'; JW hi reply 7 $KEY; unset FAKE_VB_FAIL FAKE_VB_FAIL_TEXT
+check "json reply, refused by the board: exit 1 with its words" bash -c '[ "$1" -eq 1 ] && [ "$2" = "flow-mail-ui: No such thread." ]' _ "$RC" "$ERR"
+export FAKE_VB_HANG=inbox FAKE_PIDS="$H/pids" FLOW_ASK_S=2; JS mark 9; unset FAKE_VB_HANG FLOW_ASK_S
+check "json mark, no answer: exit 3" failed 3
 
 # ── mail binder ───────────────────────────────────────────────────────────
 echo "G. mail binder"

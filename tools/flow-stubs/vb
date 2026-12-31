@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Test stub for the board CLI `vb`. Logs "vb <args>" to $FAKE_LOG, and the
 # text of post and reply (stdin for --file -, else the file) as
-# "vb-stdin <text>" with newlines shown as \n.
+# "vb-stdin <text>" with newlines shown as \n, and a file as
+# "vb-file <mode> <path>".
 #   FAKE_VB_FAIL=<word>        exit 1 when <word> is among the arguments
 #   FAKE_VB_FAIL_TEXT=<text>   what it then says on stderr
 #   FAKE_VB_PRINCIPAL=<id>     whoami's principal; EMPTY prints {}
@@ -10,6 +11,8 @@
 #   FAKE_VB_THREAD_FILE=<f>    the same from a file, for a long one
 #   FAKE_VB_CHANNEL=<json>     what read <channel> --json prints
 #   FAKE_VB_CHANNELS=<json>    what channels --json prints
+#   FAKE_VB_ACTORS=<json>      what actors --json prints
+#   FAKE_VB_SENT=<text>        what post and reply print
 #   FAKE_VB_HANG=<word>        when <word> is among the arguments, start a child
 #                              that holds stdout, write both pids to
 #                              $FAKE_PIDS, and never return
@@ -38,15 +41,19 @@ case "${1:-}" in
     if [ "${FAKE_VB_PRINCIPAL:-}" = EMPTY ]; then echo '{}'
     else printf '{"principal":"%s"}\n' "${FAKE_VB_PRINCIPAL:-tailscale:user:owner}"; fi ;;
   post | reply)
-    if [ "$file" = - ]; then text="$(cat)"; else text="$(cat "$file")"; fi
+    if [ "$file" = - ]; then text="$(cat)"; else
+      text="$(cat "$file")"
+      echo "vb-file $(stat -c %a "$file" 2>/dev/null || stat -f %Lp "$file") $file" >> "${FAKE_LOG:-/dev/null}"
+    fi
     printf 'vb-stdin %s\n' "$(printf '%s' "$text" | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')" >> "${FAKE_LOG:-/dev/null}"
-    echo '{"message":{"id":"42"},"outcome":"posted"}' ;;
+    o='{"message":{"id":"42"},"outcome":"posted"}'; printf '%s\n' "${FAKE_VB_SENT:-$o}" ;;
   read)
     case "${2:-}" in
       [0-9]*) case " $* " in *" --json "*) [ -z "${FAKE_VB_THREAD_FILE:-}" ] || { cat "$FAKE_VB_THREAD_FILE"; exit 0; }; t='{"message":{"id":"'"$2"'"},"replies":[]}'; printf '%s\n' "${FAKE_VB_THREAD:-$t}" ;; *) echo "#$2  thread text" ;; esac ;;
       *) c='{"threads":[{"message":{"id":"5","by":{"profile":"codex-app"}}},{"message":{"id":"6","by":{"profile":"claude-core"}}}]}'
          printf '%s\n' "${FAKE_VB_CHANNEL:-$c}" ;;
     esac ;;
+  actors) c='{"actors":[],"next":null}'; printf '%s\n' "${FAKE_VB_ACTORS:-$c}" ;;
   channels) c='{"channels":[],"next":null}'; printf '%s\n' "${FAKE_VB_CHANNELS:-$c}" ;;
   inbox)
     case "${2:-}" in

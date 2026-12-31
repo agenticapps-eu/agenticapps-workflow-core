@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR source=flow-lib
-# flow-version: 1.1.0
+# flow-version: 1.2.0
 #
 # flow-mail-ui — Donald's pane on his inbox: his own mentions and threads, as
 # himself (no profile).
@@ -12,6 +12,11 @@
 #   flow-mail-ui --json inbox [--all] | channels | channel <name> | thread <id>
 #                                     one JSON object for a program; marks nothing.
 #                                     Exit 3: the board does not answer
+#   flow-mail-ui --json profiles      the agents' profiles
+#   flow-mail-ui --json reply <id> <key> | post <channel> <key> | post-to <profile> <key>
+#                                     sends stdin as Donald; the same key posts
+#                                     once. Exit 4: it may have been sent
+#   flow-mail-ui --json mark <id>     reads the inbox thread up to that message
 #
 # fzf runs the last three with the selected thread id; each checks the id again
 # before any CLI call. A reply is written in $EDITOR (else vi), in a file only
@@ -72,6 +77,9 @@ def thread($i; $first; $last; $unread; $replies):
   {id: $i, channel: ($first.channel | channel), subject: ($first.text | subject), from: ($last | from), at: ($last | at),
    unread: ($unread | count), replies: ($replies | count), labels: ($first.labels | labels)};
 def threads($older): sort_by(.at // "" | rtrimstr("Z")) | reverse | {threads: .[:50], more: (length > 50 or ($older | . != null and . != false))};
+def agents: if (.actors | type) != "array" then error("no actors") else .actors[] end | obj
+  | select(.kind == "agent" and (.name | str | test("\\A[a-z0-9][a-z0-9_.-]{0,63}\\z")))
+  | . as $a | select(.id | str | test("\\A[^\\]\\s]{1,300}\\z") and endswith("+" + $a.name));
 def message: (.text | clean) as $t | (.deleted == true) as $d
   | {id: (.id | id), from: from, at: at, text: (if $d then "" else $t[:12000] end), cut: ($d | not and ($t | length) > 12000),
      deleted: $d, labels: (.labels | labels)};
@@ -84,6 +92,11 @@ if length != 1 or (.[0] | type) != "object" then error("not one object") else .[
     if (.channels | type) != "array" then error("no channels") else . end
     | .next as $n | [.channels[] | obj | {name: (.path | channel), threads: (.threads | count)} | select(.name)]
     | {channels: .[:200], more: (length > 200 or $n != null)}
+  elif $what == "profiles" then
+    .next as $n | reduce agents as $a ([]; if index([$a.name]) then . else . + [$a.name] end)
+    | {profiles: (.[:200] | map({name: .})), more: (length > 200 or $n != null)}
+  elif $what == "post-to" then
+    [agents | select(.name == $arg) | .id] | unique
   elif $what == "channel" then
     if (.threads | type) != "array" then error("no threads") else . end
     | .older as $o | [.threads[] | obj | (.message | obj) as $m | select($m.id | id)
@@ -99,35 +112,73 @@ if length != 1 or (.[0] | type) != "object" then error("not one object") else .[
   end
 JQ
 
-# json <what> [arg] - the board's answer, reduced to what a program shows.
+# ask <late> <args...> - the CLI's answer in $out. <late> is the exit code when
+# none came: 3, or 4 for a send, which may have arrived.
+ask() {
+  local late="$1" rc t; shift
+  out="$(deadline="$deadline" by_deadline "$MAIL_VB" "$@" --json --url "$URL" 2>"$tmp/err")"; rc=$?
+  if [ "$rc" -eq 124 ]; then
+    [ "$late" -ne 4 ] || jdie 4 "$UNSURE"
+    [ "$(date +%s)" -lt "$deadline" ] || jdie 3 "the board does not answer"
+    jdie 1 "the board CLI printed over 1 MiB or left a process behind"
+  fi
+  # With --json the CLI words its error in JSON.
+  [ "$rc" -eq 0 ] || { t="$(jq -er '.message | strings' "$tmp/err" 2>/dev/null)" && jdie 1 "$t"; }
+  [ "$rc" -eq 0 ] || jdie 1 "the board CLI failed ($rc): $(head -c 400 "$tmp/err")"
+}
+reduce() { out="$(jq -cs --arg what "$what" --arg arg "$arg" "$JSON_PROG" <<<"$out" 2>/dev/null)" || jdie 1 "the board CLI answered something unexpected"; }
+UNSURE="the board did not confirm the message; it may have been sent"
+
+# json <what> [arg] [key] - the board's answer, reduced to what a program shows.
 json() {
-  local what="${1:-}" arg="${2:-}" args t rc err
-  case "$what $#" in "inbox 1"|"inbox 2"|"channels 1"|"channel 2"|"thread 2") ;; *) jdie 2 "bad arguments for --json: $*" ;; esac
+  local what="${1:-}" arg="${2:-}" key="${3:-}" args=() t out deadline tmp id file
+  case "$what $#" in
+    "inbox 1"|"inbox 2"|"channels 1"|"channel 2"|"thread 2"|"profiles 1"|"mark 2") ;;
+    "reply 3"|"post 3"|"post-to 3") [[ "$key" =~ ^[A-Za-z0-9][A-Za-z0-9-]{7,63}$ ]] || jdie 2 "bad key '$key'" ;;
+    *) jdie 2 "bad arguments for --json: $*" ;;
+  esac
   case "$what" in
     inbox) args=(inbox -n 50 --unread); [ $# -eq 1 ] || { [ "$arg" = --all ] || jdie 2 "unknown argument '$arg'"; args=(inbox -n 50); } ;;
     channels) args=(channels -n 200) ;;
-    channel) valid_channel "$arg" || jdie 2 "bad channel '$arg'"; args=(read "$arg" -n 50) ;;
-    thread) valid_id "$arg" || jdie 2 "bad thread id '$arg'"; args=(read "$arg") ;;
+    profiles) args=(actors -n 500) ;;
+    channel|post) valid_channel "$arg" || jdie 2 "bad channel '$arg'"; args=(read "$arg" -n 50) ;;
+    thread|reply|mark) valid_id "$arg" || jdie 2 "bad thread id '$arg'"; args=(read "$arg") ;;
+    post-to) [[ "$arg" =~ ^[a-z0-9][a-z0-9_.-]{0,63}$ ]] || jdie 2 "bad profile '$arg'"; args=(actors -n 500) ;;
   esac
   for t in jq curl perl; do command -v "$t" >/dev/null 2>&1 || jdie 1 "$t is required and is not on PATH"; done
   [ -x "$MAIL_VB" ] || jdie 1 "the board CLI is not installed at $MAIL_VB"
   URL="$(mail_conf url)"
   [[ "$URL" =~ ^https?://[^[:space:]]+$ ]] || jdie 1 "no board configured: set url: in $MAIL_CONF"
-  curl -q -s -o /dev/null --max-time 1 "$URL" 2>/dev/null || jdie 3 "the board does not answer"
-  err="$(mktemp)" || jdie 1 "could not create a temporary file"
+  umask 077
+  tmp="$(mktemp -d)" || jdie 1 "could not create a temporary directory"
   # shellcheck disable=SC2064  # the path is fixed now
-  trap "rm -f '$err'" EXIT
-  local deadline=$(($(date +%s) + ${FLOW_ASK_S:-8})) out
-  out="$(deadline="$deadline" by_deadline "$MAIL_VB" "${args[@]}" --json --url "$URL" 2>"$err")"; rc=$?
-  if [ "$rc" -eq 124 ]; then
-    [ "$(date +%s)" -lt "$deadline" ] || jdie 3 "the board does not answer"
-    jdie 1 "the board CLI printed over 1 MiB or left a process behind"
+  trap "rm -rf '$tmp'" EXIT
+  trap 'exit 1' INT TERM HUP
+  if [ -n "$key" ]; then
+    file="$tmp/text"
+    # One byte over the limit is enough to tell.
+    head -c 65537 > "$file" || jdie 1 "could not store the text"
+    [ "$(wc -c < "$file")" -le 65536 ] || jdie 2 "the text is longer than 65,536 bytes"
+    LC_ALL=C grep -q '[^[:space:]]' "$file" || jdie 2 "nothing to send"
   fi
-  # With --json the CLI words its error in JSON.
-  [ "$rc" -eq 0 ] || { t="$(jq -er '.message | strings' "$err" 2>/dev/null)" && jdie 1 "$t"; }
-  [ "$rc" -eq 0 ] || jdie 1 "the board CLI failed ($rc): $(head -c 400 "$err")"
-  out="$(jq -cs --arg what "$what" --arg arg "$arg" "$JSON_PROG" <<<"$out" 2>/dev/null)" || jdie 1 "the board CLI answered something unexpected"
-  printf '%s\n' "$out"
+  curl -q -s -o /dev/null --max-time 1 "$URL" 2>/dev/null || jdie 3 "the board does not answer"
+  deadline=$(($(date +%s) + ${FLOW_ASK_S:-8}))
+  case "$what" in
+    mark) ask 3 inbox mark "$arg"; jq -cn --arg i "$arg" '{id: $i}'; return ;;
+    reply) args=(reply "$arg") ;;
+    post) args=(post "$arg") ;;
+    post-to)
+      ask 3 "${args[@]}"; reduce
+      id="$(jq -er 'if length == 1 then .[0] else empty end' <<<"$out")" || jdie 1 "the board does not know exactly one agent '$arg'"
+      { printf '@[%s] ' "$id"; cat "$tmp/text"; } > "$tmp/named" || jdie 1 "could not store the text"
+      file="$tmp/named"; args=(post donald) ;;
+    *) ask 3 "${args[@]}"; reduce; printf '%s\n' "$out"; return ;;
+  esac
+  ask 4 "${args[@]}" --file "$file" --idempotency-key "$key"
+  id="$(jq -ers 'if length == 1 then .[0].message.id | tostring else empty end' <<<"$out" 2>/dev/null)"
+  valid_id "$id" || jdie 4 "$UNSURE"
+  if [ "$what" = reply ]; then jq -cn --arg i "$id" '{id: $i}'
+  else jq -cn --arg i "$id" --arg c "${args[1]}" '{id: $i, channel: $c}'; fi
 }
 
 case "${1:-}" in
