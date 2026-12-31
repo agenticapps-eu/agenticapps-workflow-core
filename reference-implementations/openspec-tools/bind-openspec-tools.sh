@@ -111,7 +111,7 @@ drop_old() {
   for p in "$BIND_HOME/$skills"/openspec* "$BIND_HOME/${cmds:-$skills}"/opsx "$BIND_HOME/${cmds:-$skills}"/opsx-*.md; do
     [ -L "$p" ] || continue
     t="$(readlink "$p")"
-    case "$t" in "$STORE"/*) ;; *) continue ;; esac
+    case "$t" in */../*) continue ;; "$STORE"/*) ;; *) continue ;; esac
     if [ -e "$p" ] && { [ "$1" = 0 ] || [ "$t" = "$STORE/skills/${p##*/}" ]; }; then continue; fi
     rm "$p" || rc=1
   done
@@ -148,8 +148,8 @@ generate || {
   note "openspec $(OPENSPEC_TELEMETRY=0 openspec --version 2>/dev/null) did not generate the skills; OpenSpec 2 is needed. Nothing was changed."
   exit 1
 }
-rm -rf "$STORE/skills" && mv "$tmp/project/.agents/skills" "$STORE/skills" || { note "could not replace $STORE/skills"; exit 1; }
-rm -f "$STORE/skills/.openspec-target"
+[ ! -L "$STORE/skills" ] && mkdir -p "$STORE/skills" && rm -rf "${STORE:?}"/skills/openspec* && mv "$tmp"/project/.agents/skills/openspec* "$STORE/skills/" ||
+  { note "could not replace the skills in $STORE/skills"; exit 1; }
 
 for host in $HOSTS; do where "$host" || { note "$host: unknown host, skipped"; rc=1; }; done
 
@@ -164,17 +164,26 @@ for host in $ALL_HOSTS; do
   done
   note "skills: $n bound into ~/$skills"
 
-  # What init 1.x wrote for this host. Anything else in there keeps the directory.
-  rm -rf "${STORE:?}/$host/$src" "${STORE:?}/$host/openspec"
-  rmdir "$STORE/$host" 2>/dev/null
+  # What init 1.x wrote for this host, file by file. Anything else in there
+  # stays, and a symlink is not followed out of the store.
+  old="$STORE/$host"
+  if [ -d "$old" ] && [ -z "$(find "$old" "$old/$src" "$old/$src/skills" "$old/$src/commands" "$old/$src/commands/opsx" "$old/openspec" -maxdepth 0 -type l 2>/dev/null)" ]; then
+    rm -f "$old/$src"/skills/openspec-*/SKILL.md "$old/$src"/commands/opsx/*.md "$old/$src"/commands/opsx-*.md \
+      "$old/$src"/prompts/opsx-*.md "$old/openspec/config.yaml"
+    find "$old" -depth -type d -empty -delete
+  fi
 
   # init 1.x wrote Codex prompts into the real home. The CLI knows its own texts,
   # removes those and keeps edited ones.
   if [ "$host" = codex ] && ls "$BIND_HOME"/.codex/prompts/opsx-*.md >/dev/null 2>&1; then
-    run_openspec "$BIND_HOME/.codex" >/dev/null || note "openspec could not clean up ~/.codex/prompts"
-    for s in "$BIND_HOME"/.codex/prompts/opsx-*.md; do
-      [ -e "$s" ] && note "kept $s: edited, or not written by openspec"
-    done
+    if run_openspec "$BIND_HOME/.codex" >/dev/null; then
+      for s in "$BIND_HOME"/.codex/prompts/opsx-*.md; do
+        [ -e "$s" ] && note "kept $s: edited, or not written by openspec"
+      done
+    else
+      note "openspec could not clean up ~/.codex/prompts"
+      rc=1
+    fi
   fi
 done
 second_set

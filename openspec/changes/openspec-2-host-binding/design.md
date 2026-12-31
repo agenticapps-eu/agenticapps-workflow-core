@@ -37,8 +37,8 @@ moves. Skills beyond the seven are bound too. A failure exits 1 before anything 
 
 **What is ours.** A symlink named `openspec*` in a host's skill directory, or `opsx` and
 `opsx-*.md` in its command directory, whose target lies in the store. Links elsewhere,
-files and directories stay. In the old store directory of a host the two
-directories that `init` wrote go once that host is bound, so a host that was not
+files and directories stay. In the old store directory of a host the files
+that `init` wrote go once that host is bound, and then empty directories, so a host that was not
 requested keeps working on its old links. Hosts that share the new set get its new
 content at once; a link of theirs that would dangle is removed.
 

@@ -140,6 +140,8 @@ old_machine
 echo mine > "$HOME_DIR/.config/opencode/commands/opsx-mine.md"
 ln -s "$HOME_DIR/.config/opencode/commands/opsx-mine.md" "$HOME_DIR/.config/opencode/commands/opsx-link.md"
 echo mine > "$STORE/opencode/note.txt"
+mkdir -p "$STORE/opencode/.opencode/skills/my-own" "$TMP/foreign"; echo mine > "$STORE/opencode/.opencode/skills/my-own/SKILL.md"
+ln -s "$STORE/../foreign" "$HOME_DIR/.config/opencode/skills/openspec-user"
 rerun claude opencode omp
 is "exits zero" 0 "$RC"
 for h in claude opencode omp; do is "$h: moved to the shared set" "" "$(missing "$h")"; done
@@ -147,9 +149,20 @@ is "no opsx command link of ours is left" "" "$(find "$HOME_DIR" -type l -lname 
 is "a command file and a link that are not ours stay" "mine mine" \
   "$(cat "$HOME_DIR/.config/opencode/commands/opsx-mine.md" "$HOME_DIR/.config/opencode/commands/opsx-link.md" | xargs)"
 [ ! -e "$STORE/claude" ] && [ ! -e "$STORE/omp" ] && ok "the old store directories are gone" || bad "the old store directories are gone" "$(ls "$STORE")"
-is "somebody's own file in an old store directory stays, alone" note.txt "$(ls -A "$STORE/opencode")"
+is "somebody's own files in an old store directory stay, alone" "./.opencode/skills/my-own/SKILL.md ./note.txt" \
+  "$(cd "$STORE/opencode" && find . -type f | sort | xargs)"
+[ -L "$HOME_DIR/.config/opencode/skills/openspec-user" ] && ok "a link that leaves the store through .. is not ours" \
+  || bad "a link that leaves the store through .. is not ours" "removed"
 is "vibe, not requested, still resolves to its old skills" old "$(cat "$HOME_DIR/.vibe/skills/openspec-propose/SKILL.md")"
 is "nothing dangles" "" "$(dangling)"
+
+scratch; mkdir -p "$STORE" "$TMP/away/.claude/skills/openspec-x" "$TMP/away2/openspec-mine"
+echo mine > "$TMP/away/.claude/skills/openspec-x/SKILL.md"; echo mine > "$TMP/away2/openspec-mine/SKILL.md"
+ln -s "$TMP/away" "$STORE/claude"; rerun claude
+ln -s "$TMP/away/.claude" "$STORE/.tmp" && rm "$STORE/claude" && mkdir "$STORE/claude" && mv "$STORE/.tmp" "$STORE/claude/.claude"; rerun claude
+rm -rf "$STORE/skills"; ln -s "$TMP/away2" "$STORE/skills"; rerun claude
+[ "$RC" -ne 0 ] && [ "$(cat "$TMP/away/.claude/skills/openspec-x/SKILL.md" "$TMP/away2/openspec-mine/SKILL.md" 2>/dev/null | xargs)" = "mine mine" ] \
+  && ok "a symlink inside the store does not lead the clean-up out of it" || bad "a symlink inside the store does not lead the clean-up out of it" "exit $RC" "$OUT"
 
 # ---------------------------------------------------------------------------
 echo
@@ -174,6 +187,10 @@ case "$(sed -n 1p "$TMP/calls" | cut -d'|' -f2)" in "$STORE"/*) ok "generation d
 is "the clean-up sees it, with seven skills linked" "$HOME_DIR/.codex|7" "$(sed -n 2p "$TMP/calls" | cut -d'|' -f2,3)"
 is "an edited prompt and a foreign one stay" "edited mine" "$(cat "$HOME_DIR/.codex/prompts/opsx-apply.md" "$HOME_DIR/.codex/prompts/review.md" | xargs)"
 printf '%s' "$OUT" | grep -q 'opsx-apply.md' && ok "the prompt that stays is named" || bad "the prompt that stays is named" "$OUT"
+sed -i.bak "s#^exec#case \"\$CODEX_HOME\" in \"$HOME_DIR\"/*) exit 1 ;; esac; exec#" "$TMP/wrap/openspec"
+PATH="$TMP/wrap:$PATH" rerun codex
+[ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'could not clean up' && [ -z "$(missing codex)" ] \
+  && ok "a clean-up that fails is reported, the skills stay bound" || bad "a clean-up that fails is reported, the skills stay bound" "exit $RC" "$OUT"
 
 # ---------------------------------------------------------------------------
 echo
