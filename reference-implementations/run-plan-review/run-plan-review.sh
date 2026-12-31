@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# run-plan-review-version: 1.5.0
+# run-plan-review-version: 1.5.1
 #
 # VERSION MARKER — read by every host installer before writing this file to the
 # SHARED path ~/.agenticapps/bin/. Installers MUST refuse to overwrite a higher
 # version (treat an unmarked file as 0.0.0). Bump whenever behaviour changes.
 #
+#   1.5.1 — the notice says what the read-only reviewers can still pass on.
 #   1.5.0 — without named reviewers it asks codex, gemini, vibe, opencode in this
 #           order and stops at the first complete review (ADR-0042). `vibe` has a
 #           reviewer arm. REVIEWS.md names the model and who was not asked.
@@ -539,8 +540,8 @@ $CONTEXT"
     echo "   to:      ${REVIEWERS[*]}"
   fi
   echo "   These are agentic CLIs running with your credentials. They can read"
-  echo "   beyond this change, and they can write and execute. No secret or PII"
-  echo "   screening is performed in either direction."
+  echo "   beyond this change, and what they read is sent to the vendor."
+  echo "   No secret or PII screening is performed in either direction."
 } >&2
 
 OUT="$CHANGE_DIR/REVIEWS.md"

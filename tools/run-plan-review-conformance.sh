@@ -817,8 +817,8 @@ MSTUB
   rm -rf "$WORK"
 
   WORK="$(make_fixture)"
-  run_row_stderr_has "…and that the CLIs write and execute, not only read" \
-    "write and execute" "$WORK" add-thing --implementing-host claude gemini
+  run_row_stderr_has "…and that what the CLIs read beyond the change is sent too" \
+    "what they read is sent to the vendor" "$WORK" add-thing --implementing-host claude gemini
   rm -rf "$WORK"
 
   # The prompt set and the digest set are ONE set. A nested spec file must

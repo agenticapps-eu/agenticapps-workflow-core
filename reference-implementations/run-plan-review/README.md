@@ -113,8 +113,9 @@ State it as it is, not as it is comfortable:
 
 - **The vendor CLIs are agentic and run with the operator's credentials.** The
   boundary is *what they can reach on this machine as this user* — not the
-  prompt, and not the repository. They can read files outside the change, and
-  they can **write and execute**, not only read.
+  prompt, and not the repository. The wrapper holds every arm to reading, but
+  they can read files outside the change, and what they read is sent to the vendor.
+  What each arm can reach is in [`reviewer-cli`](../reviewer-cli/README.md).
 - **Consent is scoped to vendor selection**, which is the act of invocation. It
   is not consent to a specific file set, because the producer does not control
   what an agentic CLI reads once running.

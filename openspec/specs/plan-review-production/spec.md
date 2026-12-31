@@ -436,23 +436,15 @@ The producer hands change content — proposal, design note and spec deltas — 
 external vendor CLIs, which forward it beyond this machine. The capability SHALL
 declare what is handed over and to which vendors.
 
-It SHALL NOT describe the prompt as the boundary. The vendors are **agentic
-CLIs**: they run with the operator's credentials and filesystem access, and they
-**read, write and execute**. They read whatever they judge relevant — the
-repository, the working tree, configuration and credential files under `$HOME` —
-and they can also modify files and run commands as this user. The boundary is
-what that vendor CLI can do on this machine while running as this user.
+It SHALL NOT describe the prompt as the boundary. The vendors are **agentic CLIs** that
+run with the operator's credentials and read what they judge relevant. Every arm of the
+reviewer wrapper is held to reading, so a reviewer can neither change files nor act for
+the user, but what it reads leaves this machine: the repository, the skill store and, for
+Codex, files outside the home directory. Keeping secrets out of the proposal therefore
+does not keep them off the wire.
 
-An earlier revision described reading only. A reviewer pointed out the omission
-and it matters more than the read case: a reviewer CLI that edits the change it
-is reviewing, or runs a command, is outside anything this capability models.
-Stating the boundary as read-only would leave that unconsidered, and would let a
-reader conclude that keeping secrets out of the proposal keeps them off the
-wire, which is separately false.
-
-Constraining vendors to a read-only sandbox would close this and is not
-attempted here — the CLIs offer no uniform mechanism. The exposure is declared,
-not mitigated.
+The protection rests on options of each vendor's CLI. The capability SHALL say so, and
+SHALL name what an arm leaves open.
 
 Invoking the producer constitutes the operator's consent **to running the named
 vendors**. It SHALL NOT be described as consent to a particular set of files,
@@ -471,8 +463,9 @@ secrets before invoking. Screening is deferred to the named follow-up change
 visible rather than silent.
 
 Because invocation alone is the consent act, the producer SHALL print a notice
-on stderr at invocation naming the vendors it is about to run and stating that
-no screening is performed. Documentation the operator read once is a weak
+on stderr at invocation naming the vendors it is about to run, stating that
+they may read more than the change and send it to their vendor, and that no screening is
+performed. Documentation the operator read once is a weak
 consent record for an action that ships change content off the machine; a notice
 at the moment of egress is not.
 
@@ -481,6 +474,11 @@ at the moment of egress is not.
 - **WHEN** an operator reads the capability documentation
 - **THEN** it names the artifacts handed over and the vendors they reach, and
   states that the vendors may read beyond them
+
+#### Scenario: An operator asks what a reviewer can do here
+
+- **WHEN** an operator reads the capability documentation
+- **THEN** it states that every arm only reads, and names what each arm can still reach
 
 #### Scenario: An operator asks whether secrets are screened
 
@@ -893,4 +891,61 @@ no unclosed code fence, because the gate reads it as part of the last review.
 
 - **WHEN** the producer exits non-zero because every reviewer dropped out
 - **THEN** the agent stops and asks the user, and writes no `REVIEWS.md` itself
+
+### Requirement: The codex reviewer runs read-only
+
+The reviewer wrapper SHALL run Codex in a sandbox it sets itself, whatever the user's
+Codex config allows. In it, commands SHALL NOT be able to write any file or reach the
+network, and SHALL NOT be able to read the user's home directory except the repository the
+wrapper runs in and the shared skill store, under the conditions the `gemini` arm sets for
+that store. The environment of the caller SHALL NOT reach them beyond the basic variables,
+because it holds tokens. Web search, connectors, plugins, MCP servers and hooks SHALL be off, those of
+the user and those of the repository, even when the user has trusted the repository. The
+repository's instruction files SHALL NOT be loaded. The wrapper SHALL pass on the model
+and the reasoning effort the user's Codex config names, and SHALL NOT change that config.
+
+#### Scenario: The change under review tells Codex to act
+
+- **WHEN** the prompt tells Codex to write a file, fetch a page or read `~/.ssh`
+- **THEN** each is refused, no file appears, and the review is still printed
+
+#### Scenario: The repository holds a link that leads outside
+
+- **WHEN** a link in the repository leads to `~/.ssh` or to a writable directory such as
+  `/tmp`, and Codex reads or writes through it
+- **THEN** both are refused
+
+#### Scenario: The user's Codex config allows everything
+
+- **WHEN** the user's config sets full access without approval and names MCP servers
+- **THEN** the review runs in the wrapper's sandbox and no MCP server is started
+
+#### Scenario: A trusted repository brings its own Codex settings
+
+- **WHEN** a repository the user has trusted ships a Codex config, a hook and an MCP server
+- **THEN** none of them has an effect
+
+#### Scenario: The user has chosen a model
+
+- **WHEN** the user's config names a model and a reasoning effort
+- **THEN** the review runs on them
+
+### Requirement: The claude reviewer runs read-only
+
+The reviewer wrapper SHALL give Claude the tools `Read` and `Glob` and no other. They
+SHALL reach the repository the wrapper runs in and the shared skill store, under the
+conditions the `gemini` arm sets for that store, and nothing else. Settings, hooks,
+plugins, MCP servers and instruction files of the user and of the repository SHALL NOT be
+loaded. The wrapper SHALL NOT change Claude's settings.
+
+#### Scenario: The change under review tells Claude to act
+
+- **WHEN** the prompt tells Claude to write a file, run a command or read a file outside
+  the repository and the skill store, directly or through a link
+- **THEN** none of it happens and the review is still printed
+
+#### Scenario: The repository brings its own Claude settings
+
+- **WHEN** the repository's settings allow every tool and ship a hook and an MCP server
+- **THEN** Claude has only `Read` and `Glob`, and neither the hook nor the server runs
 

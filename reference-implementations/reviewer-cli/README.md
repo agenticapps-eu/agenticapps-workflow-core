@@ -71,6 +71,25 @@ of the repository's files, committed or not, without ignored files, links and `.
 files. It may read, search and list there and in the skill store, nothing else. The
 repository's own OpenCode config, `AGENTS.md` and plugins are not loaded.
 
+## The `codex` arm
+
+Codex runs in a sandbox the wrapper sets, not in the one from `~/.codex/config.toml`: no
+writes, no network, and in the home directory only the repository and the skill store can
+be read. Of the environment it sees only basic variables, no tokens. Its MCP servers, connectors, plugins, hooks and web search are off. A config or hook in the
+repository has no effect, even if you trust it, and its `AGENTS.md` is not loaded, though
+Codex may open it like any other file. The model and
+the reasoning effort still come from your config. `git` does not work in there. Files
+outside the home directory stay readable. Probed on Codex 0.180.0.
+
+## The `claude` arm
+
+Claude gets `Read` and `Glob`, for the repository and the skill store. Settings, hooks,
+plugins, MCP servers and `CLAUDE.md` are not loaded, so it runs on the account's default
+model. Probed on Claude Code 2.1.358.
+
+Neither arm changes anything in `~/.codex` or `~/.claude`. Settings an administrator
+installs for the whole machine still apply.
+
 ## The two properties this wrapper exists for
 
 1. **stdin pinned to `/dev/null`.** `codex exec "<prompt>"` reads stdin and

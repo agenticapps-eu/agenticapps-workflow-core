@@ -26,6 +26,7 @@
 #   D. Timeout contract — REVIEWER_TIMEOUT honoured, 124 mapped to a die.
 #   F-H. What the gemini, vibe and opencode arms pass to their CLI.
 #   I. A used-up limit is told apart from a timeout; the model is reported.
+#   J. The codex and claude arms are read-only, whatever the user's settings say.
 
 set -uo pipefail
 
@@ -506,6 +507,72 @@ SLOW
   [ "$(cat "$FX/model" 2>/dev/null)" = "gpt-6.1-sol" ]; f_row "codex: the model comes from its banner" "$((! $?))"
   score_arm vibe "$FX/home-bare"
   case "$(cat "$FX/model" 2>/dev/null)" in mistral-*) f_row "vibe: reports the model it passed" 1 ;; *) f_row "vibe: reports the model it passed" 0 ;; esac
+
+  echo "  ── J. The codex and claude arms are read-only ──"
+  local home fs cfg
+  unset CODEX_HOME
+  home="$(cd "$FX/home-store" && pwd -P)"
+  mkdir -p "$home/.codex"
+  printf 'model = "gpt-test"\nmodel_reasoning_effort = "low"\nsandbox_mode = "danger-full-access"\n[profiles.x]\nmodel = "other"\n' > "$home/.codex/config.toml"
+  # A real stub again: section I left one that fails on purpose.
+  cp "$FX/stub/claude" "$FX/stub/codex"
+  score_arm codex "$home"
+  # codex_filesystem — the filesystem table of the profile that is selected.
+  codex_filesystem() { sed -n 's/^permissions\.reviewer\.filesystem=//p' "$FX/argv.witness"; }
+  fs="$(codex_filesystem)"
+  grep -qx 'default_permissions="reviewer"' "$FX/argv.witness" \
+    && [ "$fs" = "{\":root\"=\"read\",\"$home\"=\"none\",\"$home/.codex\"=\"none\",\"$repo\"=\"read\",\"$store\"=\"read\"}" ]
+  f_row "codex: writes nowhere; of HOME it reads only the repository and the skill store" "$((! $?))"
+  # --sandbox outranks the profile and would open HOME again.
+  [ -n "$argv" ] && ! grep -qE '^(-s|--sandbox|--add-dir|--enable|--subagents|--trust|--approve-for-me|--dangerously.*)' "$FX/argv.witness"
+  f_row "codex: no option overrides the profile" "$((! $?))"
+  got=1
+  for cfg in --ignore-user-config --ignore-rules --ephemeral --no-subagents 'approval_policy="never"' project_doc_max_bytes=0 'shell_environment_policy.inherit="core"'; do
+    grep -qxF -- "$cfg" "$FX/argv.witness" || got=0
+  done
+  f_row "codex: no user config, rules, AGENTS.md or environment secrets reach it" "$got"
+  got=1
+  for cfg in apps plugins hooks browser_use computer_use image_generation; do
+    grep -A1 -x -- --disable "$FX/argv.witness" | grep -qx "$cfg" || got=0
+  done
+  case "$argv" in *"--web-search disabled "*) ;; *) got=0 ;; esac
+  f_row "codex: connectors, plugins, hooks and web are off" "$got"
+  case "$argv" in *"--model=gpt-test "*"--effort=low"*) f_row "codex: keeps the user's model and effort" 1 ;; *) f_row "codex: keeps the user's model and effort" 0 ;; esac
+  score_arm codex "$FX/home-bare"
+  [ "$got" = 0 ] && [ -n "$argv" ] && ! grep -qE '^--(model|effort)' "$FX/argv.witness"
+  f_row "codex: without a user config it runs on Codex's default (got $got)" "$((! $?))"
+  mkdir -p "$FX/codex-home"
+  CODEX_HOME="$FX/codex-home" score_arm codex "$FX/home-bare"
+  fs="$(codex_filesystem)"
+  case "$fs" in *"\"$(cd "$FX/codex-home" && pwd -P)\"=\"none\""*) f_row "codex: a CODEX_HOME outside HOME is closed too" 1 ;; *) f_row "codex: a CODEX_HOME outside HOME is closed too" 0 ;; esac
+  # Inside the repository it would be readable again without a rule of its own.
+  mkdir -p "$FX/repo/ch"
+  CODEX_HOME="$FX/repo/ch" score_arm codex "$FX"
+  case "$(codex_filesystem)" in *"\"$repo/ch\"=\"none\""*) f_row "codex: a CODEX_HOME inside the repository is closed too" 1 ;; *) f_row "codex: a CODEX_HOME inside the repository is closed too" 0 ;; esac
+  mkdir -p "$FX/odd
+home"
+  score_arm codex "$FX/odd
+home"
+  [ "$got" = 3 ] && [ -z "$argv" ]; f_row "codex: a path that would break the profile is refused (got $got)" "$((! $?))"
+  score_arm codex "$FX/repo/sub"
+  [ "$got" = 3 ] && [ -z "$argv" ]; f_row "codex: a repository that contains HOME is refused (got $got)" "$((! $?))"
+
+  score_arm claude "$FX/home-store"
+  got=1
+  for cfg in -p --restricted --safe-mode --strict-mcp-config --no-session-persistence; do
+    grep -qx -- "$cfg" "$FX/argv.witness" || got=0
+  done
+  f_row "claude: loads no settings, hooks, plugins, MCP servers or CLAUDE.md" "$got"
+  [ "$(grep -A1 -x -- --tools "$FX/argv.witness" | tail -n 1)" = Read,Glob ] \
+    && case "$argv" in *"--permission-prompts none "*) ;; *) false ;; esac \
+    && ! grep -qiE '^--(allowed-?tools|mcp-config|settings|permission-mode|dangerously.*|plugin-.*)' "$FX/argv.witness"
+  f_row "claude: Read and Glob are the only tools, and nothing is approved" "$((! $?))"
+  grep -qxF "CWD=$repo" "$FX/env.witness"; f_row "claude: works in the repository root, from a subdirectory too" "$((! $?))"
+  [ "$(grep -A1 -x -- --add-dir "$FX/argv.witness" | tail -n 1)" = "$store" ]; f_row "claude: may read the skill store at its real path" "$((! $?))"
+  score_arm claude "$FX/home-loop"
+  [ -n "$argv" ] && ! grep -qx -- --add-dir "$FX/argv.witness"; f_row "claude: a store that resolves to HOME is not allowed" "$((! $?))"
+  score_arm claude "$FX/repo/sub"
+  [ "$got" = 3 ] && [ -z "$argv" ]; f_row "claude: a repository that contains HOME is refused (got $got)" "$((! $?))"
 
   rm -rf "$FX"; WORK=""
 }

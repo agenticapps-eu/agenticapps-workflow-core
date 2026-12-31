@@ -20,6 +20,14 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Codex and Claude review read-only.** `reviewer-cli.sh` 1.6.0 no longer runs them on the
+user's own settings. Codex cannot write, reach the network or use connectors, and in the
+home directory it reads only the repository and the skill store. Claude has only `Read`
+and `Glob`. `git` no longer works for Codex during a review; the review input holds the
+diff. The notice of `run-plan-review.sh` 1.5.1 says that what reviewers read beyond the
+change is sent to their vendor (ADR-0045). Conformance impact for hosts: none; a copy of
+the wrapper needs the new version to pass the harness.
+
 **The texts name the skills of OpenSpec 2.** The workflow skill (4.8.1), the diagram, the
 cheatsheet, the guides and the prompts named `/opsx` commands, which 2.5.0 no longer has.
 They now name the `openspec-*` skills, and as steps only those that 1.6.0 has too.
