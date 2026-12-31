@@ -16,5 +16,5 @@
 
 - [x] 3.1 Full suite, `orca plugin test` and `check`, type check, shellcheck,
   `openspec validate --all`.
-- [ ] 3.2 A PNG from `orca plugin shot --scenario`; the access list from `orca plugin inspect`.
+- [x] 3.2 A PNG from `orca plugin shot --scenario`; the access list from `orca plugin inspect`.
 - [x] 3.3 Code review of the diff and a security check.
