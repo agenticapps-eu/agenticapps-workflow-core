@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.8.1
+version: 4.9.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -157,6 +157,13 @@ Test enough to know, not more:
   dependencies and the environment. If something the run depends on has changed, or
   you cannot tell, run the full suite. After a local merge, the run on the merged
   result stays due.
+- **What a test creates outside its process**, such as a database, a login, a
+  container or a simulator: a teardown is not enough, because it does not run after
+  a hard kill. Make a later run recognise what killed runs left and delete it,
+  without disturbing parallel runs. One way, used in neuroflash-agent #895: before a
+  run creates anything, it takes a lock that is released when its connection ends,
+  also after SIGKILL, and it puts its run ID into the names of what it creates. A run
+  deletes its own things and those of runs whose lock is free.
 - **Benchmarks:** only for performance work, before and after the change.
 - **Migrations, security changes and hard-to-reproduce bugs:** check as much as
   you need, on top of the runs above.

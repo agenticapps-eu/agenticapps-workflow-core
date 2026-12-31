@@ -20,6 +20,11 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Tests clean up what killed runs leave behind.** `agentic-apps-workflow` 4.9.0 says that
+a teardown is not enough for what a test creates outside its process, because it does not
+run after a hard kill. A later run recognises what killed runs left and deletes it,
+without disturbing parallel runs. Conformance impact for hosts: none.
+
 **Codex and Claude review read-only.** `reviewer-cli.sh` 1.6.0 no longer runs them on the
 user's own settings. Codex cannot write, reach the network or use connectors, and in the
 home directory it reads only the repository and the skill store. Claude has only `Read`
