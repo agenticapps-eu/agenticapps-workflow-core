@@ -8,9 +8,9 @@ every repository. Stating it in both was the alternative; two copies drift.
 ## D2. Ready work comes first
 
 `flow-beads` says to record a question and continue with what is ready. The rule
-keeps that order: ask when nothing is left that can go on without the answer. Asking
-at once was the alternative; a question tool can block the session, and the ready
-work would stand still.
+keeps that order. A question tool that blocks the session waits until nothing is left
+that can go on without the answer; a channel that does not block is used at once.
+Always asking at once was the alternative; the ready work would stand still.
 
 ## D3. What counts as a request
 
