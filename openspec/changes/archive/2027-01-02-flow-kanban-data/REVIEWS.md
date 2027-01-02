@@ -45,6 +45,28 @@ behaviour, in the spec delta.
 - Guess: a closing "nothing needed" cancels only what came before it; no guess without the
   full answer. The key covers the whole answer on purpose: a new answer is something new.
 
+## Code review
+
+Codex (gpt-6.1-sol), read-only, on the diff from `origin/main` without `openspec/`: 72335
+bytes, nothing cut. Left out: the five files of this change directory. It asked for
+changes. It also did the security review. Gemini, Vibe and OpenCode were not asked, since
+Codex answered.
+
+| Finding | Done |
+|---|---|
+| HIGH: a malformed bead ends the whole run | Fixed: records are checked inside their source |
+| HIGH: a pipe or a huge file as `tasks.md` holds the run | Fixed: only regular files below 4 MB are read |
+| MEDIUM: an item on a paired host joins a change here | Fixed. Matching a worker's change by name stays when only one store has it, since an item names no repository; the design says so |
+| MEDIUM: answers are keyed without the host | Fixed |
+| MEDIUM: an answer of another shape counts as empty | Fixed: it is a failed source |
+| MEDIUM: `~/.cache` itself may be a link | Not changed. That link is the user's own; the spec now names the directory and the file the script makes |
+| LOW: the record names Donald | Not changed. The merged records do too |
+
+An automated check of the commit found that sessions and answers of a store left out with
+`kanban: no` still reached the cache. Fixed: they are neither read nor kept.
+
+Each fix has a test that failed before it.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:a7d3facd3dffddfa7de0d872eccfd949fd9bd5591b75d537f3cc2b5c44928621

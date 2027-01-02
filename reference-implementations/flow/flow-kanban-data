@@ -155,7 +155,7 @@ function build(data, now) {
     const [target] = linked
     const source = i.host === 'local' ? 'orca:items' : `orca:${i.host}`
     let c
-    if (linked.size === 1 && typeof target === 'object') add(c = target, `item:${i.uid}`, 'items', i, source)
+    if (i.host === 'local' && linked.size === 1 && typeof target === 'object') add(c = target, `item:${i.uid}`, 'items', i, source)
     else c = unit(`item:${i.uid}`, 'items', i, source)
     if (i.chat && (open || !i.home)) {
       const key = `${i.host}:${i.chat}`, was = byChat.get(key)
@@ -170,7 +170,7 @@ function build(data, now) {
     const c = (lock && byEpic.get(`${lock.repo}:${lock.epic}`)) || byChat.get(`${a.host}:${a.id}`)?.c
       || (a.host === 'local' && (epicOf(a.repo, a.branch) ?? byBranch.get(`${a.repo}:${a.branch}`)))
     const source = a.host === 'local' ? 'orca:sessions' : `orca:${a.host}`
-    const session = { ...a, answer: data.answers[a.id] ?? null }
+    const session = { ...a, answer: data.answers[`${a.host}:${a.id}`] ?? null }
     if (c) add(c, `session:${a.host}:${a.id}`, 'sessions', session, source)
     else unit(`session:${a.host}:${a.id}`, 'sessions', session, source)
   }
@@ -324,7 +324,10 @@ async function each(list, width, work) {
   return out
 }
 const list = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] } }
-const text = (file) => { try { return fs.readFileSync(file, 'utf8') } catch { return null } }
+/** A small regular file, else null: a pipe would block and a huge file fill the memory. */
+const text = (file) => { try { const s = fs.statSync(file); return s.isFile() && s.size < 4 << 20 ? fs.readFileSync(file, 'utf8') : null } catch { return null } }
+/** The records of an answer. Another shape is a failure: an empty list would hide work. */
+const records = (value, what) => { if (!Array.isArray(value)) throw new Error(`${what}: unexpected answer`); return value.filter((x) => x && typeof x === 'object') }
 
 /** repos.yaml, flat as repo_field in flow-lib reads it. */
 function readYaml() {
@@ -368,33 +371,33 @@ const orca = async (args, until) => {
   return answer.result
 }
 
-async function readAgents(host, repos, until) {
+async function readAgents(host, repos, skipped, until) {
   const result = await orca(['agent', 'list', ...on(host)], until)
   const dirs = new Map(repos.filter((r) => r.dir).map((r) => [r.dir, r.name]))
-  const agents = pad(result.agents).filter((a) => WORD.test(a.orcaSessionId ?? '')).map((a) => {
+  const agents = records(result.agents, 'orca agent list').filter((a) => WORD.test(a.orcaSessionId ?? '')).map((a) => {
     const dir = host === 'local' ? String(a.worktreeId ?? '').match(/::(\/.+)$/)?.[1] : null
     const inTree = dir && path.relative(TREES, dir).split(path.sep)
     return { id: a.orcaSessionId, host, state: a.state ?? null, title: clean(a.title), at: ms(a.updatedAt), place: clean(a.workspace), branch: dir ? branchOf(dir) : null,
-      repo: (inTree?.length > 1 && inTree[0] !== '..' ? inTree[0] : dirs.get(dir)) ?? (a.repo ? clean(a.repo) : null), group: dir ? groupOf(dir) : null }
-  })
+      repo: (inTree?.length > 1 && inTree[0] !== '..' ? inTree[0] : dirs.get(dir)) ?? (dir && groupOf(dir) ? path.relative(CODE, dir).split(path.sep)[1] : null) ?? (a.repo ? clean(a.repo) : null), group: dir ? groupOf(dir) : null }
+  }).filter((a) => !skipped.includes(a.repo))
   return { agents, hosts: pad(result.hostScope?.omittedHostSelectors).map((h) => String(h.selector).match(/^--environment (\S+)$/)?.[1]).filter((h) => WORD.test(h ?? '')) }
 }
 const on = (host) => (host === 'local' ? [] : ['--environment', host])
 
 async function readItems(host, until) {
-  const bots = pad((await orca(['bot', 'list', ...on(host)], until)).bots)
+  const bots = records((await orca(['bot', 'list', ...on(host)], until)).bots, 'orca bot list')
   const near = bots.filter((b) => !(host === 'local' && b.server) && WORD.test(b.id ?? ''))
   const lists = await each(near.flatMap((b) => [[b, []], [b, ['--status', 'done,canceled']]]), 6, async ([b, more]) => {
     const { items } = await orca(['bot', 'item', 'list', '--bot', b.id, '--limit', '100', ...more, ...on(host)], until)
-    if (!more.length && pad(items).length >= 100) throw new Error('orca: a bot has more than 100 open items')
-    return pad(items)
+    if (!more.length && items?.length >= 100) throw new Error('orca: a bot has more than 100 open items')
+    return records(items, 'orca bot item list')
   })
   return {
     items: lists.flat().map((i) => ({
       uid: clean(i.uid), host, number: Number(i.number) || 0, bot: clean(i.owner?.name), title: clean(i.title), status: i.status, chat: i.chat?.id ?? null, home: i.chat?.kind === 'home',
       question: i.question ? clean(typeof i.question === 'string' ? i.question : i.question.text ?? i.question.question) : null, wait: i.wait?.text ? clean(i.wait.text) : null,
-      prs: pad(i.links).filter((l) => l.kind === 'pr' && /^[\w.-]+\/[\w.-]+#\d+$/.test(l.ref ?? '')).map((l) => l.ref),
-      changes: pad(i.links).filter((l) => l.kind === 'dispatch').map((l) => String(l.title ?? '').match(/^flow:(.+)$/)?.[1]).filter((c) => CHANGE.test(c ?? '')),
+      prs: pad(i.links).filter((l) => l?.kind === 'pr' && /^[\w.-]+\/[\w.-]+#\d+$/.test(l.ref ?? '')).map((l) => l.ref),
+      changes: pad(i.links).filter((l) => l?.kind === 'dispatch').map((l) => String(l.title ?? '').match(/^flow:(.+)$/)?.[1]).filter((c) => CHANGE.test(c ?? '')),
       updated: i.updatedAt ?? null, closed: i.closedAt ?? null })),
     hosts: bots.filter((b) => host === 'local' && b.server).map((b) => b.server.name).filter((h) => WORD.test(h ?? ''))
   }
@@ -402,7 +405,7 @@ async function readItems(host, until) {
 
 async function readAnswer(a, until) {
   const { entries } = await orca(['agent', 'read', `orca_session_id:${a.id}`, '--limit', '40', ...on(a.host)], until)
-  const last = pad(entries).filter((e) => e.kind === 'message' && e.role === 'assistant').at(-1)?.text ?? ''
+  const last = records(entries, 'orca agent read').filter((e) => e.kind === 'message' && e.role === 'assistant').at(-1)?.text ?? ''
   const asked = asks(last)
   return { asked: asked && clean(asked), hash: hash(last) }
 }
@@ -410,10 +413,10 @@ async function readAnswer(a, until) {
 /** What a store holds, cut down to what the cards need. */
 async function readStore(repo, until) {
   const beads = JSON.parse(await run('bd', ['list', '--readonly', '--all', '-n', '0', '--json'], { until, env: { BEADS_DIR: path.join(STORES, repo) } }) || '[]')
-  const all = pad(beads).map((b) => ({
-    id: b.id, title: clean(b.title), status: b.status, type: b.issue_type, labels: pad(b.labels), priority: b.priority ?? null, created: b.created_at ?? null, updated: b.updated_at ?? null, closed: b.closed_at ?? null,
-    ref: b.external_ref ?? null, parent: b.parent ?? pad(b.dependencies).find((d) => d.type === 'parent-child' && d.issue_id === b.id)?.depends_on_id ?? null,
-    deps: b.status === 'closed' ? [] : pad(b.dependencies).filter((d) => BLOCKS.includes(d.type)).map((d) => [d.type, d.depends_on_id])
+  const all = records(beads, 'bd list').filter((b) => WORD.test(b.id ?? '')).map((b) => ({
+    id: b.id, title: clean(b.title), status: b.status, type: b.issue_type, labels: pad(b.labels).filter((l) => typeof l === 'string'), priority: b.priority ?? null, created: b.created_at ?? null, updated: b.updated_at ?? null, closed: b.closed_at ?? null,
+    ref: b.external_ref ?? null, parent: b.parent ?? pad(b.dependencies).find((d) => d?.type === 'parent-child' && d.issue_id === b.id)?.depends_on_id ?? null,
+    deps: b.status === 'closed' ? [] : pad(b.dependencies).filter((d) => BLOCKS.includes(d?.type)).map((d) => [d.type, d.depends_on_id])
   }))
   // Closed tasks matter only below an epic that can still be on the board.
   const index = new Map(all.map((b) => [b.id, b])), shown = (b) => openBead(b) || Date.now() - ms(b.closed) <= KEEP
@@ -440,7 +443,7 @@ async function readPrs(repos) {
       const answer = JSON.parse(await run('gh', ['api', 'graphql', '-f', `query=${PRS(fields)}`, '-f', `q=is:pr author:@me ${q} ${where}`, ...(after ? ['-f', `after=${after}`] : [])], { until }))
       if (answer.errors?.length) throw new Error(`gh: ${clean(answer.errors[0].message)}`)
       const { nodes, pageInfo } = answer.data.search
-      found.push(...nodes.filter((p) => p?.number))
+      found.push(...records(nodes, 'gh').filter((p) => p.number))
       if (!pageInfo.hasNextPage) return found
       after = pageInfo.endCursor
     }
@@ -496,6 +499,14 @@ function loadCache() {
     } finally { fs.closeSync(fd) }
   } catch { return EMPTY() }
 }
+/** Drops what the cache still holds of the repositories left out. */
+function forget(cache, skipped) {
+  const stays = (x) => !skipped.includes(x.repo)
+  for (const name of skipped) delete cache.sources[`beads:${name}`]
+  for (const { data } of Object.values(cache.sources)) if (data.agents) data.agents = data.agents.filter(stays)
+  if (cache.sources.github) cache.sources.github.data = cache.sources.github.data.filter(stays)
+  return cache
+}
 function saveCache(cache) {
   const temp = path.join(CACHE, `.${process.pid}.${Date.now()}`)
   try {
@@ -509,7 +520,7 @@ function saveCache(cache) {
 
 async function main() {
   const { repos, skipped } = readRepos()
-  const old = loadCache(), next = EMPTY(), sources = []
+  const old = forget(loadCache(), skipped), next = EMPTY(), sources = []
   /** One source: its answer, else what the cache holds of it for a day, else `none`. */
   const source = async (name, none, work, key = null) => {
     const start = Date.now(), was = old.sources[name]
@@ -537,7 +548,7 @@ async function main() {
     const hosts = [...new Set([...near.hosts, ...items.hosts])]
     const far = await Promise.all(hosts.map((host) => source(`orca:${host}`, { agents: [], items: [] }, async () => {
       const until = Date.now() + LIMIT('orca')
-      const [a, i] = await Promise.all([readAgents(host, repos, until), readItems(host, until)])
+      const [a, i] = await Promise.all([readAgents(host, repos, skipped, until), readItems(host, until)])
       return { agents: a.agents, items: i.items }
     })))
     const agents = [...near.agents, ...far.flatMap((f) => f.agents)]
@@ -546,7 +557,7 @@ async function main() {
     await each(agents.filter((a) => a.state === 'done'), 6, async (a) => {
       const key = `${a.host}:${a.id}`, was = old.answers[key]
       try { next.answers[key] = was?.at === a.at ? was : { at: a.at, ...await readAnswer(a, until) } } catch (e) { lost.push(e.message) }
-      if (next.answers[key]) answers[a.id] = next.answers[key]
+      if (next.answers[key]) answers[key] = next.answers[key]
     })
     sources.push({ name: 'orca:answers', ok: !lost.length, asOf: new Date(start).toISOString(), ms: Date.now() - start, error: lost.length ? clean(`${lost.length} unread: ${lost[0]}`) : null })
     return { agents, items: [...items.items, ...far.flatMap((f) => f.items)] }
@@ -554,7 +565,7 @@ async function main() {
 
   const bdUntil = Date.now() + 2 * LIMIT('bd'), orcaUntil = Date.now() + LIMIT('orca')
   const here = Promise.all([
-    source('orca:sessions', { agents: [], hosts: [] }, () => readAgents('local', repos, orcaUntil)),
+    source('orca:sessions', { agents: [], hosts: [] }, () => readAgents('local', repos, skipped, orcaUntil)),
     source('orca:items', { items: [], hosts: [] }, () => readItems('local', orcaUntil))
   ])
   const answers = {}

@@ -52,7 +52,7 @@ A paired host is read through the pairing Orca already has. The script never pai
 ## D4. Units and joins
 
 A unit is an epic, a bot item, a PR or a session. Joins stay inside one repository, and a
-session on a paired host joins nothing here. A PR from a fork joins no epic. A lock counts
+session or an item on a paired host joins nothing here. A PR from a fork joins no epic. A lock counts
 more than a branch name. When two epics name the same change, the open one is meant, then
 the newer one. They join like this:
 
@@ -63,7 +63,9 @@ the newer one. They join like this:
 - **Session and item**: the item was made in that chat. Of several items, the newest open
   one gets the session. A bot's home chat never joins a closed item, because it goes on to
   other things.
-- **Item and the rest**: only when everything the item links is one unit. An item that
+- **Item and the rest**: an item has no repository. A PR it links is known by its full name;
+  a worker's change is taken when only one store has a change of that name, or when the item
+  links its PR too. They join only when everything the item links is one unit. An item that
   covers several changes is its own card with links to them. Otherwise one large order
   would swallow the cards of all its changes.
 

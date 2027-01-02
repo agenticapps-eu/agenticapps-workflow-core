@@ -1,4 +1,11 @@
-## ADDED Requirements
+# flow-kanban Specification
+
+## Purpose
+
+One script says where all agent work stands: it reads Orca, Beads, flow locks, OpenSpec and
+GitHub, and prints one card per unit of work with its column. Boards only show it.
+
+## Requirements
 
 ### Requirement: One script prints the state of all agent work as JSON
 
@@ -23,7 +30,7 @@ version 1.
 
 The script SHALL NOT change Beads, flow locks, GitHub, Orca or any repository. It SHALL NOT
 call `flow-next`, which deletes locks. It SHALL write nothing but its cache, which only the
-user can read and which SHALL NOT be written or read through a link.
+user can read. Neither the cache file nor its directory SHALL be used when it is a link.
 
 #### Scenario: A lock of a session that is gone
 
@@ -34,7 +41,7 @@ user can read and which SHALL NOT be written or read through a link.
 
 Each source SHALL have its own deadline, and a program that passes it SHALL be ended with
 everything it started. A failed source SHALL be in `sources` with `ok: false` and the
-reason. When the cache holds its last answer, that SHALL be used and `asOf` SHALL say from
+reason; an answer of an unexpected shape is a failure too. When the cache holds its last answer, that SHALL be used and `asOf` SHALL say from
 when it is, and each card built on it SHALL name the source in `stale`. An answer older than
 a day SHALL NOT be used. A `gh` answer that is incomplete or has errors is a failure. Each
 Beads store SHALL be a source of its own.
@@ -58,7 +65,7 @@ belongs to the same work. Every open epic, open bot item and open own PR in a re
 with a store SHALL be on exactly one card. Tasks SHALL be the progress of a card. Open
 beads that belong to no epic on the board SHALL be counted and listed per repository.
 Units SHALL be joined only within one repository, and a PR from a fork SHALL NOT join an
-epic.
+epic. What is on a paired host SHALL join only what is on that host.
 
 #### Scenario: A change with a session and a PR
 

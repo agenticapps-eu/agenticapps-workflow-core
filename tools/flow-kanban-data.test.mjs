@@ -134,7 +134,7 @@ test('needs-me: a blocked agent and an open decision are certain', () => {
   assert.deepEqual(c.reasons.map((r) => r.kind).sort(), ['agent', 'decision'])
 })
 test('a guessed question is presumed, has a key of the answer and says where the card belongs without it', () => {
-  const at = (hash, more) => only(run({ beads: { shop: [epic('s-1', 'cart', { status: 'in_progress' })] }, agents: [agent('a1', { repo: 'shop', branch: 'cart', ...more })], answers: { a1: { asked: 'Blue or green?', hash } } }))
+  const at = (hash, more) => only(run({ beads: { shop: [epic('s-1', 'cart', { status: 'in_progress' })] }, agents: [agent('a1', { repo: 'shop', branch: 'cart', ...more })], answers: { 'local:a1': { asked: 'Blue or green?', hash } } }))
   const c = at('h1')
   assert.deepEqual([c.column, c.presumed, c.otherwise.column], ['needs-me', true, 'in-progress'])
   assert.equal(at('h1', { at: NOW }).dismissKey, c.dismissKey)
@@ -146,7 +146,7 @@ test('ended sessions: done for a week, then counted; a question keeps them', () 
   assert.equal(only(run({ agents: [agent('a1')] })).column, 'done')
   const gone = run({ agents: [old] })
   assert.deepEqual([gone.cards.length, gone.omitted.sessions], [0, 1])
-  const kept = only(run({ agents: [old], answers: { a1: { asked: 'So?', hash: 'h' } } }))
+  const kept = only(run({ agents: [old], answers: { 'local:a1': { asked: 'So?', hash: 'h' } } }))
   assert.deepEqual([kept.column, kept.otherwise.column], ['needs-me', null])
 })
 test('a card names its stale sources, and a skipped repository has no card at all', () => {
@@ -216,4 +216,13 @@ test('asks: a number sign stays, a heading mark goes', () => {
 test('a plan says how many of its changes are finished', () => {
   const out = run({ beads: { shop: [epic('s-1', null, { labels: ['plan'] }), epic('s-2', 'cart', { parent: 's-1', status: 'in_progress' }), epic('s-3', 'pay', { parent: 's-1', status: 'closed', closed: ago(1) })] } })
   assert.equal(card(out, 'bead:shop:s-1').state, '1 von 2 Changes fertig')
+})
+test('an item on a paired host joins nothing here, but has its own chat', () => {
+  const out = run({ beads: { shop: [epic('s-1', 'cart')] }, items: [item('i1', { host: 'box', changes: ['cart'], chat: 'b1' })], agents: [agent('b1', { host: 'box' })] })
+  assert.equal(card(out, 'item:i1').kind, 'item')
+  assert.equal(card(out, 'session:box:b1').id, 'item:i1')
+})
+test('the same session id on two hosts keeps two answers', () => {
+  const out = run({ agents: [agent('a1'), agent('a1', { host: 'box' })], answers: { 'box:a1': { asked: 'So?', hash: 'h' } } })
+  assert.deepEqual([card(out, 'session:local:a1').column, card(out, 'session:box:a1').column], ['done', 'needs-me'])
 })

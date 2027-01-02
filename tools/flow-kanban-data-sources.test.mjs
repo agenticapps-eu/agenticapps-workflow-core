@@ -78,7 +78,7 @@ function home() {
   put('fake/items-box.json', [])
   const run = (env = {}, script = SCRIPT) => new Promise((done) => {
     const start = Date.now()
-    execFile(script, [], { env: { HOME: H, PATH: `${H}/.local/bin:/usr/bin:/bin`, FLOW_KANBAN_DEADLINE_MS: '5000', ...env }, cwd: TMP }, (error, stdout, stderr) => {
+    execFile(script, [], { timeout: 20000, killSignal: 'SIGKILL', env: { HOME: H, PATH: `${H}/.local/bin:/usr/bin:/bin`, FLOW_KANBAN_DEADLINE_MS: '5000', ...env }, cwd: TMP }, (error, stdout, stderr) => {
       let out = null
       try { out = JSON.parse(stdout) } catch { /* reported by the test */ }
       done({ code: error?.code ?? 0, out, stderr, took: Date.now() - start })
@@ -208,11 +208,43 @@ test('an answer of GitHub with errors is a failure', async () => {
   assert.match(source((await h.run()).out, 'github').error, /no access/)
 })
 test('repos.yaml: kanban: no leaves a store out of cards and cache; group is used', async () => {
-  const h = home(); await h.run()
+  const h = home(), agents = JSON.parse(fs.readFileSync(path.join(h.H, 'fake/agents.json'), 'utf8'))
+  agents.agents.push({ ...agents.agents[0], orcaSessionId: 'a3', repo: 'Another name', worktreeId: `r1::${h.H}/Sourcecode/acme/shop` })
+  h.put('fake/agents.json', agents); h.put('fake/answers.json', { 'orca_session_id:a1': 'x', 'orca_session_id:a2': 'x', 'orca_session_id:a3': 'x', 'orca_session_id:b1': 'x' }); await h.run()
   h.put('.config/flow/repos.yaml', '# x\nshop:\n  kanban: no   # a test\nsite:\n  group: "other"\n')
   h.forget(); const { out } = await h.run()
   assert.deepEqual(out.skipped, ['shop'])
   assert.deepEqual(out.cards.filter((c) => c.repo === 'shop'), [])
   assert.equal(out.loose[0].group, 'other')
-  assert.equal(JSON.parse(fs.readFileSync(path.join(h.cache, 'cache.json'), 'utf8')).sources['beads:shop'], undefined)
+  const kept = () => {
+    const { sources, answers } = JSON.parse(fs.readFileSync(path.join(h.cache, 'cache.json'), 'utf8'))
+    return [...Object.keys(sources), ...sources['orca:sessions'].data.agents.map((a) => a.repo), ...sources.github.data.map((p) => p.repo), ...Object.keys(answers)].filter((x) => /shop|a1|a3/.test(x))
+  }
+  assert.deepEqual(kept(), [], 'neither beads, PRs, sessions nor answers')
+  assert.ok(!h.calls().some((c) => c.includes('orca_session_id:a1')), 'its answer is not read')
+  // Nor when the sources fail and the older cache is used.
+  h.put('.config/flow/repos.yaml', ''); await h.run()
+  h.put('.config/flow/repos.yaml', 'shop:\n  kanban: no\n'); h.put('mode', 'fail-gh;fail-orca;'); await h.run()
+  assert.deepEqual(kept(), [])
+})
+test('malformed records cost at most their own source', async () => {
+  const h = home()
+  h.put('fake/bd-shop.json', [{ id: 's-1', title: 7, status: 'open', issue_type: 'epic', labels: [null, 'change:cart'], dependencies: [null], updated_at: 'never' }, null])
+  const { code, out } = await h.run()
+  assert.equal(code, 0)
+  assert.ok(card(out, 'bead:shop:s-1') && card(out, 'item:i1'))
+})
+test('an answer of another shape is a failure, not an empty source', async () => {
+  const h = home(); h.put('fake/bd-shop.json', { issues: [] }); h.put('fake/bots.json', {}); h.put('fake/agents.json', { agents: null })
+  const { out } = await h.run()
+  assert.deepEqual(['beads:shop', 'orca:items', 'orca:sessions', 'beads:site'].map((s) => source(out, s).ok), [false, false, false, true])
+})
+test('a pipe or a huge file in a repository does not hold the run', async () => {
+  const h = home(), dir = path.join(h.H, 'worktrees/shop/cart/openspec/changes/cart')
+  fs.rmSync(path.join(dir, 'tasks.md')); execFileSync('mkfifo', [path.join(dir, 'tasks.md')])
+  const { code, out, took } = await h.run()
+  assert.ok(code === 0 && took < 5000, `${code}, ${took} ms`)
+  assert.equal(card(out, 'bead:shop:s-1').progress, null)
+  fs.rmSync(path.join(dir, 'tasks.md')); fs.writeFileSync(path.join(dir, 'tasks.md'), '- [x] a\n'); fs.truncateSync(path.join(dir, 'tasks.md'), 64 << 20)
+  assert.equal(card((await h.run()).out, 'bead:shop:s-1').progress, null)
 })
