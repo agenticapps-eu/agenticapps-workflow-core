@@ -183,7 +183,7 @@ with prose alone:
   dispatched you named for questions.
 - **A bot keeps its item on "needs you"** until the request is fulfilled or withdrawn.
   A partial answer or a promise does not close it.
-- **No such tool, or it fails**, as in an unattended run: make the request the last
+- **Neither exists, or it fails**, as in an unattended run: make the request the last
   paragraph of your final answer.
 - **Where you can set a state**, end the turn as waiting or blocked, never as done.
 

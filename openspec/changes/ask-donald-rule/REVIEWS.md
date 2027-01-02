@@ -25,6 +25,28 @@ Read and applied `the-pragmatic-programmer` mini rule set.
 - **Fallback coverage is incomplete.** The requirement mentions tool failure, but scenarios cover only tool absence. Specify behavior when a question tool fails or a dispatcher’s channel is unavailable, including preserving visible blocked status.
 - **Mandatory recording lacks a privacy boundary.** Recording questions in repository artifacts can expose credentials or personal information. Require sanitized dependency summaries and keep sensitive answers out of those records.
 
+## Resolution
+
+- Waiting state: taken. Whoever can set a state ends the turn as waiting or blocked.
+- Receipt and resolution: taken. A request is open until it is fulfilled or withdrawn.
+- Deferring every question: taken. A channel that does not block is used at once.
+- Fallback: taken. The scenario now covers a tool or channel that fails.
+- Privacy: taken in short form, "without secrets". Separate rules for records are out
+  of scope.
+
+The trailer's digest covers the text codex read, before these repairs. No second round.
+
+## Code and security review of the diff
+
+codex (gpt-6.1-sol) requested changes, on 1674 bytes: the diff against `origin/main`
+without `openspec/` (left out: this change's directory, no generated files). It
+received all of it and read both rule sets. Gemini, Vibe and OpenCode were not needed.
+
+- The fallback did not cover a named channel that fails: fixed in the skill.
+- The changelog entry was missing from the diff: added after the review.
+
+It found no contradiction to `flow-beads`, no host name and no security or privacy issue.
+
 <!-- openspec-review-trailer v1
 implementing-host: claude
 digest: sha256:7443fe7024d523716df078558df67517a61e628975a1d34fd46f63f067bd66c9
