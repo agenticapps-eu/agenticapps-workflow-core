@@ -205,6 +205,7 @@ jobs:
           bash tools/flow-mail-panel.test.sh
           command -v lua || sudo apt-get install -y -qq lua5.4
           bash tools/flow-overview.test.sh
+          node --test tools/flow-kanban-data.test.mjs tools/flow-kanban-data-sources.test.mjs
 
       - name: Test the AGENTS.md conformance harness, both directions
         # This harness scores a host repo's shared instruction file. Core has

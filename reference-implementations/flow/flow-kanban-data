@@ -1,0 +1,588 @@
+#!/bin/sh
+':' //; PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/Applications/Orca.app/Contents/Resources/bin"; export PATH; exec node "$0" "$@"
+/*
+# flow-version: 1.0.0
+
+flow-kanban-data - where all agent work stands, as one JSON object for a board.
+
+  flow-kanban-data     no arguments; always exits 0 when it prints JSON
+
+Reads Orca sessions and bot items, the Beads stores, flow locks, OpenSpec and the
+user's PRs. Changes nothing and has no state but a cache in ~/.cache/flow-kanban.
+It does not call flow-next, which deletes locks. All text in the output is foreign
+and plain: never render it as HTML. The fields are in the spec flow-kanban.
+*/
+'use strict'
+const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+
+const COLUMNS = ['needs-me', 'planned', 'in-progress', 'waiting', 'done']
+const DAY = 864e5
+const KEEP = 7 * DAY
+const WORD = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
+const CHANGE = /^[a-z0-9][a-z0-9._-]{0,62}$/
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
+
+const ms = (t) => (typeof t === 'number' ? t : Date.parse(t) || 0)
+const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 24)
+const pad = (list) => (Array.isArray(list) ? list : [])
+
+/** One line of plain text: no control, format or direction characters. */
+function clean(text, max = 300) {
+  return String(text ?? '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu, '').replace(/ +/g, ' ').trim().slice(0, max)
+}
+
+/** The change a branch is for; the same rule as change_of_branch in flow-lib. */
+function changeOf(branch, ticket) {
+  if (!branch || branch === 'main') return null
+  const rest = branch.replace(/^feature\//, '').replace(/^bugfix\//, '').replace(/^fix\//, '')
+  let m = null
+  try { m = ticket && rest.match(new RegExp(`^(?:${ticket})-(.+)$`)) } catch { /* not a pattern */ }
+  return m ? m.at(-1) : rest
+}
+
+const NOTHING = /\b(brauch|benötig)\w*\b.*\b(nichts|keine?)\b|\bnichts (mehr )?(von dir|zu tun)\b|\b(nothing|no action|no input)\b.*\b(needed|required|from you)\b|\bneed nothing\b/i
+const REQUEST = new RegExp([
+  String.raw`(?<!\b(?:die|der|eine|einer|keine|meine|deine|als) )\bbitte\b`, String.raw`\b(sag|gib|schick|nenn|schreib|zeig)e? (mir|uns|kurz|bescheid)\b`, String.raw`\b(schau|sieh) dir\b`,
+  String.raw`\bwarte[nt]?\b.*\b(dich|dein\w*)\b`, String.raw`\bbrauche\b.*\b(dein\w*|von dir)\b`, String.raw`\bfehlt\b.*\bdein\w*\b`,
+  String.raw`\bplease\b`, String.raw`\blet me know\b`, String.raw`\b(tell|give|send) me\b`, String.raw`\bwait(s|ing)? (for|on) you(r)?\b`,
+  String.raw`\bneeds? your\b`, String.raw`\bI need\b.*\bfrom you\b`
+].join('|'), 'i')
+
+/** What the end of an answer asks of the reader, else null. A guess. */
+function asks(answer) {
+  const tail = String(answer ?? '').replace(/```[\s\S]*?(```|$)/g, '\n').replace(/`[^`\n]*`/g, '_').replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1').slice(-1200)
+  let question = null, request = null
+  for (const raw of tail.split(/(?<=[.!?:][*_"“”)]*)\s+|\n+/)) {
+    const sentence = raw.replace(/^[\s>]*#+\s/, '').replace(/[*_>]+/g, '').trim()
+    if (/\?["“”')]*$/.test(sentence)) question = sentence
+    else if (NOTHING.test(sentence)) question = request = null
+    else if (REQUEST.test(sentence)) request = sentence
+  }
+  return question ?? request
+}
+
+const openBead = (b) => b.status !== 'closed'
+const has = (b, label) => b.labels.includes(label)
+const labelled = (b, prefix) => b.labels.find((l) => l.startsWith(prefix))?.slice(prefix.length)
+const BLOCKS = ['blocks', 'conditional-blocks', 'waits-for']
+
+/** Joins the sources into cards. Pure: no clock, no CLI, no file. */
+function build(data, now) {
+  const skipped = new Set(data.skipped)
+  const repos = new Map(data.repos.map((r) => [r.name, r]))
+  const recent = (t) => t && now - ms(t) <= KEEP
+  const cards = new Map() // unit id -> card under construction
+  const all = []
+  const unit = (id, part, entry, source) => {
+    const c = { [part]: [entry], units: [id], sources: [source] }
+    cards.set(id, c); all.push(c)
+    return c
+  }
+  const add = (c, id, part, entry, source) => {
+    (c[part] ??= []).push(entry); c.units.push(id); c.sources.push(source); cards.set(id, c)
+  }
+
+  // Epics, and the beads under them.
+  const loose = []
+  const epicsOf = new Map() // "repo/change" -> epics
+  const byEpic = new Map()
+  for (const [repo, beads] of Object.entries(data.beads)) {
+    if (skipped.has(repo)) continue
+    const index = new Map(beads.map((b) => [b.id, b]))
+    const source = `beads:${repo}`
+    const parents = (b) => { const up = []; for (let p = index.get(b.parent); p && !up.includes(p) && p !== b; p = index.get(p.parent)) up.push(p); return up }
+    for (const b of beads) {
+      if (b.type !== 'epic' || !(openBead(b) || recent(b.closed))) continue
+      const blockers = new Set()
+      if (openBead(b)) for (const x of [b, ...parents(b)]) for (const [type, target] of x.deps) {
+        const t = index.get(target)
+        if (BLOCKS.includes(type) && t && openBead(t)) blockers.add(t.title)
+      }
+      const change = labelled(b, 'change:') ?? null
+      const c = unit(`bead:${repo}:${b.id}`, 'epics', { ...b, repo, change, blockers: [...blockers], kids: [], decisions: [] }, source)
+      byEpic.set(`${repo}:${b.id}`, c)
+      if (change) epicsOf.set(`${repo}/${change}`, [...(epicsOf.get(`${repo}/${change}`) ?? []), c])
+    }
+    const left = []
+    for (const b of beads) {
+      const nearest = parents(b).find((p) => p.type === 'epic')
+      if (nearest) byEpic.get(`${repo}:${nearest.id}`)?.epics[0].kids.push(b)
+      if (b.type === 'epic' || !openBead(b)) continue
+      const home = nearest && openBead(nearest) ? nearest : null
+      if (has(b, 'needs-decision')) {
+        if (home) byEpic.get(`${repo}:${home.id}`).epics[0].decisions.push(b)
+        else unit(`bead:${repo}:${b.id}`, 'beads', { ...b, repo }, source)
+      } else if (!home) left.push(b)
+    }
+    if (left.length) loose.push({ repo, group: repos.get(repo)?.group ?? null, count: left.length,
+      beads: left.map((b) => ({ id: b.id, title: clean(b.title), status: clean(b.status), priority: b.priority ?? null, since: b.updated ?? null })) })
+  }
+  const epicOf = (repo, branch) => {
+    if (!repo || !branch) return null
+    const lock = data.locks.find((l) => l.repo === repo && l.branch === branch)
+    const held = lock && byEpic.get(`${repo}:${lock.epic}`)
+    if (held) return held
+    const change = changeOf(branch, repos.get(repo)?.ticket)
+    return [...(epicsOf.get(`${repo}/${change}`) ?? [])]
+      .sort((a, b) => openBead(b.epics[0]) - openBead(a.epics[0]) || ms(b.epics[0].created) - ms(a.epics[0].created))[0] ?? null
+  }
+
+  // PRs.
+  const byBranch = new Map()
+  for (const p of data.prs) {
+    if (skipped.has(p.repo) || !(p.state === 'OPEN' || recent(p.merged))) continue
+    const id = `pr:${p.slug}#${p.number}`
+    let c = p.fork ? null : epicOf(p.repo, p.branch) ?? byBranch.get(`${p.repo}:${p.branch}`)
+    if (c) add(c, id, 'prs', p, 'github')
+    else c = unit(id, 'prs', p, 'github')
+    if (!p.fork) byBranch.set(`${p.repo}:${p.branch}`, c)
+  }
+
+  // Bot items: one with everything it links when that is one unit, else a card.
+  const byChat = new Map()
+  for (const i of data.items) {
+    const open = !['done', 'canceled'].includes(i.status)
+    if (!open && !recent(i.closed)) continue
+    const linked = new Set(i.prs.map((ref) => cards.get(`pr:${ref}`) ?? ref))
+    for (const change of i.changes) {
+      const found = [...epicsOf].filter(([key]) => key.endsWith(`/${change}`)).flatMap(([, list]) => list)
+      linked.add(found.length === 1 ? found[0] : found.find((c) => linked.has(c)) ?? change)
+    }
+    const [target] = linked
+    const source = i.host === 'local' ? 'orca:items' : `orca:${i.host}`
+    let c
+    if (i.host === 'local' && linked.size === 1 && typeof target === 'object') add(c = target, `item:${i.uid}`, 'items', i, source)
+    else c = unit(`item:${i.uid}`, 'items', i, source)
+    if (i.chat && (open || !i.home)) {
+      const key = `${i.host}:${i.chat}`, was = byChat.get(key)
+      if (!was || open > was.open || (open === was.open && ms(i.updated) > ms(was.at))) byChat.set(key, { c, open, at: i.updated })
+    }
+  }
+
+  // Sessions.
+  for (const a of data.agents) {
+    if (skipped.has(a.repo)) continue
+    const lock = a.host === 'local' && data.locks.find((l) => l.block === `orca:${a.id}`)
+    const c = (lock && byEpic.get(`${lock.repo}:${lock.epic}`)) || byChat.get(`${a.host}:${a.id}`)?.c
+      || (a.host === 'local' && (epicOf(a.repo, a.branch) ?? byBranch.get(`${a.repo}:${a.branch}`)))
+    const source = a.host === 'local' ? 'orca:sessions' : `orca:${a.host}`
+    const session = { ...a, answer: data.answers[`${a.host}:${a.id}`] ?? null }
+    if (c) add(c, `session:${a.host}:${a.id}`, 'sessions', session, source)
+    else unit(`session:${a.host}:${a.id}`, 'sessions', session, source)
+  }
+
+  const groups = [...new Set(data.repos.map((r) => r.group).filter(Boolean))]
+  const out = []
+  const omitted = { sessions: 0 }
+  for (const c of all) {
+    const made = finish(c, { now, repos, groups, failed: new Set(data.failed), openspec: data.openspec })
+    if (made.column) out.push(made)
+    else omitted.sessions += c.sessions?.length ?? 0
+  }
+  out.sort((a, b) => COLUMNS.indexOf(a.column) - COLUMNS.indexOf(b.column) || ms(b.since) - ms(a.since) || (a.id < b.id ? -1 : 1))
+  return { version: 1, generatedAt: new Date(now).toISOString(), columns: COLUMNS, sources: [], cards: out, loose, skipped: [...skipped], omitted }
+}
+
+const CI = { PENDING: 'Checks laufen', EXPECTED: 'Checks laufen', FAILURE: 'Checks sind rot', ERROR: 'Checks sind rot' }
+
+/** Why an open PR is not merged: [kind, text]. */
+function held(p) {
+  const name = `PR #${p.number}`
+  if (CI[p.checks]) return ['ci', `${name}: ${CI[p.checks]}`]
+  if (p.merge === 'DIRTY') return ['conflict', `${name}: Konflikt mit dem Zielbranch`]
+  if (p.review === 'CHANGES_REQUESTED') return ['review', `${name}: Review verlangt Änderungen`]
+  if (p.review === 'REVIEW_REQUIRED' || p.requested) return ['review', `${name}: wartet auf Review`]
+  return ['merge', p.auto ? `${name}: Auto-Merge ist an` : `${name}: wartet auf den Merge`]
+}
+
+/** The column without what needs the user: first match wins (design D5). */
+function standing(c, now) {
+  const epic = c.epics?.[0], item = c.items?.find((i) => !['done', 'canceled'].includes(i.status))
+  const prs = c.prs ?? [], sessions = c.sessions ?? []
+  const open = prs.filter((p) => p.state === 'OPEN')
+  const ready = open.filter((p) => !p.draft)
+  const say = (column, state, waitingFor = null) => ({ column, state: clean(state), waitingFor })
+  const live = epic && openBead(epic)
+  const kids = epic?.kids ?? []
+  const workLeft = kids.some((b) => openBead(b) && !has(b, 'discovered'))
+  if (sessions.some((s) => s.state === 'working')) return say('in-progress', 'Eine Sitzung arbeitet daran')
+  if (ready.length) { const why = ready.map(held); return say('waiting', why.map(([, t]) => t).join('; '), [...new Set(why.map(([k]) => k))]) }
+  if (live && epic.blockers.length) return say('waiting', `Wartet auf: ${epic.blockers.join('; ')}`, ['dependency'])
+  if (item?.status === 'waiting') return say('waiting', item.wait ? `Wartet: ${item.wait}` : 'Wartet', ['item'])
+  if (live && !open.length && !workLeft && prs.length) return say('done', `PR #${prs.at(-1).number} ist gemergt`)
+  if (live && !open.length && !workLeft && kids.length) return say('waiting', kids.some(openBead) ? 'Nur geparkte Beads sind noch offen' : 'Alles erledigt, das Epic ist noch offen', ['close'])
+  const changes = kids.filter((b) => b.type === 'epic')
+  if (live && changes.some((b) => b.status === 'in_progress')) return say('in-progress', `${changes.filter((b) => !openBead(b)).length} von ${changes.length} Changes fertig`)
+  if (live && (epic.status === 'in_progress')) return say('in-progress', 'In Arbeit, gerade arbeitet keine Sitzung daran')
+  if (open.length) return say('in-progress', `PR #${open[0].number} ist ein Entwurf`)
+  if (item && item.status !== 'planned') return say('in-progress', 'In Arbeit')
+  if (live || item) return say('planned', live && kids.length ? 'Geplant, Aufgaben stehen' : 'Geplant')
+  if (epic || c.items || prs.length) return say('done', prs.length ? `PR #${prs.at(-1).number} ist gemergt` : 'Erledigt')
+  if (c.beads) return say('planned', 'Offene Frage')
+  return sessions.some((s) => now - s.at <= KEEP) ? say('done', 'Sitzung ist fertig') : say(null, 'Sitzung ist fertig')
+}
+
+function finish(c, { now, repos, groups, failed, openspec }) {
+  const epic = c.epics?.[0], bead = epic ?? c.beads?.[0]
+  const item = c.items && [...c.items].sort((a, b) => ms(b.updated) - ms(a.updated))[0]
+  const lead = bead ?? item ?? c.prs?.[0] ?? c.sessions[0]
+  const plain = standing(c, now)
+
+  const reasons = []
+  for (const i of c.items ?? []) if (i.status === 'needs_you') reasons.push({ kind: 'item', text: clean(i.question || i.title) })
+  for (const s of c.sessions ?? []) if (s.state === 'blocked' || s.state === 'waiting') reasons.push({ kind: 'agent', text: 'Ein Agent wartet auf dich' })
+  for (const b of [...(epic?.decisions ?? []), ...(c.beads ?? [])]) reasons.push({ kind: 'decision', text: clean(b.title) })
+  const guessed = (c.sessions ?? []).filter((s) => s.state === 'done' && s.answer?.asked)
+  const presumed = !reasons.length && guessed.length > 0
+  if (presumed || reasons.length) for (const s of guessed) reasons.push({ kind: 'presumed', text: clean(s.answer.asked) })
+  const mine = reasons.length > 0
+
+  const links = []
+  for (const s of c.sessions ?? []) links.push({ kind: 'chat', label: clean(s.title), session: s.id, host: s.host })
+  for (const i of c.items ?? []) {
+    links.push({ kind: 'item', label: `#${i.number} ${clean(i.bot)}`, id: i.uid, host: i.host })
+    if (i.chat && WORD.test(i.chat) && !links.some((l) => l.session === i.chat)) links.push({ kind: 'chat', label: clean(i.bot), session: i.chat, host: i.host })
+  }
+  const seen = new Set()
+  const link = (ref, url) => { if (/^https:\/\/github\.com\/[\w./-]+$/.test(url) && !seen.has(ref)) { seen.add(ref); links.push({ kind: 'pr', label: ref, url }) } }
+  for (const p of c.prs ?? []) link(`${p.slug}#${p.number}`, p.url)
+  for (const i of c.items ?? []) for (const ref of i.prs) link(ref, `https://github.com/${ref.replace('#', '/pull/')}`)
+  if (bead) links.push({ kind: 'bead', label: bead.id, repo: bead.repo, id: bead.id })
+  const { ticketLabel, ticketUrl } = repos.get(bead?.repo) ?? {}
+  const ticket = ticketLabel && bead ? labelled(bead, `${ticketLabel}:`) : null
+  if (ticket && /^[A-Za-z0-9_-]+$/.test(ticket)) {
+    const url = ticketUrl ? ticketUrl.replace('{id}', ticket) : bead.ref
+    links.push({ kind: 'ticket', label: ticket, url: /^https:\/\/[\w.-]+\/[\w./?=&%#-]*$/.test(url ?? '') ? url : null })
+  }
+
+  const id = bead ? `bead:${bead.repo}:${bead.id}` : item ? `item:${item.uid}` : c.units[0]
+  const repo = bead?.repo ?? c.prs?.[0]?.repo ?? c.sessions?.find((s) => s.repo)?.repo ?? null
+  const place = [...(c.items ?? []).map((i) => i.bot), ...(c.sessions ?? []).flatMap((s) => [s.place, s.repo])].join(' ').toLowerCase()
+  const kids = (epic?.kids ?? []).filter((b) => !has(b, 'discovered') && !has(b, 'needs-decision'))
+  const spec = epic?.change ? openspec[`${epic.repo}/${epic.change}`] : null
+  const progress = kids.length ? { done: kids.filter((b) => !openBead(b)).length, total: kids.length } : spec?.total ? { done: spec.done, total: spec.total } : null
+  const since = Math.max(...[bead, ...(c.items ?? []), ...(c.prs ?? []), ...(epic?.kids ?? [])].filter(Boolean).map((x) => ms(x.updated)), ...(c.sessions ?? []).map((s) => s.at))
+  return {
+    id, units: [...c.units].sort(),
+    kind: epic ? (!epic.change && (has(epic, 'plan') || epic.kids.some((b) => b.type === 'epic')) ? 'plan' : 'epic') : c.beads ? 'bead' : item ? 'item' : c.prs ? 'pr' : 'session',
+    repo, group: repos.get(repo)?.group ?? c.sessions?.find((s) => s.group)?.group ?? groups.find((g) => place.includes(g.toLowerCase())) ?? null,
+    title: clean(lead.title) || '-',
+    column: mine ? 'needs-me' : plain.column,
+    state: mine ? (presumed ? `Vermutlich: ${reasons[0].text}` : reasons[0].text) : plain.state,
+    since: since ? new Date(since).toISOString() : null,
+    waitingFor: mine ? null : plain.waitingFor,
+    presumed,
+    dismissKey: presumed ? hash(guessed.map((s) => `${s.id}:${s.answer.hash}`).sort().join('\n')) : null,
+    otherwise: presumed ? plain : null,
+    progress, parked: (epic?.kids ?? []).filter((b) => openBead(b) && has(b, 'discovered')).length,
+    openspec: spec ? { state: spec.state } : null,
+    reasons, links, stale: [...new Set(c.sources)].filter((s) => failed.has(s))
+  }
+}
+
+// ---- Reading the sources ----
+
+const HOME = os.homedir()
+const STATE = process.env.FLOW_STATE_DIR || path.join(HOME, '.local/state/flow')
+const STORES = path.join(HOME, '.beads-stores')
+const CODE = path.join(HOME, 'Sourcecode')
+const TREES = path.join(HOME, 'worktrees')
+const CACHE = path.join(HOME, '.cache/flow-kanban')
+const CACHE_VERSION = hash(fs.readFileSync(__filename, 'utf8')) // other rules, other cache
+const LIMIT = (name) => Number(process.env.FLOW_KANBAN_DEADLINE_MS) || { orca: 8000, bd: 10000, gh: 10000 }[name]
+
+/** Runs a program without a shell, in a process group that ends with it or at the deadline. */
+function run(cmd, args, { until, env } = {}) {
+  const limit = LIMIT(cmd), left = Math.min(limit, (until ?? Infinity) - Date.now())
+  return new Promise((resolve, reject) => {
+    if (left <= 0) return reject(new Error(`${cmd}: no time left`))
+    const child = spawn(cmd, args, { cwd: HOME, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const out = [], err = []
+    let size = 0
+    const end = (error) => {
+      clearTimeout(timer)
+      try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ }
+      child.stdout.destroy(); child.stderr.destroy()
+      if (error) reject(error)
+      else resolve(Buffer.concat(out).toString('utf8'))
+    }
+    const timer = setTimeout(() => end(new Error(`${cmd} did not answer within ${Math.round(left / 100) / 10} s`)), left)
+    child.stdout.on('data', (b) => { size += b.length; if (size > 128 << 20) end(new Error(`${cmd} printed too much`)); else out.push(b) })
+    child.stderr.on('data', (b) => { if (err.length < 20) err.push(b) })
+    child.on('error', (e) => { clearTimeout(timer); reject(new Error(e.code === 'ENOENT' ? `${cmd} is not installed` : e.message)) })
+    child.on('close', (code) => end(code === 0 ? null : new Error(`${cmd} failed: ${clean(Buffer.concat(err).toString('utf8')) || `exit ${code}`}`)))
+  })
+}
+
+async function each(list, width, work) {
+  const todo = [...list.entries()], out = []
+  await Promise.all(Array.from({ length: width }, async () => { for (let next; (next = todo.shift());) out[next[0]] = await work(next[1]) }))
+  return out
+}
+const list = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] } }
+/** A small regular file, else null: a pipe would block and a huge file fill the memory. */
+const text = (file) => { try { const s = fs.statSync(file); return s.isFile() && s.size < 4 << 20 ? fs.readFileSync(file, 'utf8') : null } catch { return null } }
+/** The records of an answer. Another shape is a failure: an empty list would hide work. */
+const records = (value, what) => { if (!Array.isArray(value)) throw new Error(`${what}: unexpected answer`); return value.filter((x) => x && typeof x === 'object') }
+
+/** repos.yaml, flat as repo_field in flow-lib reads it. */
+function readYaml() {
+  const out = {}
+  let repo = null
+  for (const line of (text(process.env.FLOW_REPOS_YAML || path.join(HOME, '.config/flow/repos.yaml')) ?? '').split('\n')) {
+    const top = line.match(/^([^ #:][^:]*):/), field = line.match(/^[ \t]+([\w-]+):[ \t]*(.*)$/)
+    if (top) out[repo = top[1]] = {}
+    else if (repo && field) out[repo][field[1]] ??= field[2].replace(/[ \t]+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2')
+  }
+  return out
+}
+
+const groupOf = (dir) => { const [group, repo] = path.relative(CODE, dir).split(path.sep); return !repo || group === '..' ? null : group === 'personal' ? 'persönlich' : group }
+
+function readRepos() {
+  const yaml = readYaml(), repos = [], skipped = []
+  for (const entry of list(STORES)) {
+    const name = entry.name
+    if (!entry.isDirectory() || name === 'bin' || !WORD.test(name)) continue
+    const conf = yaml[name] ?? {}
+    if (/^(no|false)$/i.test(conf.kanban ?? '')) { skipped.push(name); continue }
+    const dir = conf.path?.replace(/^~(?=\/)/, HOME) || list(CODE).map((d) => path.join(CODE, d.name, name)).find((d) => fs.existsSync(d)) || null
+    const url = dir && text(path.join(dir, '.git/config'))?.match(/\[remote "origin"\][^[]*?\burl *= *(\S+)/)?.[1]
+    const slug = url?.match(/github\.com[:/](.+?)(?:\.git)?\/?$/)?.[1]
+    repos.push({ name, dir, slug: slug && SLUG.test(slug) ? slug : null, group: conf.group || (dir && groupOf(dir)) || null, ticket: conf.ticket_pattern || conf.id_pattern || '', ticketLabel: conf.ticket_label || conf.tracker || '', ticketUrl: conf.ticket_url || '' })
+  }
+  return { repos, skipped }
+}
+
+/** The branch checked out in a worktree, from its files: no git process, no lock. */
+function branchOf(dir) {
+  const link = text(path.join(dir, '.git'))?.match(/^gitdir: (.+)/)?.[1]
+  return text(path.join(link ? path.resolve(dir, link) : path.join(dir, '.git'), 'HEAD'))?.match(/^ref: refs\/heads\/(.+)/)?.[1].trim() ?? null
+}
+
+const orca = async (args, until) => {
+  const answer = JSON.parse(await run('orca', [...args, '--json'], { until }))
+  if (!answer.ok) throw new Error(`orca: ${clean(answer.error?.message) || 'no answer'}`)
+  if (answer.result.truncated) throw new Error('orca: the list is not complete')
+  return answer.result
+}
+
+async function readAgents(host, repos, skipped, until) {
+  const result = await orca(['agent', 'list', ...on(host)], until)
+  const dirs = new Map(repos.filter((r) => r.dir).map((r) => [r.dir, r.name]))
+  const agents = records(result.agents, 'orca agent list').filter((a) => WORD.test(a.orcaSessionId ?? '')).map((a) => {
+    const dir = host === 'local' ? String(a.worktreeId ?? '').match(/::(\/.+)$/)?.[1] : null
+    const inTree = dir && path.relative(TREES, dir).split(path.sep)
+    return { id: a.orcaSessionId, host, state: a.state ?? null, title: clean(a.title), at: ms(a.updatedAt), place: clean(a.workspace), branch: dir ? branchOf(dir) : null,
+      repo: (inTree?.length > 1 && inTree[0] !== '..' ? inTree[0] : dirs.get(dir)) ?? (dir && groupOf(dir) ? path.relative(CODE, dir).split(path.sep)[1] : null) ?? (a.repo ? clean(a.repo) : null), group: dir ? groupOf(dir) : null }
+  }).filter((a) => !skipped.includes(a.repo))
+  return { agents, hosts: pad(result.hostScope?.omittedHostSelectors).map((h) => String(h.selector).match(/^--environment (\S+)$/)?.[1]).filter((h) => WORD.test(h ?? '')) }
+}
+const on = (host) => (host === 'local' ? [] : ['--environment', host])
+
+async function readItems(host, until) {
+  const bots = records((await orca(['bot', 'list', ...on(host)], until)).bots, 'orca bot list')
+  const near = bots.filter((b) => !(host === 'local' && b.server) && WORD.test(b.id ?? ''))
+  const lists = await each(near.flatMap((b) => [[b, []], [b, ['--status', 'done,canceled']]]), 6, async ([b, more]) => {
+    const { items } = await orca(['bot', 'item', 'list', '--bot', b.id, '--limit', '100', ...more, ...on(host)], until)
+    if (!more.length && items?.length >= 100) throw new Error('orca: a bot has more than 100 open items')
+    return records(items, 'orca bot item list')
+  })
+  return {
+    items: lists.flat().map((i) => ({
+      uid: clean(i.uid), host, number: Number(i.number) || 0, bot: clean(i.owner?.name), title: clean(i.title), status: i.status, chat: i.chat?.id ?? null, home: i.chat?.kind === 'home',
+      question: i.question ? clean(typeof i.question === 'string' ? i.question : i.question.text ?? i.question.question) : null, wait: i.wait?.text ? clean(i.wait.text) : null,
+      prs: pad(i.links).filter((l) => l?.kind === 'pr' && /^[\w.-]+\/[\w.-]+#\d+$/.test(l.ref ?? '')).map((l) => l.ref),
+      changes: pad(i.links).filter((l) => l?.kind === 'dispatch').map((l) => String(l.title ?? '').match(/^flow:(.+)$/)?.[1]).filter((c) => CHANGE.test(c ?? '')),
+      updated: i.updatedAt ?? null, closed: i.closedAt ?? null })),
+    hosts: bots.filter((b) => host === 'local' && b.server).map((b) => b.server.name).filter((h) => WORD.test(h ?? ''))
+  }
+}
+
+async function readAnswer(a, until) {
+  const { entries } = await orca(['agent', 'read', `orca_session_id:${a.id}`, '--limit', '40', ...on(a.host)], until)
+  const last = records(entries, 'orca agent read').filter((e) => e.kind === 'message' && e.role === 'assistant').at(-1)?.text ?? ''
+  const asked = asks(last)
+  return { asked: asked && clean(asked), hash: hash(last) }
+}
+
+/** What a store holds, cut down to what the cards need. */
+async function readStore(repo, until) {
+  const beads = JSON.parse(await run('bd', ['list', '--readonly', '--all', '-n', '0', '--json'], { until, env: { BEADS_DIR: path.join(STORES, repo) } }) || '[]')
+  const all = records(beads, 'bd list').filter((b) => WORD.test(b.id ?? '')).map((b) => ({
+    id: b.id, title: clean(b.title), status: b.status, type: b.issue_type, labels: pad(b.labels).filter((l) => typeof l === 'string'), priority: b.priority ?? null, created: b.created_at ?? null, updated: b.updated_at ?? null, closed: b.closed_at ?? null,
+    ref: b.external_ref ?? null, parent: b.parent ?? pad(b.dependencies).find((d) => d?.type === 'parent-child' && d.issue_id === b.id)?.depends_on_id ?? null,
+    deps: b.status === 'closed' ? [] : pad(b.dependencies).filter((d) => BLOCKS.includes(d?.type)).map((d) => [d.type, d.depends_on_id])
+  }))
+  // Closed tasks matter only below an epic that can still be on the board.
+  const index = new Map(all.map((b) => [b.id, b])), shown = (b) => openBead(b) || Date.now() - ms(b.closed) <= KEEP
+  const below = (b) => { const seen = new Set(); for (let p = b; p && !seen.has(p); p = index.get(p.parent)) { seen.add(p); if (p !== b && p.type === 'epic') return shown(p) } return false }
+  return all.filter((b) => b.type === 'epic' || openBead(b) || below(b))
+}
+function manifestOf(repo) {
+  const base = path.join(STORES, repo, 'embeddeddolt')
+  const all = list(base).filter((d) => d.isDirectory()).map((d) => text(path.join(base, d.name, '.dolt/noms/manifest')))
+  return all.length && all.every(Boolean) ? hash(all.join('\n')) : null
+}
+
+const PRS = (more) => `query($q: String!, $after: String) { search(query: $q, type: ISSUE, first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest {
+  number title url state headRefName isCrossRepository isDraft updatedAt mergedAt repository { nameWithOwner } ${more} } } } }`
+const OPEN = `reviewDecision mergeStateStatus autoMergeRequest { enabledAt } reviewRequests(first: 1) { totalCount } commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
+async function readPrs(repos) {
+  const bySlug = new Map(repos.filter((r) => r.slug).map((r) => [r.slug.toLowerCase(), r.name]))
+  if (!bySlug.size) return []
+  const until = Date.now() + LIMIT('gh'), where = [...bySlug.keys()].map((s) => `repo:${s}`).join(' ')
+  const search = async (q, fields) => {
+    const found = []
+    for (let page = 0, after = null; ; page++) {
+      if (page === 5) throw new Error('gh: more than 500 PRs')
+      const answer = JSON.parse(await run('gh', ['api', 'graphql', '-f', `query=${PRS(fields)}`, '-f', `q=is:pr author:@me ${q} ${where}`, ...(after ? ['-f', `after=${after}`] : [])], { until }))
+      if (answer.errors?.length) throw new Error(`gh: ${clean(answer.errors[0].message)}`)
+      const { nodes, pageInfo } = answer.data.search
+      found.push(...records(nodes, 'gh').filter((p) => p.number))
+      if (!pageInfo.hasNextPage) return found
+      after = pageInfo.endCursor
+    }
+  }
+  const since = new Date(Date.now() - KEEP - DAY).toISOString().slice(0, 10)
+  return (await Promise.all([search('is:open', OPEN), search(`is:merged merged:>=${since}`, '')])).flat().map((p) => ({
+    repo: bySlug.get(p.repository.nameWithOwner.toLowerCase()) ?? null, slug: p.repository.nameWithOwner, number: p.number, title: clean(p.title), url: p.url, branch: p.headRefName, fork: p.isCrossRepository,
+    draft: p.isDraft, state: p.state, checks: p.commits?.nodes[0]?.commit.statusCheckRollup?.state ?? null, review: p.reviewDecision ?? null, requested: p.reviewRequests?.totalCount ?? 0,
+    merge: p.mergeStateStatus ?? null, auto: Boolean(p.autoMergeRequest), updated: p.updatedAt, merged: p.mergedAt }))
+}
+
+function readLocks(repos) {
+  return repos.flatMap(({ name }) => list(path.join(STATE, name)).filter((f) => f.isFile() && f.name.endsWith('.json')).map((f) => {
+    const lock = JSON.parse(text(path.join(STATE, name, f.name)) || '{}')
+    return { repo: name, change: f.name.slice(0, -5), epic: lock.epic ?? null, branch: lock.branch ?? null, block: lock.block ?? '', dir: lock.worktree ?? null }
+  }))
+}
+
+/** Where each change of an open epic stands, from the files of its worktree or the checkout. */
+function readSpecs(repos, beads, locks) {
+  const out = {}
+  for (const { name, dir } of repos) for (const b of beads[name] ?? []) {
+    const change = labelled(b, 'change:')
+    if (b.type !== 'epic' || !CHANGE.test(change ?? '')) continue
+    const lock = locks.find((l) => l.repo === name && l.epic === b.id)
+    for (const base of [lock?.dir, path.join(TREES, name, change), dir]) {
+      if (!base) continue
+      const changes = path.join(base, 'openspec/changes')
+      let at = path.join(changes, change), state = null
+      if (!fs.existsSync(at)) {
+        const old = list(path.join(changes, 'archive')).find((d) => d.name.replace(/^\d{4}-\d\d-\d\d-/, '') === change)
+        if (!old) continue
+        at = path.join(changes, 'archive', old.name); state = 'archived'
+      }
+      const tasks = (text(path.join(at, 'tasks.md')) ?? '').match(/^[ \t]*[-*] \[[ xX]\] /gm) ?? [], done = tasks.filter((t) => /\[[xX]\]/.test(t)).length
+      state ??= done ? 'building' : fs.existsSync(path.join(at, 'REVIEWS.md')) ? 'reviewed' : 'proposed'
+      out[`${name}/${change}`] = { state, done, total: tasks.length }
+      break
+    }
+  }
+  return out
+}
+
+const EMPTY = () => ({ version: CACHE_VERSION, sources: {}, answers: {} })
+const cacheFile = path.join(CACHE, 'cache.json')
+function loadCache() {
+  try {
+    if (!fs.lstatSync(CACHE).isDirectory()) return EMPTY()
+    const fd = fs.openSync(cacheFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+    try {
+      const cache = JSON.parse(fs.readFileSync(fd, 'utf8'))
+      return cache.version === CACHE_VERSION && cache.sources && cache.answers ? cache : EMPTY()
+    } finally { fs.closeSync(fd) }
+  } catch { return EMPTY() }
+}
+/** Drops what the cache still holds of the repositories left out. */
+function forget(cache, skipped) {
+  const stays = (x) => !skipped.includes(x.repo)
+  for (const name of skipped) delete cache.sources[`beads:${name}`]
+  for (const { data } of Object.values(cache.sources)) if (data.agents) data.agents = data.agents.filter(stays)
+  if (cache.sources.github) cache.sources.github.data = cache.sources.github.data.filter(stays)
+  return cache
+}
+function saveCache(cache) {
+  const temp = path.join(CACHE, `.${process.pid}.${Date.now()}`)
+  try {
+    fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })
+    if (!fs.lstatSync(CACHE).isDirectory()) return
+    fs.chmodSync(CACHE, 0o700)
+    fs.writeFileSync(temp, JSON.stringify(cache), { mode: 0o600, flag: 'wx' })
+    fs.renameSync(temp, cacheFile)
+  } catch { try { fs.unlinkSync(temp) } catch { /* was not written */ } }
+}
+
+async function main() {
+  const { repos, skipped } = readRepos()
+  const old = forget(loadCache(), skipped), next = EMPTY(), sources = []
+  /** One source: its answer, else what the cache holds of it for a day, else `none`. */
+  const source = async (name, none, work, key = null) => {
+    const start = Date.now(), was = old.sources[name]
+    const note = (ok, asOf, error) => sources.push({ name, ok, asOf: asOf && new Date(asOf).toISOString(), ms: Date.now() - start, error })
+    if (key && was?.key === key) { next.sources[name] = was; note(true, start, null); return was.data }
+    try {
+      const data = await work()
+      next.sources[name] = { at: start, key, data }; note(true, start, null)
+      return data
+    } catch (e) {
+      const usable = was && start - was.at < DAY
+      if (usable) next.sources[name] = { ...was, key: null }
+      note(false, usable ? was.at : null, clean(e.message))
+      return usable ? was.data : none
+    }
+  }
+  const local = (name, none, work) => {
+    const start = Date.now()
+    try { const data = work(); sources.push({ name, ok: true, asOf: new Date(start).toISOString(), ms: Date.now() - start, error: null }); return data }
+    catch (e) { sources.push({ name, ok: false, asOf: null, ms: Date.now() - start, error: clean(e.message) }); return none }
+  }
+
+  /** The paired hosts, and the last answer of every finished session. */
+  const readTalk = async (near, items) => {
+    const hosts = [...new Set([...near.hosts, ...items.hosts])]
+    const far = await Promise.all(hosts.map((host) => source(`orca:${host}`, { agents: [], items: [] }, async () => {
+      const until = Date.now() + LIMIT('orca')
+      const [a, i] = await Promise.all([readAgents(host, repos, skipped, until), readItems(host, until)])
+      return { agents: a.agents, items: i.items }
+    })))
+    const agents = [...near.agents, ...far.flatMap((f) => f.agents)]
+
+    const until = Date.now() + LIMIT('orca'), start = Date.now(), lost = []
+    await each(agents.filter((a) => a.state === 'done'), 6, async (a) => {
+      const key = `${a.host}:${a.id}`, was = old.answers[key]
+      try { next.answers[key] = was?.at === a.at ? was : { at: a.at, ...await readAnswer(a, until) } } catch (e) { lost.push(e.message) }
+      if (next.answers[key]) answers[key] = next.answers[key]
+    })
+    sources.push({ name: 'orca:answers', ok: !lost.length, asOf: new Date(start).toISOString(), ms: Date.now() - start, error: lost.length ? clean(`${lost.length} unread: ${lost[0]}`) : null })
+    return { agents, items: [...items.items, ...far.flatMap((f) => f.items)] }
+  }
+
+  const bdUntil = Date.now() + 2 * LIMIT('bd'), orcaUntil = Date.now() + LIMIT('orca')
+  const here = Promise.all([
+    source('orca:sessions', { agents: [], hosts: [] }, () => readAgents('local', repos, skipped, orcaUntil)),
+    source('orca:items', { items: [], hosts: [] }, () => readItems('local', orcaUntil))
+  ])
+  const answers = {}
+  const [{ agents, items }, prs, stores] = await Promise.all([
+    here.then(([near, items]) => readTalk(near, items)),
+    source('github', [], () => readPrs(repos)),
+    each(repos, 6, async ({ name }) => [name, await source(`beads:${name}`, [], () => readStore(name, bdUntil), manifestOf(name))])
+  ])
+  const beads = Object.fromEntries(stores), locks = local('flow', [], () => readLocks(repos)), openspec = local('openspec', {}, () => readSpecs(repos, beads, locks))
+  const out = build({ repos, skipped, agents, answers, items, beads, locks, openspec, prs: prs.filter((p) => p.repo), failed: sources.filter((s) => !s.ok).map((s) => s.name) }, Date.now())
+  out.sources = sources.sort((a, b) => (a.name < b.name ? -1 : 1))
+  saveCache(next)
+  process.stdout.write(`${JSON.stringify(out)}\n`)
+}
+
+module.exports = { asks, build, changeOf, clean }
+if (require.main === module) {
+  if (process.argv.length > 2) { const help = /^(-h|--help)$/.test(process.argv[2]); console[help ? 'log' : 'error']('usage: flow-kanban-data'); process.exitCode = help ? 0 : 2 }
+  else main().catch((e) => { console.error(`flow-kanban-data: ${e.message}`); process.exitCode = 1 })
+}

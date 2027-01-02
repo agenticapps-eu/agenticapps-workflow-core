@@ -20,6 +20,13 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**One script says where all agent work stands.** `flow-kanban-data` 1.0.0 reads Orca
+sessions and bot items, the Beads stores, flow locks, OpenSpec and the user's own PRs, joins
+what belongs together and prints one JSON object with a card per unit of work. A card says
+in which column it belongs, what it waits for and whether it needs the user. It only reads
+(ADR-0046). `repos.yaml` takes `group` and `kanban: no`. The board that shows it comes
+later. Conformance impact for hosts: none.
+
 **Tests clean up what killed runs leave behind.** `agentic-apps-workflow` 4.9.0 says that
 a teardown is not enough for what a test creates outside its process, because it does not
 run after a hard kill. A later run recognises what killed runs left and deletes it,
