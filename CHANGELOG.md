@@ -20,6 +20,12 @@ Each entry below names the conformance impact for host implementers.
 
 ## [Unreleased]
 
+**Whoever needs something from the user does not end the turn with prose alone.**
+`agentic-apps-workflow` 4.10.0 says how to ask so that the state shows it: a session
+uses its question tool, a bot keeps its item on "needs you", and a run without such a
+tool ends with the request and does not report itself as done. Ready work still comes
+first. Conformance impact for hosts: none.
+
 **Tests clean up what killed runs leave behind.** `agentic-apps-workflow` 4.9.0 says that
 a teardown is not enough for what a test creates outside its process, because it does not
 run after a hard kill. A later run recognises what killed runs left and deletes it,

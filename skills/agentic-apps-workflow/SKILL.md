@@ -1,6 +1,6 @@
 ---
 name: agentic-apps-workflow
-version: 4.9.0
+version: 4.10.0
 implements_spec: 1.0.0
 description: |
   The AgenticApps spec-first workflow. MUST activate on any task that writes or
@@ -169,6 +169,25 @@ Test enough to know, not more:
   you need, on top of the runs above.
 
 This lifts no gate and no review, and hooks and CI run what they run.
+
+## When you need something from the user
+
+A session whose turn has ended looks done; nobody sees the question in its last
+paragraph. When your work waits for the user's answer or action, never end the turn
+with prose alone:
+
+- **Ready work first.** Record the question, without secrets, where the repository
+  keeps such a record, and go on with what does not depend on it. If asking would stop
+  that work, ask when none is left; otherwise ask at once.
+- **Ask with your host's question tool**, or through the channel that whoever
+  dispatched you named for questions.
+- **A bot keeps its item on "needs you"** until the request is fulfilled or withdrawn.
+  A partial answer or a promise does not close it.
+- **Neither exists, or it fails**, as in an unattended run: make the request the last
+  paragraph of your final answer.
+- **Where you can set a state**, end the turn as waiting or blocked, never as done.
+
+A closing offer or the report of an open PR is not a request: report it, ask nothing.
 
 ## Decisions and domain language
 
