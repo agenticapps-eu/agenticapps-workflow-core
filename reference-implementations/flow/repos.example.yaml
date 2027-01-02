@@ -11,6 +11,12 @@ my-repo:
   # Main checkout. Default: the first ~/Sourcecode/*/<repo>.
   path: ~/Sourcecode/me/my-repo
 
+  # Read by flow-kanban-data. The group its cards are filed under; default: the
+  # folder that holds the checkout. `kanban: no` leaves the store out of the board,
+  # with its sessions and PRs.
+  group: me
+  # kanban: no
+
   # External ticket. With a ticket_label, an epic labelled <label>:<id> gives
   # the branch <id>-<change>; flow-start <id> finds the epic by it.
   ticket_label: jira

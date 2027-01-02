@@ -40,9 +40,9 @@ call. Its modification time does change with a read and is no use.
 Sources run side by side. What the cache holds of a source is also shown when that source
 fails, for a day at most, with the time it is from, and a card built on it lists the source
 in `stale`. The cache is one file in `~/.cache/flow-kanban`, since it holds titles and the
-ends of answers: directory 700, file 600, replaced atomically, not used when either is a
-link. What a run did not use is dropped, so a store that is left out leaves the cache.
-Two runs at once cost one of them its cache entries, nothing else.
+questions found in answers: directory 700, file 600, replaced atomically, not used when
+either is a link. Another version of the script does not use it. What a run did not use is
+dropped, so a store that is left out leaves the cache. Two runs at once cost one of them its cache entries, nothing else.
 
 "Own" PRs are those of the user `gh` is signed in as. The search is read page by page, up
 to 500 PRs. More than that, or an answer with errors, makes `github` a failed source.
@@ -75,6 +75,9 @@ card of its own, and its progress counts its changes.
 
 A loose bead is an open bead that belongs to no epic on the board, including what a closed
 epic left behind. With `needs-decision` it is a card, otherwise it is counted per repo.
+
+No ticket system is named in the script. Without `ticket_url` and without a reference on the
+epic, the link has the ticket's id and no address.
 
 ## D5. Columns
 

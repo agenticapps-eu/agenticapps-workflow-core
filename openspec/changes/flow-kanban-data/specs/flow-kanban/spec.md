@@ -149,14 +149,16 @@ the guess.
 ### Requirement: A card says what it is, how it stands and where to go
 
 Each card SHALL have a stable `id`, `kind`, `repo`, `group`, `title`, `state` in one
-sentence, `since`, and `links` to chat, PR and bead as far as they exist. An epic labelled
-`clickup:<id>` SHALL link that ticket, which is never read. The group SHALL be `group` in
+sentence, `since`, and `links` to chat, PR and bead as far as they exist. An epic with
+the ticket label of its repository SHALL link that ticket, which is never read. The label is
+`ticket_label` in `repos.yaml`, else `tracker`; the address is `ticket_url` there, else the
+epic's external reference, else `null`. The group SHALL be `group` in
 `repos.yaml`, else the folder that holds the repository's checkout.
 
 #### Scenario: An epic with a ticket
 
-- **WHEN** an epic has a label `clickup:<id>`
-- **THEN** its card links the ticket and ClickUp is not called
+- **WHEN** `repos.yaml` names the ticket label `jira` and an epic has the label `jira:T-1`
+- **THEN** its card links the ticket T-1 and the ticket system is not called
 
 ### Requirement: Text from a source is data
 
